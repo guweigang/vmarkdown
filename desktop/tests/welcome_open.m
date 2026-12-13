@@ -26,11 +26,19 @@ static bool welcome_test_choose(AXUIElementRef node, NSURL *expected) {
         }
         bool matches = [candidate.URLByStandardizingPath.path isEqualToString:expected.URLByStandardizingPath.path];
         CFRelease(url);
-        // AXOpen is the picker's double-click action on an actual file row.
         if (matches) {
-            // The picker may disappear before it replies to AXOpen. Check the
-            // URLs it returns after the modal loop, not the AX reply.
-            AXUIElementPerformAction(node, CFSTR("AXOpen"));
+            AXError opened = AXUIElementPerformAction(node, CFSTR("AXOpen"));
+            // If the row stays open, select it for the panel's Open action.
+            AXError selected = AXUIElementSetAttributeValue(node, kAXSelectedAttribute, kCFBooleanTrue);
+            if (selected != kAXErrorSuccess) {
+                AXUIElementRef parent = NULL;
+                if (AXUIElementCopyAttributeValue(node, kAXParentAttribute, (CFTypeRef *)&parent) == kAXErrorSuccess && parent) {
+                    NSArray *rows = @[(id)node];
+                    selected = AXUIElementSetAttributeValue(parent, kAXSelectedRowsAttribute, (CFArrayRef)rows);
+                    CFRelease(parent);
+                }
+            }
+            fprintf(stderr, "Markdown picker AX row selection status %d, open status %d.\n", selected, opened);
             return true;
         }
     }
@@ -83,6 +91,14 @@ static bool vmd_test_open_welcome(void *handle, const char *folder, const char *
             CFRelease(app);
             if (!chosen) {
                 fprintf(stderr, "The picker did not open its Markdown fixture (AX status %d).\n", error);
+            } else {
+                // The hosted picker may require a separate confirmation after selecting a row.
+                CFRunLoopPerformBlock(CFRunLoopGetMain(), (CFStringRef)NSModalPanelRunLoopMode, ^{
+                    if (NSApp.modalWindow == panel) {
+                        [panel ok:nil];
+                    }
+                });
+                CFRunLoopWakeUp(CFRunLoopGetMain());
             }
         });
     }];
