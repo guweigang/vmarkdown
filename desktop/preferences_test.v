@@ -1,0 +1,95 @@
+module main
+
+import ui
+
+fn test_new_tab_button_shares_the_tab_bar_vertical_center() {
+	mut window := DesktopWindow{}
+	window.new_tab()
+	theme := desktop_theme()
+	header := window.tab_header(1080, theme)
+	button := header.children.filter(it.children.any(it.id == 'new-tab'))[0].frame
+	tabs := window.tab_config(1080, theme).frame
+	assert button.y + button.height / 2 == tabs.y + tabs.height / 2
+}
+
+fn test_language_override_and_system_fallback() {
+	mut prefs := DesktopPreferences{ system_language: .chinese }
+	assert translated(.new_tab, prefs.chinese()) == '新建标签页'
+	assert translated(.read_mode, prefs.chinese()) == '浏览'
+	prefs.language = .english
+	assert translated(.new_tab, prefs.chinese()) == 'New Tab'
+	assert translated(.read_mode, prefs.chinese()) == 'Read'
+	prefs.system_language = .english
+	prefs.language = .chinese
+	assert translated(.outline, prefs.chinese()) == '大纲'
+}
+
+fn test_appearance_overrides_system() {
+	assert DesktopPreferences{ appearance: .dark }.dark()
+	assert !DesktopPreferences{ appearance: .light }.dark()
+}
+
+fn test_right_sidebar_switches_content_independently_of_document_tabs() {
+	mut window := DesktopWindow{}
+	window.new_tab()
+	mut first := window.current()
+	theme := desktop_theme()
+	default_tabs := first.sidebar_config(250, theme)
+	assert default_tabs.items.map(it.id) == ['outline', 'review']
+	assert default_tabs.state.selected == 'outline'
+	assert first.sidebar(720, 250, 580, theme).children[0].children[0].id == outline_scroll_id
+	first.sidebar_tab = .review
+	assert first.sidebar_config(250, theme).state.selected == 'review'
+	assert first.sidebar(720, 250, 580, theme).children[0].children[0].id == 'review-save-first'
+	window.new_tab()
+	assert window.current().sidebar_config(250, theme).state.selected == 'outline'
+	assert first.sidebar_config(250, theme).state.selected == 'review'
+}
+
+fn test_sidebar_keeps_both_tabs_visible_at_minimum_width() {
+	app := Desktop{}
+	config := app.sidebar_config(outline_min_width, desktop_theme())
+	layout := ui.tab_bar_layout(config) or { panic(err) }
+	assert !layout.scrolls
+	assert config.items.map(it.accessibility_label) == [tr(.outline), tr(.review_title)]
+}
+
+fn test_document_shortcuts_use_the_platform_modifier_and_enabled_menu_actions() {
+	mut window := DesktopWindow{}
+	primary := ui.KeyEvent{ cmd: desktop_uses_appkit, ctrl: !desktop_uses_appkit }
+	empty := window.document_menus()
+	assert document_menu_key(empty, ui.KeyEvent{ ...primary, code: .t })? == 'new-tab'
+	assert document_menu_key(empty, ui.KeyEvent{ ...primary, code: .w }) == none
+
+	window.new_tab()
+	assert document_menu_key(window.document_menus(), ui.KeyEvent{ code: .tab, ctrl: true }) == none
+	window.new_tab()
+	menus := window.document_menus()
+	assert document_menu_key(menus, ui.KeyEvent{ ...primary, code: .w })? == 'close'
+	assert document_menu_key(menus, ui.KeyEvent{ ...primary, code: .o })? == 'open'
+	assert document_menu_key(menus, ui.KeyEvent{ ...primary, code: .o, shift: true })? == 'open-directory'
+	assert document_menu_key(menus, ui.KeyEvent{ ...primary, code: .s })? == 'save'
+	assert document_menu_key(menus, ui.KeyEvent{ ...primary, code: ._2 })? == 'preview'
+	assert document_menu_key(menus, ui.KeyEvent{ ...primary, code: ._3 })? == 'source'
+	assert document_menu_key(menus, ui.KeyEvent{ code: .tab, ctrl: true })? == 'tab-next'
+	assert document_menu_key(menus, ui.KeyEvent{ code: .tab, ctrl: true, shift: true })? == 'tab-previous'
+	assert document_menu_key(menus, ui.KeyEvent{ code: .t }) == none
+	assert document_menu_key(menus, ui.KeyEvent{ code: .w, cmd: !primary.cmd, ctrl: !primary.ctrl }) == none
+}
+
+fn test_glass_tab_rail_surrounds_a_translucent_selected_pill_when_tabs_scroll() {
+	mut window := DesktopWindow{}
+	for _ in 0 .. 8 {
+		window.new_tab()
+	}
+	theme := desktop_theme()
+	header := window.tab_header(740, theme)
+	rail := header.children.filter(it.id == 'toolbar-glass-tab-rail')[0]
+	bar := header.children.filter(it.id == tabs_id)[0]
+	strip := bar.children.filter(it.id == ui.tab_bar_scroll_id(tabs_id))[0]
+	indicator := strip.children.filter(it.key.starts_with('indicator:'))[0]
+	assert rail.frame.x < bar.frame.x
+	assert rail.frame.x + rail.frame.width > bar.frame.x + bar.frame.width
+	assert strip.box.transparent
+	assert indicator.box.opacity == 0.12
+}

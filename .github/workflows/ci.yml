@@ -43,6 +43,35 @@ jobs:
       - name: Smoke CLI
         run: /tmp/vmarkdown ast README.md > /tmp/vmarkdown-ast.txt
 
+      - name: Test terminal preview in a real PTY
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y expect
+          tests/e2e/preview_editor_pty_test.sh /tmp/vmarkdown
+
+  desktop-macos:
+    name: macOS desktop regressions
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup V
+        uses: ./.github/actions/setup-pinned-v
+
+      - name: Check out vlang/ui
+        uses: actions/checkout@v4
+        with:
+          repository: vlang/ui
+          ref: e48e1a328f4a82eb617dde71e12e0aefd5292ecb
+          path: .ci-deps/ui
+          persist-credentials: false
+
+      - name: Run desktop unit and native UI tests
+        shell: bash
+        run: bash desktop/test-macos.sh v .ci-deps/ui
+
   latest-v:
     name: Latest V compatibility (advisory)
     runs-on: ubuntu-latest

@@ -1,0 +1,173 @@
+# VMD for macOS
+
+The native file picker can open several Markdown documents. Use the glass tabs
+at the top to switch files. On macOS, Command-T creates a blank tab and
+Command-W closes the current tab. Use Ctrl-T and Ctrl-W on Windows and Linux.
+Ctrl-Tab selects the next tab and Ctrl-Shift-Tab selects the previous tab.
+Command-O opens existing files and Command-S saves on macOS. Use Ctrl-O and
+Ctrl-S on Windows and Linux. Tabs show **Unsaved** when modified, and closing
+an unsaved tab asks for confirmation. Saving preserves the file's encoding
+and refuses to overwrite changes made by another process.
+
+Use **File → Open Folder** (Command-Shift-O) to browse a folder in the left
+sidebar. Expand a subfolder to load its contents. Click a Markdown or text file
+to open it or switch to its existing tab. Use **View → Toggle Files** to hide or
+restore the sidebar. Hidden files are omitted, and other file types are shown
+with disabled rows.
+
+- **Edit** (Command-1) uses the rendered view and lets you edit the text of a
+  rendered block in place. Edits that cross Markdown delimiters and blocks
+  without a reliable source mapping can be made in Source.
+- **Read** (Command-2) displays the current document, including unsaved
+  edits. Click a heading in the outline or text in the document to position the
+  caret for the next switch to Edit or Source. Click a local Markdown link such
+  as `file://README.md` to open the file relative to the current document in a
+  tab. If the file already has a tab, VMD switches to it.
+- **Source** (Command-3) edits the original Markdown with syntax highlighting
+  and line numbers. The three views share the document and caret position.
+
+Select text in Edit to show **Bold**, **Italic**, **Underline**,
+**Strikethrough**, **Inline Code**, and **Copy**. Use Command-B, Command-I,
+Command-U, Command-Shift-X, and Command-E for formatting on macOS. Use Ctrl
+in place of Command on Windows and Linux. Underline writes `<u>…</u>` to the
+document.
+
+In Edit, type a Markdown heading, list, or quote marker followed by a space at
+the start of a paragraph to enter that block. Return after a heading opens a
+paragraph. Return continues a list or quote, and Return on the empty
+continuation leaves it. To enter fenced code, type the opening fence with an
+optional language and press Return. Return on the final empty line of a closed
+fence resumes prose. The arrow keys cross editable Markdown block boundaries.
+
+In Edit, hover over a GFM table to reveal the **Table** button in its top-right
+corner. Place the caret in a cell to choose the row and column for insertion
+or deletion. New cells are blank and ready to edit. The header row and at
+least one column are required.
+
+Use the outline button to hide or show the sidebar. Drag its divider to resize
+it, or double-click the divider to restore the default width. The adjacent
+copy button copies the document as plain text. In Read mode, click a footnote
+number to follow it and use **↶ Reference** (Command-[) to return.
+
+Edit and Read modes show Markdown images from absolute paths, paths relative to
+the Markdown file, and HTTP(S) URLs. They also render GitHub alerts and
+footnotes. Read and Edit share an allowlist for raw HTML formatting,
+including `<cite>`, links, lists, tables, and images. Use `<center>` or
+`<p align="center">` around a standalone image to center it. Unsupported HTML
+fragments display as text. VMD drops unsupported attributes, including
+inline styles and event handlers.
+
+Read and Edit show Mermaid diagrams using the Mermaid.js renderer bundled
+with the macOS app. A diagram that fails to render is displayed as a code block.
+
+Code fences with a recognized language use syntax highlighting in Read and
+Edit. VMD reuses the editor highlighter and bundles Highlight.js for additional
+languages such as PHP, C, and SQL.
+
+Use **Appearance** to choose Light, Dark, or Follow System. Use **Language**
+to choose English, Simplified Chinese, or Follow System. Both choices default
+to Follow System and are remembered between launches.
+
+## Review prototype
+
+Save the Markdown before starting a review. Use **Review → Set Reviewer
+Name** to set the name shown in new entries for this session.
+
+Drag across text in Read mode to reveal **Copy**, **Underline**, **Mark
+Block**, **Comment**, and **Suggest** near the selection. Underline marks the
+selected text and Mark Block marks the complete blocks touched by the selection.
+Both are saved as review entries and have a **Locate** action in Review.
+Replacement suggestions require a selection that maps to a contiguous
+editable range in Markdown.
+
+- The Review panel has separate **Changes**, **Comments**, and **Marks** views.
+  Use **Reply** on a change or comment to discuss that item in its own card.
+  Accepting or rejecting a change preserves its replies.
+- Command-click a marked passage in Edit or Read to reveal its card.
+  Repeat the click to cycle through overlapping cards.
+- Select text in Edit, Read, or Source and choose **Add Comment** (Option-Command-M).
+  Use **Locate** in the review panel to return to its original text.
+- Select rendered text in Edit or Read and choose **Suggest Replacement**
+  (Option-Command-R). This adds a review entry. Source and the Markdown on disk
+  show the accepted version. **Accept** writes the replacement immediately.
+- On a saved document, enable **Track Changes** next to the document mode buttons
+  or from the Review menu.
+  Edit keeps your compatible pending changes visible throughout the document.
+  Revisit a suggested passage to refine it. **Accept** applies it to Markdown
+  and **Reject** closes it without applying it. Read and Source show the
+  accepted text. Source is read-only while tracking is enabled.
+- Exchange the Markdown and its adjacent `<name>.md.review.json` together.
+  **Review → Refresh Document and Review Records** reads the exchanged records
+  and refreshes a clean Markdown buffer.
+  An ambiguous anchor asks for relocation, and a changed target blocks acceptance.
+
+The JSON file is a prototype transport. The `ReviewStore` interface supplies
+load and conditional save. An API adapter can resolve each local document to a
+shared document ID and use an opaque version token for conditional updates.
+
+## Build
+
+The macOS build and CI use V 0.5.3 at the revision in
+[`.v-version`](../.v-version) and vlang/ui
+`e48e1a328f4a82eb617dde71e12e0aefd5292ecb`. The macOS scripts prepare a
+temporary flat copy of the UI module for this compiler.
+
+From the repository root:
+
+```sh
+git clone https://github.com/vlang/ui.git /tmp/ui
+git -C /tmp/ui checkout e48e1a328f4a82eb617dde71e12e0aefd5292ecb
+desktop/build-macos.sh /path/to/v /tmp/ui /tmp/VMD.app
+open /tmp/VMD.app
+```
+
+The build downloads and verifies Mermaid.js 12.4.1 and Highlight.js 11.12.0
+from npm. For an offline build, set `VMD_MERMAID_ARCHIVE` and
+`VMD_HIGHLIGHT_ARCHIVE` to the absolute paths of `mermaid-12.4.1.tgz` and
+`cdn-assets-11.12.0.tgz`. The packaged renderers run locally.
+
+To open a specific document at launch, run the executable inside the app
+bundle with a Markdown file or directory path as its argument.
+
+## macOS regression tests
+
+From a logged-in macOS desktop session, run:
+
+```sh
+desktop/test-macos.sh /path/to/v /tmp/ui
+```
+
+This runs the desktop unit tests and a native smoke test that clicks **Open…**
+on the welcome screen, selects a temporary Markdown file in the system picker,
+and checks that VMD activates its tab and renders the document. A separate native
+case switches between English and Simplified Chinese through the language menu, checks
+that the footer and View menu show the same mode names, and sends Command-2 in
+both languages to enter Read mode. Both cases use a dedicated test bundle and
+write no changes to the fixture.
+The `macOS desktop regressions` job runs the same script with the pinned V and
+vlang/ui revisions.
+
+## Windows and Linux desktop builds
+
+Use the vlang/ui revision above and V weekly.2026.50 (`c5e0272`) or a compiler
+that supports `v.mod` subdirectories for the direct builds below. On Windows,
+use the Win32 backend and a V-supported Windows C compiler. On Linux, use the
+X11 renderer with the X11, EGL, and OpenGL development libraries required by vlang/ui.
+From the repository root, build with the parent of the `ui` checkout on the
+module search path:
+
+```powershell
+v -path 'C:\src|@vlib|@vmodules' -o VMD.exe desktop
+```
+
+```sh
+v -cc clang -path '/path/to/checkouts|@vlib|@vmodules' -o vmd desktop
+```
+
+In Edit and Source, use **Home/End** for line boundaries, **Ctrl+Left/Right**
+to move by word, and **Shift** with a movement key to extend the selection.
+**Backspace/Delete** remove a character or the selection, and
+**Ctrl+Backspace/Delete** remove by word.
+
+These builds use the platform's available text controls and artwork. AppKit
+window effects and the bundled WebKit Mermaid renderer are macOS features.

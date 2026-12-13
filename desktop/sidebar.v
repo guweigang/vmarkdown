@@ -1,0 +1,152 @@
+module main
+
+import math
+import ui
+
+const sidebar_tabs_id = 'sidebar-tabs'
+const outline_scroll_id = 'outline-list'
+const review_scroll_id = 'review-panel-list'
+
+enum SidebarTab {
+	outline
+	review
+}
+
+fn (tab SidebarTab) scroll_id() string {
+	return match tab {
+		.outline { outline_scroll_id }
+		.review { review_scroll_id }
+	}
+}
+
+fn sidebar_selection_color(dark bool) u32 {
+	return if dark { u32(0x424145) } else { u32(0xe5e4e8) }
+}
+
+fn sidebar_tab_theme(theme ui.ComponentTheme) ui.ComponentTheme {
+	return ui.ComponentTheme{
+		...theme
+		primary:            sidebar_selection_color(desktop_is_dark())
+		primary_foreground: theme.foreground
+	}
+}
+
+fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarConfig {
+	compact := width < 188
+	return ui.TabBarConfig{
+		id:                  sidebar_tabs_id
+		frame:               ui.rect(10, 6, math.max(0, width - 20),
+			ui.tab_bar_height(.pill, .medium))
+		items:               [
+			ui.TabBarItem{
+				id:                  'outline'
+				icon:                'list.bullet'
+				label:               if compact {
+					''
+				} else {
+					tr(.outline)
+				}
+				accessibility_label: tr(.outline)
+			},
+			ui.TabBarItem{
+				id:                  'review'
+				icon:                'bubble.left'
+				label:               if compact {
+					''
+				} else {
+					tr(.review_title)
+				}
+				accessibility_label: tr(.review_title)
+			},
+		]
+		state:               ui.TabBarState{ selected: app.sidebar_tab.str() }
+		variant:             .pill
+		fill:                true
+		size:                .medium
+		min_tab_width:       52
+		animate:             false
+		theme:               sidebar_tab_theme(theme)
+		accessibility_label: tr(.sidebar)
+	}
+}
+
+fn (app &Desktop) sidebar(x f64, width f64, height f64, theme ui.ComponentTheme) ui.Element {
+	config := app.sidebar_config(width, theme)
+	y := config.frame.y + config.frame.height + 9
+	divider_width := 1.0
+	content_width := math.max(0, width - divider_width)
+	content_height := math.max(0, height - y)
+	content := match app.sidebar_tab {
+		.outline { app.outline_content(content_width, content_height, theme) }
+		.review { app.review_content(content_width, content_height, theme) }
+	}
+	mut children := [
+		ui.view('sidebar-content', ui.rect(divider_width, y, content_width, content_height),
+			ui.BoxStyle{ transparent: true }, [content]),
+	]
+	if tabs := ui.tab_bar(config) {
+		children << ui.view('toolbar-glass-sidebar-tabs',
+			ui.rect(config.frame.x - 2, config.frame.y - 2, config.frame.width + 4, config.frame.height + 4),
+			ui.BoxStyle{ transparent: true }, [])
+		children << tabs
+	}
+	return ui.view('right-sidebar', ui.rect(x, header_height, width, height),
+		ui.BoxStyle{ bg: theme.muted, border_left: 1, border_color: theme.border }, children)
+}
+
+fn (mut app Desktop) capture_sidebar_scroll() {
+	if app.sidebar_visible {
+		app.sidebar_offsets[int(app.sidebar_tab)] = ui.scroll_offset(app.sidebar_tab.scroll_id())
+	}
+}
+
+fn (app &Desktop) restore_sidebar_scroll() {
+	if app.sidebar_visible {
+		ui.scroll_to_offset(app.sidebar_tab.scroll_id(), app.sidebar_offsets[int(app.sidebar_tab)])
+	}
+}
+
+fn (mut app Desktop) select_sidebar_tab(tab SidebarTab) {
+	if app.sidebar_tab != tab {
+		app.capture_sidebar_scroll()
+		app.sidebar_tab = tab
+	}
+	if !app.sidebar_visible {
+		app.toggle_sidebar()
+	} else {
+		ui.refresh()
+		app.restore_sidebar_scroll()
+	}
+}
+
+fn (mut window DesktopWindow) handle_sidebar_action(action string) bool {
+	mut app := window.current()
+	if action == 'review:show' {
+		if app.id != '' {
+			window.show_review_tab(mut app)
+		}
+		return true
+	}
+	if !app.sidebar_visible || !action.starts_with(sidebar_tabs_id + ':component:') {
+		return false
+	}
+	bounds := ui.bounds()
+	width := bounds.width - workspace_left(bounds.width) - app.content_frame(bounds).width
+	step := ui.tab_bar_update(app.sidebar_config(width, desktop_theme()), action) or { return true }
+	if step.selected {
+		if step.state.selected == 'review' {
+			window.show_review_tab(mut app)
+		} else {
+			app.select_sidebar_tab(.outline)
+		}
+	}
+	return true
+}
+
+fn (window &DesktopWindow) show_review_tab(mut app Desktop) {
+	app.select_sidebar_tab(.review)
+	if app.path != '' && !app.review.loaded {
+		window.load_review_entries(mut app) or { ui.alert(tr(.review_title), err.msg()) }
+		ui.refresh()
+	}
+}

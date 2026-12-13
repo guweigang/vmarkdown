@@ -1,0 +1,314 @@
+module main
+
+import os
+import ui
+
+const desktop = &DesktopWindow{}
+const app_name = 'VMD'
+const preview_id = 'document'
+
+fn main() {
+	mut window := unsafe { desktop }
+	window.preferences = load_desktop_preferences()
+	window.recent_files = load_recent_files()
+	for path in os.args[1..] {
+		if os.is_dir(path) {
+			window.directory.open(path) or { window.empty.set_status(.directory_failed, err.msg()) }
+		} else {
+			window.open_tab(path) or { window.empty.set_status(.open_failed, err.msg()) }
+		}
+	}
+	if window.documents.len == 0 && window.empty.status == .none && window.directory.root == '' {
+		window.new_tab()
+	}
+	ui.on_window_ready(fn () {
+		mut window := unsafe { desktop }
+		$if macos {
+			configure_document_window()
+			observe_tab_context_clicks()
+			observe_native_selection()
+			observe_review_clicks()
+			apply_window_appearance(window.preferences.appearance)
+		}
+		save_recent_files(window.recent_files)
+		window.preferences.follow_appearance()
+		window.restore_active()
+		$if macos && desktop_ui_test ? {
+			run_macos_ui_test()
+		}
+	})
+	$if !macos {
+		ui.on_pointer_move(update_table_pointer)
+	}
+	ui.on_scroll(fn (id string) {
+		handle_directory_scroll(id)
+		$if macos {
+			if id == review_scroll_id {
+				C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, update_review_glass)
+			}
+		}
+		mut window := unsafe { desktop }
+		mut app := window.current()
+		if id == ui.text_view_scroll_id(preview_id) && app.mode != .source {
+			app.track_preview_scroll()
+			if app.mode == .edit && app.table_regions.len > 0 {
+				if app.table_menu != none {
+					app.table_menu = none
+					ui.request_refresh()
+				}
+				app.update_table_hover(app.content_frame(ui.bounds()), window.table_pointer)
+			}
+		} else if app.mode == .source && id == ui.code_editor_scroll_id(app.editor_id()) {
+			app.track_source_scroll(id)
+		}
+	})
+	ui.on_key(handle_visual_key)
+	$if linux {
+		ui.set_window_event_filter(handle_linux_text_event)
+	} $else {
+		ui.on_key_event(handle_native_text_shortcut)
+	}
+	ui.run_window(app_name, 1080, 760, build, on_action)
+}
+
+fn document_menu_key(menus []ui.Menu, event ui.KeyEvent) ?string {
+	$if !macos {
+		if event.cmd {
+			return none
+		}
+	}
+	if !event.cmd && !event.ctrl {
+		return none
+	}
+	pressed := ui.MenuShortcut{
+		key:   event.code.name()
+		cmd:   event.cmd
+		ctrl:  event.ctrl
+		alt:   event.alt
+		shift: event.shift
+	}
+	for menu in menus {
+		if item := ui.find_menu_shortcut(menu.items, pressed) {
+			return item.id
+		}
+	}
+	return none
+}
+
+fn run_document_menu_key(event ui.KeyEvent) bool {
+	$if !macos {
+		if event.ctrl && !event.cmd && !event.alt && event.code == .z
+			&& ui.focused_text_area_id() == '' && run_preview_task_history(event.shift) {
+			return true
+		}
+	}
+	action := document_menu_key(ui.menu_bar(), event) or { return false }
+	on_action(action)
+	return true
+}
+
+fn on_action(action string) {
+	mut window := unsafe { desktop }
+	if window.handle_preview_task(action) || window.handle_selection_format(action) || window.handle_table_menu(action) {
+		return
+	}
+	if window.handle_recent_file_action(action) || window.handle_sidebar_action(action) || window.review_action(action) || window.handle_preferences(action) || window.handle_directory_action(action)
+		|| window.handle_tab_action(action) {
+		return
+	}
+	mut app := window.current()
+	if window.handle_directory_resize(action) || app.handle_outline_resize(action)
+		|| window.handle_visual_pointer(action) {
+		return
+	}
+	if app.mode == .source && action == app.editor_text_id() {
+		before := app.source
+		app.read_editor()
+		app.update_slash_edit(before, false)
+		app.set_status(.none, '')
+		ui.refresh()
+		return
+	}
+	if app.mode == .edit && action == app.visual_id() {
+		if !visual_has_marked_text() {
+			before := app.source
+			app.use_visual_selection(false)
+			window.record_revision_or_restore(mut app)
+			app.update_slash_edit(before, true)
+			ui.refresh()
+			if app.visual.pending_lines == 0 {
+				app.restore_visual_selection()
+				app.reveal_visual_caret()
+			}
+		}
+		return
+	}
+	if menu := app.slash_menu {
+		if action == 'slash-back' {
+			app.return_from_slash_group(menu)
+			ui.refresh()
+			return
+		}
+		if action.starts_with('slash-row:') {
+			app.choose_slash_entry(menu, action.all_after('slash-row:').int())
+			return
+		}
+		app.slash_menu = none
+	}
+	match action {
+		'new-tab', 'empty-new-tab' {
+			app.capture_view()
+			window.new_tab()
+			window.restore_active()
+			return
+		}
+		'open-directory' {
+			window.choose_directory()
+			return
+		}
+		'toggle-directory' {
+			window.toggle_directory()
+			return
+		}
+		'workspace-more' {
+			$if macos {
+				C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, show_workspace_menu)
+			} $else {
+				on_action('open')
+			}
+			return
+		}
+		'open' {
+			mut directory := ''
+			$if macos && desktop_ui_test ? {
+				directory = window.directory.root
+			}
+			paths := ui.open_file_dialog(
+				title:     tr(.open_markdown)
+				directory: directory
+				multiple:  true
+				filters:   [
+					ui.FileDialogFilter{
+						name:       'Markdown'
+						extensions: markdown_extensions
+					},
+				]
+			)
+			if paths.len > 0 {
+				app.capture_view()
+				mut open_error := ''
+				for path in paths {
+					window.open_tab(path) or { open_error = err.msg() }
+				}
+				mut opened := window.current()
+				if open_error.len > 0 {
+					opened.set_status(.open_failed, open_error)
+				}
+				window.restore_active()
+			}
+			return
+		}
+		'close' {
+			if window.active >= 0 {
+				window.confirm_close(window.active)
+			}
+			return
+		}
+		'selection:copy' {
+			if range := app.rendered_selection() {
+				ok := ui.set_clipboard_text(app.preview.doc.text[range.start..range.end])
+				app.set_status(if ok { .copied } else { .copy_failed }, '')
+			}
+		}
+		'copy' {
+			if app.mode == .edit {
+				app.capture_view()
+			}
+			if app.id.len > 0 {
+				text := app.plain_text() or {
+					app.set_status(.copy_failed, err.msg())
+					ui.refresh()
+					return
+				}
+				app.set_status(if ui.set_clipboard_text(text) { .copied } else { .copy_failed }, '')
+			}
+		}
+		'save' {
+			if app.mode == .edit {
+				app.capture_view()
+			}
+			if app.has_saved_suggestions() {
+				app.set_status(.review_changes_saved, '')
+			} else if app.id.len > 0 && app.path.len == 0 {
+				window.save_untitled(mut app) or { app.set_status(.save_failed, err.msg()) }
+			} else if app.path.len > 0 && app.dirty() {
+				app.save_document() or { app.set_status(.save_failed, err.msg()) }
+			}
+		}
+		'toggle-sidebar' {
+			if app.id.len > 0 {
+				app.toggle_sidebar()
+				return
+			}
+		}
+		'show-outline' {
+			if app.id != '' {
+				app.select_sidebar_tab(.outline)
+			}
+			return
+		}
+		'tab-next', 'tab-previous' {
+			window.cycle_tab(if action == 'tab-next' { 1 } else { -1 })
+			return
+		}
+		'edit', 'source', 'preview' {
+			mode := match action {
+				'edit' { DesktopMode.edit }
+				'source' { DesktopMode.source }
+				else { DesktopMode.preview }
+			}
+			app.switch_mode(mode)
+			return
+		}
+		'back' {
+			if app.mode == .preview && app.returns.len > 0 {
+				position := app.returns.pop()
+				app.set_source_caret(position.source)
+				app.visual.initialized = position.anchored
+				ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), position.scroll_y)
+			}
+		}
+		else {
+			if action.starts_with('heading:') {
+				app.select_heading(action.all_after('heading:').int())
+			} else if app.mode == .preview {
+				if href := ui.text_view_link_from_action(preview_id, app.preview.doc, action) {
+					window.navigate_url(href)
+				}
+			} else if app.mode == .source {
+				if step := ui.code_editor_update(app.editor_config(app.content_frame(ui.bounds())), action) {
+					app.editor_selection = step.selection
+					app.apply_editor_selection()
+				}
+			}
+		}
+	}
+	ui.refresh()
+}
+
+fn (mut app Desktop) navigate_anchor(url string) {
+	target := app.preview.anchors[url] or { return }
+	if url.starts_with('#fn-') {
+		app.returns << ReferencePosition{
+			scroll_y: ui.scroll_offset(ui.text_view_scroll_id(preview_id))
+			source:   app.source_caret()
+			anchored: app.visual.initialized
+		}
+	} else if app.returns.len > 0 {
+		app.returns.pop()
+	}
+	if offset := app.preview.anchor_source[url] {
+		app.set_source_caret(offset)
+	}
+	app.jump(target)
+}

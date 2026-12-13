@@ -211,13 +211,13 @@ fn render_diff_preview_terminal(lines []string) string {
 
 fn style_diff_preview_line(line string) string {
 	if line.starts_with('added ') {
-		return term.hex(0x7fd962, line)
+		return term.green(line)
 	}
 	if line.starts_with('removed ') {
-		return term.hex(0xf07178, line)
+		return term.red(line)
 	}
 	if line.starts_with('changed ') {
-		return term.hex(0xe6b450, term.bold(line))
+		return term.yellow(term.bold(line))
 	}
 	if line.starts_with('reused ') || line == 'no changes' {
 		return term.bright_black(line)
@@ -243,6 +243,8 @@ mut:
 	search_status              string
 	current_match              int = -1
 	show_help                  bool
+	outline                    []PreviewOutlineEntry
+	outline_selected           int
 	show_quit_confirm          bool
 	raw_terminal               string
 	source_path                string
@@ -284,8 +286,17 @@ fn preview_event(e &tui.Event, x voidptr) {
 		app.handle_help_input(e)
 		return
 	}
+	if e.typ == .key_down && app.outline.len > 0 {
+		app.handle_outline_input(e)
+		return
+	}
 	if e.typ == .key_down && app.search_active {
 		app.handle_search_input(e)
+		return
+	}
+	if e.typ == .key_down && (!app.editing || app.editor.mode == .normal) && is_preview_help_key(e) {
+		app.editor.pending_key = ''
+		app.show_help = true
 		return
 	}
 	if e.typ == .key_down && app.editing {
@@ -295,6 +306,11 @@ fn preview_event(e &tui.Event, x voidptr) {
 	if e.typ == .key_down {
 		if app.editor.pending_key == 'd' && (e.code != .d || e.modifiers.has(.ctrl)) {
 			app.editor.pending_key = ''
+		}
+		// Terminal.app can report Shift+Enter as ESC CR. The tty can map CR to LF.
+		if e.utf8 in ['\x1b\r', '\x1b\n'] {
+			app.return_from_footnote()
+			return
 		}
 		match e.code {
 			.enter {
@@ -323,8 +339,8 @@ fn preview_event(e &tui.Event, x voidptr) {
 			.escape {
 				app.dismiss_search()
 			}
-			.question_mark {
-				app.show_help = true
+			.o {
+				app.open_outline()
 			}
 			.z {
 				if app.parse_options.spoilers && app.mode == .terminal {
@@ -373,12 +389,9 @@ fn preview_event(e &tui.Event, x voidptr) {
 				}
 			}
 			.g {
-				if e.modifiers.has(.shift) {
-					app.view_cursor = max_int(app.lines.len - 1, 0)
-				} else {
-					app.view_cursor = 0
-				}
-				app.ensure_normal_cursor_visible()
+				app.current_match = -1
+				target := if e.modifiers.has(.shift) { max_int(app.lines.len - 1, 0) } else { 0 }
+				app.move_normal_cursor(target - app.view_cursor)
 			}
 			.u {
 				if e.modifiers.has(.ctrl) {
@@ -433,10 +446,15 @@ fn preview_frame(x voidptr) {
 		app.clamp_normal_cursor()
 		app.ensure_normal_cursor_visible()
 	}
+	// The terminal capability probe can leave a background color active.
+	app.tui.reset()
 	app.tui.clear()
 	app.draw_content()
 	app.draw_header()
 	app.draw_footer()
+	if app.outline.len > 0 {
+		app.draw_outline()
+	}
 	if app.show_help {
 		app.draw_help_overlay()
 	}
@@ -692,12 +710,19 @@ fn (app &PreviewApp) current_line_index() int {
 	return -1
 }
 
+// Extended keyboard protocols can report the base slash key with Shift
+// instead of the resulting question mark. IMEs can commit it as Unicode text.
+fn is_preview_help_key(e &tui.Event) bool {
+	if e.modifiers.has(.ctrl) || e.modifiers.has(.alt) {
+		return false
+	}
+	return e.code == .question_mark || e.utf8 in ['?', '？']
+		|| (e.code == .slash && e.modifiers.has(.shift) && e.utf8 != '/')
+}
+
 fn (mut app PreviewApp) handle_help_input(e &tui.Event) {
-	match e.code {
-		.question_mark, .escape, .enter, .q {
-			app.show_help = false
-		}
-		else {}
+	if is_preview_help_key(e) || e.code in [.escape, .enter, .q] {
+		app.show_help = false
 	}
 }
 

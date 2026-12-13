@@ -22,8 +22,15 @@ fn (mut app PreviewApp) handle_preview_mouse_event(e &tui.Event) {
 		app.show_help = false
 		return
 	}
+	if app.outline.len > 0 {
+		app.handle_outline_click(e.x, e.y)
+		return
+	}
 	if e.y == max_int(app.tui.window_height - 1, 1) {
-		if key := preview_footer_key_at(e.x) {
+		mode := if app.editing { PreviewMode.markdown } else { app.mode }
+		labels, _ := preview_footer_layout(mode, app.scroll, app.viewport_height(), app.lines.len,
+			app.tui.window_width)
+		if key := preview_footer_key_at(labels, e.x) {
 			app.handle_preview_footer_click(key)
 		}
 		return
@@ -36,6 +43,10 @@ fn (mut app PreviewApp) handle_preview_mouse_scroll(direction tui.Direction) {
 		return
 	}
 	delta := if direction == .up { -preview_mouse_scroll_step } else { preview_mouse_scroll_step }
+	if app.outline.len > 0 {
+		app.move_outline_selection(delta)
+		return
+	}
 	if app.editing {
 		app.editor.cursor_y = min_int(max_int(app.editor.cursor_y + delta, 0), max_int(app.editor.lines.len - 1, 0))
 		app.editor.clamp_cursor()
@@ -94,23 +105,27 @@ fn editor_rune_index_at_display_column(text string, start int, display_column in
 	return runes.len
 }
 
-fn preview_footer_key_at(x int) ?string {
+fn preview_footer_key_at(labels string, x int) ?string {
 	column := max_int(x - 1, 0)
-	plain := build_preview_footer_left_plain()
-	for item in preview_mode_items() {
-		marker := '[${item.key}] ${item.label}'
-		start := plain.index(marker) or { continue }
-		if column >= start && column < start + marker.len {
-			return item.key
-		}
-	}
 	for key, marker in {
+		'1': '[1] terminal'
+		'2': '[2] markdown'
+		'3': '[3] html'
+		'4': '[4] ast'
+		'o': preview_outline_hint
 		'i': '[i] insert'
 		'?': '[?] help'
 		'q': '[q] quit'
 	} {
-		start := plain.index(marker) or { continue }
-		if column >= start && column < start + marker.len {
+		active_label := if labels.contains(marker) {
+			marker
+		} else if key in ['1', '2', '3', '4', '?', 'q'] {
+			'[${key}]'
+		} else {
+			continue
+		}
+		start := labels.index(active_label) or { continue }
+		if column >= start && column < start + active_label.len {
 			return key
 		}
 	}
@@ -123,6 +138,11 @@ fn (mut app PreviewApp) handle_preview_footer_click(key string) {
 		'2' { app.activate_mouse_mode(.markdown) }
 		'3' { app.activate_mouse_mode(.html) }
 		'4' { app.activate_mouse_mode(.ast) }
+		'o' {
+			if !app.editing && !app.search_active {
+				app.open_outline()
+			}
+		}
 		'i' {
 			if !app.editing {
 				app.start_editing()

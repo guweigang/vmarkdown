@@ -651,36 +651,36 @@ fn (r TerminalRenderer) style_line(input string, style TerminalStyle) string {
 		return input
 	}
 	return match style.name {
-		'heading1' { term.bold(term.hex(0xe6b450, input)) }
-		'heading1_rule' { term.hex(0xe6b450, input) }
-		'heading2' { term.bold(term.hex(0x59c2ff, input)) }
-		'heading2_rule' { term.hex(0x59c2ff, input) }
-		'heading' { term.bold(term.bright_white(input)) }
-		'bullet' { term.bright_magenta(input) }
-		'quote_bar' { term.hex(0x7dcfff, input) }
-		'admonition_note' { term.hex(0x7dcfff, input) }
-		'admonition_tip' { term.hex(0xa6da95, input) }
-		'admonition_important' { term.hex(0xc6a0f6, input) }
-		'admonition_warning' { term.hex(0xe6b450, input) }
-		'admonition_caution' { term.hex(0xf7768e, input) }
+		'heading1' { term.bold(term.yellow(input)) }
+		'heading1_rule' { term.yellow(input) }
+		'heading2' { term.bold(term.cyan(input)) }
+		'heading2_rule' { term.cyan(input) }
+		'heading' { term.bold(input) }
+		'bullet' { term.magenta(input) }
+		'quote_bar' { term.cyan(input) }
+		'admonition_note' { term.cyan(input) }
+		'admonition_tip' { term.green(input) }
+		'admonition_important' { term.magenta(input) }
+		'admonition_warning' { term.yellow(input) }
+		'admonition_caution' { term.red(input) }
 		'code_border' { term.bright_black(input) }
-		'code' { term.hex(0xa6da95, input) }
-		'codespan' { term.bg_rgb(42, 42, 48, term.hex(0xf5a97f, input)) }
-		'math' { term.hex(0x8bd5ca, input) }
+		'code' { term.green(input) }
+		'codespan' { term.bold(term.yellow(input)) }
+		'math' { term.cyan(input) }
 		'strong' { term.bold(input) }
-		'emphasis' { term.italic(term.hex(0xc6a0f6, input)) }
+		'emphasis' { term.italic(term.magenta(input)) }
 		'strikethrough' { term.dim(input) }
 		'underline' { term.underline(input) }
-		'highlight' { term.bg_rgb(244, 208, 111, term.hex(0x282014, input)) }
-		'insertion' { term.underline(term.hex(0x6aab76, input)) }
-		'script' { term.hex(0x758ad9, input) }
+		'highlight' { term.underline(term.yellow(input)) }
+		'insertion' { term.underline(term.green(input)) }
+		'script' { term.blue(input) }
 		'spoiler' { term.dim(input) }
 		'link' { term.underline(term.cyan(input)) }
-		'image' { term.dim(term.hex(0xf4a261, input)) }
+		'image' { term.dim(term.yellow(input)) }
 		'rule' { term.bright_black(input) }
-		'meta_key' { term.bold(term.bright_cyan(input)) }
-		'mermaid_title' { term.bold(term.hex(0xf5a97f, input)) }
-		'mermaid' { term.hex(0x91d7e3, input) }
+		'meta_key' { term.bold(term.cyan(input)) }
+		'mermaid_title' { term.bold(term.yellow(input)) }
+		'mermaid' { term.cyan(input) }
 		else { input }
 	}
 }

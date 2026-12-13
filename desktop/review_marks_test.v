@@ -1,0 +1,225 @@
+module main
+
+import os
+import ui
+
+fn mark_fixture_anchor(source string, quote string) !ReviewAnchor {
+	start := source.index(quote) or { return error('missing fixture quote') }
+	return make_review_anchor(source, ui.TextViewRange{ start: start, end: start + quote.len })
+}
+
+fn test_review_marks_round_trip_without_modifying_markdown() {
+	base := os.join_path(os.temp_dir(), 'vmd-review-marks-${os.getpid()}')
+	os.mkdir_all(base)!
+	defer { os.rmdir_all(base) or {} }
+	path := os.join_path(base, 'review.md')
+	source := '# Title\n\nFirst **中文🙂重点** paragraph.\n\nLast paragraph.\n'
+	os.write_file(path, source)!
+	mut window := DesktopWindow{}
+	window.open_tab(path)!
+	mut app := window.current()
+	rendered := app.preview.doc.text
+	at := rendered.index('中文🙂') or { panic('missing fixture text') }
+	selection := VisualSelection{ anchor: at, end: at + '中文🙂'.len }
+	app.visual.selection = selection
+	window.add_review_mark(mut app, .underline)!
+	app.visual.selection = selection
+	window.add_review_mark(mut app, .block_mark)!
+	app.visual.selection = selection
+	window.add_review_mark(mut app, .underline)!
+	assert os.read_file(path)! == source
+
+	mut reopened := DesktopWindow{}
+	reopened.open_tab(path)!
+	doc := reopened.current()
+	assert doc.review.entries.len == 2
+	assert doc.review.entries[0].kind == .underline
+	assert doc.review.entries[0].anchor.exact == '中文🙂'
+	assert doc.review.entries[1].kind == .block_mark
+	assert doc.review.entries[1].anchor.exact == 'First **中文🙂重点** paragraph.'
+	marks := doc.review_decorations()
+	assert marks.len == 2
+	assert rendered[marks[0].range.start..marks[0].range.end] == '中文🙂'
+	assert rendered[marks[1].range.start..marks[1].range.end] == 'First 中文🙂重点 paragraph.'
+}
+
+fn test_review_block_mark_covers_all_touched_blocks() {
+	mut app := Desktop{ source: 'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.' }
+	app.update_preview()!
+	rendered := app.preview.doc.text
+	end := rendered.index('Second') or { panic('missing paragraph') }
+	app.visual.selection = VisualSelection{ anchor: 4, end: end + 4 }
+	range := app.review_selection(.block_mark)!
+	assert app.source[range.start..range.end] == 'First paragraph.\n\nSecond paragraph.'
+	mapped := app.preview.review_rendered_range(range) or { panic('missing rendered range') }
+	assert rendered[mapped.start..mapped.end] == 'First paragraph.\nSecond paragraph.'
+}
+
+fn test_edit_underline_runs_preserve_unicode_and_existing_style() {
+	text := 'first 中文🙂 last'
+	underlines := [ui.TextViewRange{ start: 6, end: 6 + '中文🙂'.len }]
+	runs := underlined_text_runs(text, 0, text.len, ui.TextStyle{ bold: true }, underlines)
+	assert runs.map(it.text) == ['first ', '中文🙂', ' last']
+	assert runs.map(it.style.underline) == [false, true, false]
+	assert runs.all(it.style.bold)
+}
+
+fn test_comment_and_pending_replacement_mark_the_same_rendered_text() {
+	source := 'Review **中文🙂** before release.'
+	mut app := Desktop{ source: source, mode: .edit }
+	app.update_preview()!
+	anchor := mark_fixture_anchor(source, '中文🙂')!
+	app.review.entries = [
+		ReviewEntry{ kind: .comment, anchor: anchor },
+		ReviewEntry{ kind: .replacement, anchor: anchor },
+		ReviewEntry{ kind: .replacement, state: .accepted, anchor: anchor },
+	]
+	marks := app.review_decorations()
+	assert marks.map(it.kind) == [.comment, .replacement]
+	for dark in [false, true] {
+		highlights := review_highlights(marks, dark)
+		assert highlights.len == 2
+		assert highlights[0].color == review_tint(.replacement, dark)
+		assert highlights[1].color == review_tint(.comment, dark)
+		assert app.preview.doc.text[highlights[1].start..highlights[1].end] == '中文🙂'
+		layout := app.preview_layout(650)
+		underlines := draw_review_marks(marks, layout, 0, ui.text_view_colors(desktop_theme()), dark)
+		assert underlines.len == 2
+		assert underlines.all(it.box.bg == review_accent(.replacement, dark))
+		assert underlines[0].frame.y < underlines[1].frame.y
+	}
+}
+
+fn test_review_cards_show_distinct_icons_and_fit_actions_in_a_narrow_sidebar() {
+	source := 'Review this sentence.'
+	mut app := Desktop{ source: source, path: 'review.md' }
+	anchor := mark_fixture_anchor(source, 'this sentence')!
+	for kind in [ReviewKind.underline, .block_mark, .comment, .replacement] {
+		app.review.entries << ReviewEntry{ id: kind.str(), kind: kind, anchor: anchor }
+	}
+	for section in [ReviewSection.marks, .comments, .revisions] {
+		app.review.section = section
+		panel := app.review_content(outline_min_width, 600, desktop_theme())
+		assert !panel.children.any(it.id == 'review:reload')
+		assert !panel.children.any(it.id == 'review:track')
+		cards := panel.children.last().children
+		icons := match section {
+			.marks { ['symbol:underline', 'symbol:bookmark'] }
+			.comments { ['symbol:text.bubble'] }
+			.revisions { ['symbol:arrow.2.squarepath'] }
+		}
+		assert cards.map(it.children.filter(it.image_path != '')[0].image_path) == icons
+		for card in cards {
+			assert card.children[0].id.starts_with('review-card-glass:')
+			assert card.children[0].frame == ui.rect(0, 0, card.frame.width, card.frame.height)
+			assert card.box.radius == 12
+			actions := card.children.filter(it.id.starts_with('review:'))
+			locate := actions.filter(it.id.starts_with('review:locate:'))[0]
+			assert locate.frame.y == 5
+			assert locate.box.transparent
+			assert locate.frame.x > card.frame.width / 2
+			footer := actions.filter(!it.id.starts_with('review:locate:'))
+			assert footer.all(it.frame.y == footer[0].frame.y)
+			if section == .revisions {
+				assert footer.map(it.id.all_before_last(':')) == ['review:reply', 'review:reject',
+					'review:accept']
+			}
+			assert actions.any(it.id.starts_with('review:reply:')) == (section != .marks)
+			assert actions.any(it.id.starts_with('review:delete:') || it.id.starts_with('review:reject:'))
+			for i, action in actions {
+				assert action.frame.x + action.frame.width <= card.frame.width
+				assert action.frame.y + action.frame.height <= card.frame.height
+				for other in actions[i + 1..] {
+					assert action.frame.x + action.frame.width <= other.frame.x
+						|| action.frame.y + action.frame.height <= other.frame.y
+				}
+			}
+		}
+	}
+}
+
+fn test_replacement_card_shows_whole_words_for_a_partial_patch() {
+	source := 'The panel lists the proposed changes.'
+	entry := ReviewEntry{
+		kind:        .replacement
+		anchor:      mark_fixture_anchor(source, 'roposed')!
+		replacement: 'ending'
+	}
+	before, after := review_replacement_caption(entry)
+	assert before == 'proposed'
+	assert after == 'pending'
+}
+
+fn test_track_changes_lives_next_to_document_modes_with_room_for_reference_return() {
+	mut app := Desktop{ path: 'example.md', mode: .preview, returns: [ReferencePosition{}] }
+	theme := desktop_theme()
+	for width in [reader_min_width, 470.0, 495.0, 600.0, 820.0] {
+		controls := app.footer(0, 0, width, theme).children
+		modes := controls.filter(it.id == 'modes')[0]
+		track := controls.filter(it.id == 'review:track')[0]
+		glass := controls.filter(it.id == 'toolbar-glass-editor-controls')[0]
+		assert controls.filter(it.id.starts_with('toolbar-glass-')).len == 2
+		assert glass.frame.x == modes.frame.x
+		assert glass.frame.y == modes.frame.y
+		assert glass.frame.height == modes.frame.height
+		assert glass.frame.x + glass.frame.width == track.frame.x + track.frame.width
+		assert modes.children.filter(!it.box.transparent).len == 1
+		assert !modes.children.filter(it.id == 'preview')[0].box.transparent
+		assert track.accessibility_role == 'switch'
+		assert track.frame.y == modes.frame.y
+		assert track.children.all(it.frame.x >= 0 && it.frame.x + it.frame.width <= track.frame.width)
+		assert track.frame.x > modes.frame.x + modes.frame.width
+		back := controls.filter(it.id == 'back')[0]
+		assert track.frame.x + track.frame.width <= back.frame.x
+	}
+	before := app.footer(0, 0, 820, theme).children.filter(it.id == 'review:track')[0]
+	assert before.children[2].text == tr(.review_tracking_label)
+	assert before.enabled && before.accessibility_value == 'off'
+	app.review.tracking = true
+	after := app.footer(0, 0, 820, theme).children.filter(it.id == 'review:track')[0]
+	assert after.children[2].text == before.children[2].text
+	assert after.accessibility_value == 'on'
+	assert after.children[1].frame.x > before.children[1].frame.x
+	untitled := Desktop{}.footer(0, 0, 820, theme).children.filter(it.id == 'review:track')[0]
+	assert !untitled.enabled
+}
+
+fn test_review_click_selects_the_passage_and_cycles_overlapping_marks() {
+	mut app := Desktop{ source: 'The **shared text** can be reviewed.\n\nA second paragraph.' }
+	app.update_preview()!
+	for entry in [
+		ReviewEntry{ id: 'block', kind: .block_mark, anchor: mark_fixture_anchor(app.source, 'The **shared text** can be reviewed.')! },
+		ReviewEntry{ id: 'comment', kind: .comment, anchor: mark_fixture_anchor(app.source, 'shared text')! },
+		ReviewEntry{ id: 'change', kind: .replacement, anchor: mark_fixture_anchor(app.source, 'shared')!, replacement: 'local' },
+	] {
+		app.review.entries << entry
+	}
+	layout := app.preview_layout(700)
+	colors := ui.text_view_colors(desktop_theme())
+	marks := app.review_decorations()
+	assert marks.map(it.id) == ['block', 'comment', 'change']
+	item := layout.items.filter(it.text == 'shared text')[0]
+	y := item.frame.y + item.frame.height / 2
+	x := item.text_x + 5
+	assert review_card_at(marks, layout, x, y, colors, '')?.id == 'change'
+	assert review_card_at(marks, layout, x, y, colors, 'change')?.id == 'comment'
+	assert review_card_at(marks, layout, x, y, colors, 'comment')?.id == 'block'
+	assert review_card_at(marks, layout, x, y, colors, 'block')?.id == 'change'
+	assert review_card_at(marks, layout, layout.width - 2, y, colors, '') == none
+	rail := review_block_rail(marks[0].range, layout, 0, colors.link)?
+	assert review_card_at(marks, layout, rail.frame.x + 1, y, colors, '')?.id == 'block'
+}
+
+fn test_review_hover_follows_the_current_card_without_changing_selection() {
+	mut pane := ReviewPane{ selected_id: 'existing-selection' }
+	assert pane.update_card_hover('pointer:enter:review-card:first:20:50')
+	assert pane.hovered_card == 'review-card:first'
+	assert !pane.update_card_hover('pointer:enter:review:locate:first:20:50')
+	assert !pane.update_card_hover('pointer:enter:review-card:first:20:51')
+	assert pane.update_card_hover('pointer:enter:review-card:second:20:150')
+	assert !pane.update_card_hover('pointer:leave:review-card:first:20:150')
+	assert pane.hovered_card == 'review-card:second'
+	assert pane.update_card_hover('pointer:leave:review-card:second:20:250')
+	assert pane.hovered_card == ''
+	assert pane.selected_id == 'existing-selection'
+}

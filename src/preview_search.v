@@ -31,7 +31,7 @@ fn build_preview_command_line(search_query string, search_active bool, search_st
 			plain = 'match ${ordinal}/${total}: ${search_query}'
 		}
 	}
-	return term.bg_rgb(32, 39, 45, term.bright_cyan(' ${plain} '))
+	return ' ${plain} '
 }
 
 fn (app &PreviewApp) current_match_line_index() int {
@@ -200,9 +200,9 @@ fn highlight_preview_match_segments(line string, query string, is_current bool) 
 
 fn style_preview_match(text string, is_current bool) string {
 	if is_current {
-		return term.bg_rgb(255, 214, 102, term.rgb(20, 26, 30, term.bold(text)))
+		return term.inverse(term.bold(text))
 	}
-	return term.bg_rgb(103, 232, 249, term.rgb(18, 24, 28, term.bold(text)))
+	return term.underline(text)
 }
 
 fn count_preview_matches(lines []string, query string) int {

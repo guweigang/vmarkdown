@@ -1,0 +1,62 @@
+static NSMenu *vmd_test_menu(NSString *title) {
+    return [NSApp.mainMenu itemWithTitle:title].submenu;
+}
+
+static bool vmd_test_select_language(bool english) {
+    NSMenu *menu = vmd_test_menu(@"Language") ?: vmd_test_menu(@"语言");
+    NSMenuItem *item = [menu itemWithTitle:english ? @"English" : @"简体中文"];
+    if (!item) {
+        return false;
+    }
+    [menu performActionForItemAtIndex:[menu indexOfItem:item]];
+    return true;
+}
+
+static bool vmd_test_mode_labels(void *handle, bool english) {
+    NSWindow *window = handle;
+    NSView *modes = vmd_test_view(window.contentView, @"modes");
+    NSMenu *menu = vmd_test_menu(english ? @"View" : @"视图");
+    NSArray<NSString *> *labels = english ? @[@"Edit", @"Read", @"Source"] : @[@"编辑", @"浏览", @"源码"];
+    NSArray<NSString *> *actions = @[@"edit", @"preview", @"source"];
+    // AppKit can insert system items in the View menu. Check the relative
+    // order of VMD's three commands among those items.
+    NSInteger previous = -1;
+    for (NSUInteger i = 0; i < labels.count; i++) {
+        NSView *view = vmd_test_view(modes, actions[i]);
+        NSString *footerTitle = [view isKindOfClass:[NSButton class]]
+            ? [(NSButton *)view attributedTitle].string : nil;
+        NSInteger position = [menu indexOfItemWithTitle:labels[i]];
+        if (![footerTitle isEqualToString:labels[i]] || !menu || position <= previous) {
+            fprintf(stderr, "Expected %s in the footer and View menu (footer: %s, menu index: %ld).\n",
+                    labels[i].UTF8String, footerTitle ? footerTitle.UTF8String : "<missing>", (long)position);
+            return false;
+        }
+        previous = position;
+    }
+    NSMenuItem *read = [menu itemWithTitle:labels[1]];
+    return [read.keyEquivalent isEqualToString:@"2"] &&
+        read.keyEquivalentModifierMask == NSEventModifierFlagCommand;
+}
+
+static bool vmd_test_click_mode(void *handle, const char *mode) {
+    NSWindow *window = handle;
+    [window makeKeyAndOrderFront:nil];
+    NSView *modes = vmd_test_view(window.contentView, @"modes");
+    NSView *view = vmd_test_view(modes, [NSString stringWithUTF8String:mode]);
+    if (![view isKindOfClass:[NSButton class]]) {
+        return false;
+    }
+    [(NSButton *)view performClick:nil];
+    return true;
+}
+
+static void vmd_test_press_command(void *handle, const char *keyText, unsigned short keyCode) {
+    NSWindow *window = handle;
+    [window makeKeyAndOrderFront:nil];
+    NSString *characters = [NSString stringWithUTF8String:keyText];
+    NSEvent *key = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:NSEventModifierFlagCommand timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:window.windowNumber context:nil characters:characters
+        charactersIgnoringModifiers:characters isARepeat:NO keyCode:keyCode];
+    [NSApp sendEvent:key];
+}

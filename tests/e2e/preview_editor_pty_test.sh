@@ -21,8 +21,17 @@ trap 'rm -rf -- "$test_tmp"' EXIT
 
 fixture="$test_tmp/fixture.md"
 original="$test_tmp/original.md"
-printf '# PTY fixture\n\nstable buffer\n' > "$fixture"
+printf '# PTY fixture\n\nstable buffer `inline-code-check`\n' > "$fixture"
 cp "$fixture" "$original"
 
-expect "$(dirname "$0")/preview_editor_pty.exp" "$binary" "$fixture"
+shift_fixture="$test_tmp/shift.md"
+{
+  printf '# Shift fixture\n\n[^note] first needle `inline-code-check`\n\nmiddle needle\n\nlast needle\n\n'
+  for ((row = 1; row <= 32; row++)); do
+    printf 'Filler row %d.\n\n' "$row"
+  done
+  printf '[^note]: Shift note destination.\n'
+} > "$shift_fixture"
+
+expect "$(dirname "$0")/preview_editor_pty.exp" "$binary" "$fixture" "$shift_fixture"
 cmp "$original" "$fixture"

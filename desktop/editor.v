@@ -1,0 +1,242 @@
+module main
+
+import ui
+
+const desktop_uses_appkit = $if macos { true } $else { false }
+
+struct DesktopTextSelection {
+	id       string
+	location int
+	length   int
+}
+
+struct SourceHighlight {
+	text string
+	dark bool
+}
+
+fn desktop_text_selection(id string, text string) ui.TextSelection {
+	$if linux {
+		return ui.get_embedded_text_editor(id, text).selection
+	} $else {
+		return ui.code_editor_selection_from_native(text, ui.text_area_caret(id),
+			ui.text_area_selection_length(id))
+	}
+}
+
+fn (app &Desktop) editor_id() string {
+	return 'markdown-editor:${app.id}'
+}
+
+fn (app &Desktop) editor_text_id() string {
+	return ui.code_editor_text_id(app.editor_id())
+}
+
+fn (app &Desktop) editor_config(frame ui.Rect) ui.CodeEditorConfig {
+	return ui.CodeEditorConfig{
+		id:           app.editor_id()
+		frame:        frame
+		text:         if app.review.tracking { app.original.text } else { app.source }
+		selection:    app.editor_selection
+		focused:      ui.focused_text_area_id() == app.editor_text_id()
+		language:     .markdown
+		highlight:    !desktop_uses_appkit
+		soft_wrap:    true
+		read_only:    app.review.tracking
+		bordered:     false
+		auto_close:   false
+		smart_indent: false
+		current_line: false
+		font_size:    15
+		theme:        ui.code_editor_theme(desktop_is_dark())
+		label:        tr(.markdown_source)
+	}
+}
+
+fn (mut app Desktop) read_editor() {
+	id := app.editor_text_id()
+	source := if app.review.tracking { app.original.text } else { ui.text(id) }
+	if source != app.source {
+		app.source_vertical = none
+		app.source = source
+		app.review.target = none
+		app.sync_source_outline()
+	}
+	app.editor_selection = desktop_text_selection(id, app.source)
+}
+
+fn (mut app Desktop) sync_source_outline() {
+	rows := source_headings(app.source) or { []OutlineHeading{} }
+	app.source_outline = rows.filter(it.label.len > 0 && it.source_offset >= 0)
+	app.selected = -1
+}
+
+fn (app &Desktop) headings() []OutlineHeading {
+	return if app.mode == .source { app.source_outline } else { app.preview.headings }
+}
+
+fn (mut app Desktop) select_heading(index int) {
+	rows := app.headings()
+	heading := rows[index] or { return }
+	app.selected = index
+	if heading.source_offset >= 0 && heading.source_offset <= app.source.len {
+		app.set_source_caret(heading.source_offset)
+		if app.mode == .source {
+			app.apply_editor_selection()
+			app.reveal_editor_caret()
+		} else if app.mode == .edit {
+			app.visual.active = app.block_for_source() or { -1 }
+			ui.refresh()
+			app.restore_visual_selection()
+		}
+	}
+	if app.mode != .source {
+		app.jump(heading.range)
+	}
+}
+
+fn (mut app Desktop) capture_view() {
+	app.capture_sidebar_scroll()
+	if app.mode == .source {
+		app.read_editor()
+		app.visual.initialized = true
+		app.editor_y = ui.scroll_offset(ui.code_editor_scroll_id(app.editor_id()))
+	} else if app.id.len > 0 {
+		if app.mode == .edit && !app.review.tracking && !app.visual.selection.pressed && app.visual.selection.range() == none
+			&& (app.visual.active >= 0 || app.preview.doc.text == '' || app.current_blank() != none) {
+			app.use_visual_selection(true)
+		}
+		app.preview_y = ui.scroll_offset(ui.text_view_scroll_id(preview_id))
+	}
+}
+
+fn (app &Desktop) apply_editor_selection() {
+	location, length := ui.code_editor_selection_to_native(app.source, app.editor_selection)
+	$if linux {
+		apply_linux_text_selection(app.editor_text_id(), location, length)
+	} $else {
+		ui.focus(app.editor_text_id())
+		ui.text_area_set_selection(app.editor_text_id(), location, length)
+	}
+}
+
+fn (mut app Desktop) restore_editor() {
+	offset := app.editor_y
+	app.apply_editor_selection()
+	if app.reveal_source {
+		app.reveal_editor_caret()
+	} else {
+		ui.scroll_to_offset(ui.code_editor_scroll_id(app.editor_id()), offset)
+	}
+	app.reveal_source = false
+}
+
+// The text view and its scrolling container are separate AppKit views.
+// A native selection can succeed even when its row stays outside the viewport.
+fn (app &Desktop) reveal_editor_caret() {
+	frame := app.content_frame(ui.bounds())
+	y := app.source_caret_y(frame) or { return }
+	id := ui.code_editor_scroll_id(app.editor_id())
+	offset := ui.scroll_offset(id)
+	if y < offset || y + 24 > offset + frame.height {
+		ui.scroll_to_offset(id, if y > frame.height / 3 { y - frame.height / 3 } else { 0.0 })
+	}
+}
+
+fn (app &Desktop) source_caret_y(frame ui.Rect) ?f64 {
+	$if macos {
+		caret := app.editor_selection.caret
+		index, _ := ui.code_editor_selection_to_native(app.source, ui.TextSelection{ anchor: caret, caret: caret })
+		return source_native_caret_row(app.editor_text_id(), index, app.source.ends_with('\n'))
+	} $else {
+		return ui.code_editor_caret_rect(app.editor_config(frame)).y
+	}
+}
+
+fn (mut app Desktop) switch_mode(mode DesktopMode) {
+	if app.id == '' || app.mode == mode {
+		return
+	}
+	app.capture_view()
+	app.table_menu = none
+	app.slash_menu = none
+	app.snippet = none
+	app.restore_document_mode(mode)
+}
+
+fn (mut app Desktop) restore_document_mode(mode DesktopMode) {
+	if app.mode == .source && app.source != app.preview_source {
+		app.update_preview() or {
+			app.set_status(.preview_failed, err.msg())
+			ui.refresh()
+			return
+		}
+	}
+	app.visual.selection = VisualSelection{}
+	app.visual.vertical_goal = none
+	app.source_vertical = none
+	app.source_highlight = none
+	app.mode = mode
+	$if macos {
+		app.mode_focus_pending = if mode == .preview { none } else { app.editor_selection }
+	}
+	app.refresh_revision_projection()
+	if mode == .source {
+		app.reveal_source = true
+		ui.refresh()
+		app.restore_editor()
+		return
+	}
+	if mode == .edit {
+		app.prepare_visual_editor()
+	}
+	offset := app.preview_y
+	ui.refresh()
+	ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), offset)
+	if app.visual.initialized {
+		app.reveal_visual_caret()
+	}
+	if mode == .edit {
+		app.restore_visual_selection()
+	}
+}
+
+fn (mut app Desktop) source_view(frame ui.Rect) !ui.Element {
+	app.editor_mount_y = app.editor_y
+	config := app.editor_config(frame)
+	editor := ui.code_editor(config)!
+	$if macos {
+		app.schedule_source_highlight(config.theme.dark)
+		app.queue_native_mode_focus()
+	}
+	return window_source_gutter(editor, app.editor_mount_y, frame.height)
+}
+
+// The native text area keeps its complete buffer. Only the line number buttons
+// need to be mounted near the viewport.
+fn window_source_gutter(element ui.Element, offset f64, height f64) ui.Element {
+	if element.key == 'gutter' {
+		return ui.Element{
+			...element
+			children: element.children.filter(it.frame.y < offset + 2 * height
+				&& it.frame.y + it.frame.height > offset - height)
+		}
+	}
+	if element.key == 'body' || element.children.len == 0 {
+		return element
+	}
+	return ui.Element{
+		...element
+		children: element.children.map(window_source_gutter(it, offset, height))
+	}
+}
+
+fn source_utf16_offsets(source string) []u64 {
+	mut offsets := [u64(0)]
+	mut offset := u64(0)
+	for r in source.runes() {
+		offset += if r > 0xffff { u64(2) } else { u64(1) }
+		offsets << offset
+	}
+	return offsets
+}

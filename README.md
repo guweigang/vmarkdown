@@ -34,7 +34,7 @@ To use or develop the V library from source, check out the desired release tag
 and run the tests and example from the repository root:
 
 ```sh
-git clone --branch v0.2.0 https://github.com/guweigang/vmarkdown.git
+git clone --branch v0.3.0 https://github.com/guweigang/vmarkdown.git
 cd vmarkdown
 v test src
 v run examples/basic.v
@@ -755,9 +755,17 @@ Available example payloads for the `vmarkdown` diagram schema:
 - [pipeline.json](/Users/guweigang/Source/vmarkdown/examples/diagrams/pipeline.json)
 - [state.json](/Users/guweigang/Source/vmarkdown/examples/diagrams/state.json)
 
+## VMD for macOS
+
+[VMD](desktop/README.md) uses vlang/ui for tabbed Markdown
+editing with syntax highlighting, a preview, a heading outline, and footnote
+navigation.
+
 ## Interactive Preview
 
 `preview(markdown)!` and `preview_file(path)!` open a lightweight full-screen `term.ui` viewer.
+The viewer uses the terminal’s default foreground and background and its ANSI palette.
+Search underlines matches and inverts the current result.
 
 On Windows, the preview configures a real console for UTF-8 and virtual-terminal output while it
 is running, then restores the previous console code page and output mode on exit. Redirected output
@@ -776,8 +784,10 @@ is left unchanged.
 - `G` jump to the bottom
 - `/` start search
 - `n` next match, `N` previous match
+- `o` opens the document heading outline. Use `j`/`k` or the arrow keys to select,
+  `Enter` or a click to jump, and `Esc` to close.
 - Mouse wheel scrolls; left click moves the cursor or activates visible footer/dialog controls
-- `?` toggle the help window
+- `?` (or `？` with a Chinese IME) toggles the help window in Normal mode
 - `i` enters Insert mode for the original Markdown source
 - `Esc` exits search input and clears search highlights
 - `q` quits immediately when clean; an unsaved buffer prompts to save, force quit, or cancel
