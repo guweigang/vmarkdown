@@ -58,7 +58,9 @@ jobs:
         include:
           - runner: macos-26
             arch: arm64
-          - runner: macos-26-intel
+          # macOS 26 Intel hosted images hang in AppKit's file services.
+          # https://github.com/actions/runner-images/issues/14751
+          - runner: macos-15-intel
             arch: x64
     timeout-minutes: 20
     steps:
