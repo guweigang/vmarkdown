@@ -86,6 +86,7 @@ END
     }
 
     $crt = Get-ChildItem (Join-Path $env:VCINSTALLDIR 'Redist/MSVC') -Directory |
+        Where-Object { $_.Name -match '^\d+(\.\d+){1,3}$' } |
         Sort-Object { [version]$_.Name } -Descending |
         ForEach-Object { Join-Path $_.FullName 'x64/Microsoft.VC143.CRT' } |
         Where-Object { Test-Path -LiteralPath (Join-Path $_ 'vcruntime140.dll') } |
@@ -106,8 +107,9 @@ You can also pass a Markdown file path to the executable.
     $packagedExe = Join-Path $unpacked 'VMarkdown-Desktop.exe'
     $fixture = Join-Path $scratch 'Windows smoke 測試.md'
     '# Windows smoke' | Set-Content -LiteralPath $fixture -Encoding utf8NoBOM
+    $smokeProfile = New-Item -ItemType Directory -Path "$scratch/profile"
     $process = Start-Process -FilePath $packagedExe -WorkingDirectory $unpacked `
-        -ArgumentList ('"' + $fixture + '"') -PassThru
+        -ArgumentList ('"' + $fixture + '"') -Environment @{ APPDATA = $smokeProfile.FullName } -PassThru
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(30)
         $caption = [IO.Path]::GetFileName($fixture)

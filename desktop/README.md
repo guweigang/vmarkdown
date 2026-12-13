@@ -155,7 +155,7 @@ Extract `VMarkdown-Desktop-windows-x64.zip` and open `VMarkdown-Desktop.exe`.
 The portable archive includes the Visual C++ runtime DLLs alongside the app.
 
 To build and test the package locally, run this from the repository root in
-PowerShell 7 with the Visual Studio 2022 x64 toolchain and the pinned V and
+PowerShell 7.4 or later with the Visual Studio 2022 x64 toolchain and the pinned V and
 vlang/ui revisions above:
 
 ```powershell
