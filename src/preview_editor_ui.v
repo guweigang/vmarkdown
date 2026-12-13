@@ -413,7 +413,7 @@ fn (mut app PreviewApp) draw_editor_content() {
 }
 
 fn (mut app PreviewApp) position_editor_cursor() {
-	if app.show_help || app.show_quit_confirm {
+	if app.show_help || app.show_quit_confirm || app.outline.len > 0 {
 		app.tui.hide_cursor()
 		return
 	}
@@ -483,14 +483,12 @@ fn build_editor_footer_line(editor MarkdownEditor, width int) string {
 	left_plain := mode_plain + dirty_plain
 	filler_plain := ' '.repeat(max_int(safe_width - left_plain.len - right_plain.len, 0))
 	mode_text := match editor.mode {
-		.normal { term.bg_rgb(32, 39, 45, term.bright_white(mode_plain)) }
-		.insert { term.bg_rgb(45, 125, 70, term.bright_white(mode_plain)) }
-		.command { term.bg_rgb(35, 105, 125, term.bright_white(mode_plain)) }
+		.normal { term.bold(mode_plain) }
+		.insert { term.bold(term.green(mode_plain)) }
+		.command { term.bold(term.cyan(mode_plain)) }
 	}
-	dirty_text := term.bg_rgb(18, 24, 28, term.hex(0xe6b450, dirty_plain))
-	filler := term.bg_rgb(18, 24, 28, filler_plain)
-	right := term.bg_rgb(32, 39, 45, term.bright_black(right_plain))
-	return mode_text + dirty_text + filler + right
+	return term.format_esc('39;49') + mode_text + term.yellow(dirty_plain) +
+		filler_plain + term.bright_black(right_plain)
 }
 
 fn build_editor_command_line(editor MarkdownEditor) string {
@@ -501,5 +499,5 @@ fn build_editor_command_line(editor MarkdownEditor) string {
 	} else {
 		'-- ${editor_mode_label(editor.mode)} --'
 	}
-	return term.bg_rgb(32, 39, 45, term.bright_cyan(if plain.len > 0 { ' ${plain} ' } else { ' ' }))
+	return if plain.len > 0 { ' ${plain} ' } else { ' ' }
 }

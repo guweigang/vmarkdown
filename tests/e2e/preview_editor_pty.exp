@@ -7,13 +7,14 @@ proc fail {message} {
     exit 1
 }
 
-if {$argc != 2} {
-    puts stderr "usage: preview_editor_pty.exp <vmarkdown-binary> <fixture.md>"
+if {$argc != 3} {
+    puts stderr "usage: preview_editor_pty.exp <vmarkdown-binary> <fixture.md> <shift.md>"
     exit 2
 }
 
 set binary [lindex $argv 0]
 set fixture [lindex $argv 1]
+set shift_fixture [lindex $argv 2]
 set timeout 15
 if {[info exists env(VMARKDOWN_PTY_LOG)]} {
     log_user 1
@@ -21,8 +22,17 @@ if {[info exists env(VMARKDOWN_PTY_LOG)]} {
     log_user 0
 }
 
+proc expect_terminal_code_color {} {
+    expect {
+        -exact "\033\[1m\033\[33m inline-code-check " {}
+        eof { fail "preview exited before rendering inline code" }
+        timeout { fail "inline code did not use the terminal's ANSI yellow" }
+    }
+}
+
 spawn -noecho $binary preview $fixture
 stty rows 30 columns 100 < $spawn_out(slave,name)
+expect_terminal_code_color
 expect {
     -re {Terminal} {}
     eof { fail "preview exited before drawing its first frame" }
@@ -73,6 +83,23 @@ expect {
     timeout { fail "help overlay did not close" }
 }
 
+# Some terminals send the base slash key plus Shift. A Chinese IME can send
+# the full-width question mark as UTF-8. Both must open the same overlay.
+foreach {key label} [list "\033\[47;2u" "Shift+/ (CSI u)" "\uFF1F" "full-width question mark"] {
+    send -- $key
+    expect {
+        -re {toggles this help window} {}
+        eof { fail "preview exited while opening help with $label" }
+        timeout { fail "$label did not open help" }
+    }
+    send -- $key
+    expect {
+        -re {ready} {}
+        eof { fail "preview exited while closing help with $label" }
+        timeout { fail "$label did not close help" }
+    }
+}
+
 send -- "\033\[<0;29;29M"
 expect {
     -re {<h1>PTY fixture</h1>} {}
@@ -121,5 +148,82 @@ expect {
     -re {Unsaved changes} { fail "undo did not restore the clean buffer" }
     timeout { fail "clean preview did not quit" }
 }
+
+if {[lindex [wait] 3] != 0} {
+    fail "preview exited with an error"
+}
+
+proc send_and_expect {key pattern label} {
+    send -- $key
+    expect {
+        -re $pattern {}
+        eof { fail "preview exited during $label" }
+        timeout { fail "$label did not produce the expected state: $pattern" }
+    }
+}
+
+spawn -noecho $binary preview $shift_fixture --footnotes
+stty rows 30 columns 100 < $spawn_out(slave,name)
+expect_terminal_code_color
+expect {
+    -re {Ln 1 .*ready} {}
+    eof { fail "Shift fixture exited before rendering" }
+    timeout { fail "Shift fixture did not render" }
+}
+
+foreach {key label} [list "G" "G" "\033\[103;2u" "Shift+g (CSI u)"] {
+    send_and_expect $key {Ln 76 .*100%.*ready} $label
+    send_and_expect "g" {Ln 1 .*ready} "lowercase g"
+}
+
+send_and_expect "/" {/_} "start search"
+send_and_expect "needle" {/needle_} "type search query"
+send_and_expect "\r" {match 1/3: needle} "confirm search"
+foreach {key label} [list "N" "N" "\033\[110;2u" "Shift+n (CSI u)"] {
+    send_and_expect "n" {match 2/3: needle} "lowercase n"
+    send_and_expect $key {match 1/3: needle} $label
+}
+send_and_expect "N" {match 3/3: needle} "N wraps to the last match"
+send_and_expect "n" {match 1/3: needle} "n wraps to the first match"
+send_and_expect "G" {Ln 76 .*100%.*search: needle} "G from an active search result"
+send_and_expect "\033" {ready} "clear search"
+send_and_expect "g" {Ln 1 .*ready} "return to the top"
+send_and_expect "/" {/_} "find the footnote reference"
+send_and_expect "needle" {/needle_} "type the reference query"
+send_and_expect "\r" {Ln 4 .*match 1/3: needle} "move to the footnote reference"
+send_and_expect "\033" {Ln 4 .*ready} "clear the reference query"
+
+# Move off the definition marker before returning. Plain Enter on that marker
+# also goes back, so testing there would not prove that Shift was recognized.
+foreach {key label} [list "\033\r" "Shift+Enter (Terminal.app)" "\033\[13;2u" "Shift+Enter (CSI u)" "\033\[27;2;13~" "Shift+Enter (modifyOtherKeys)" "\177" "Backspace"] {
+    send_and_expect "\r" {Ln 76 .*Footnote \[1\].*Backspace to return} "follow the reference"
+    send_and_expect "k" {Ln 75 .*Backspace to return} "move off the definition marker"
+    send_and_expect "\r" {Ln 75 .*Backspace to return} "plain Enter stays off the marker"
+    send_and_expect $key {Ln 4 .*1-27/76 .*ready} $label
+}
+
+send_and_expect "g" {Ln 1 .*ready} "return to the top for source editing"
+send_and_expect "i" {-- INSERT --} "enter Insert mode"
+send_and_expect "\033" {-- NORMAL --} "enter editor Normal mode"
+foreach {key label} [list "G" "G" "\033\[103;2u" "Shift+g (CSI u)"] {
+    send_and_expect $key {Ln 74 .*-- NORMAL --} "$label in editor Normal mode"
+    send_and_expect "g" {Ln 74 .*-- NORMAL --} "first g in editor Normal mode"
+    send_and_expect "g" {Ln 1 .*-- NORMAL --} "gg in editor Normal mode"
+}
+foreach {key label} [list "O" "O" "\033\[111;2u" "Shift+o (CSI u)"] {
+    send_and_expect $key {Ln 1 .*-- INSERT --} "$label opens a line above"
+    send_and_expect "\033" {-- NORMAL --} "leave Insert mode"
+    send_and_expect "u" {undo} "undo the inserted line"
+}
+send -- "q"
+expect {
+    eof {}
+    -re {Unsaved changes} { fail "Shift fixture was left dirty after undo" }
+    timeout { fail "Shift fixture did not quit" }
+}
+if {[lindex [wait] 3] != 0} {
+    fail "Shift fixture exited with an error"
+}
+puts "PASS: TUI G, N, Shift+Enter, Backspace and editor O."
 
 exit 0

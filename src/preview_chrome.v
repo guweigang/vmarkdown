@@ -4,6 +4,10 @@ import term
 
 // Interactive preview drawing, chrome formatting, and overlays.
 
+const preview_outline_hint = '[o] outline'
+const preview_footer_actions = '[?] help  [q] quit'
+const preview_footer_hints = '[h/j/k/l] move  [w/b] word  [x/dd] delete  [u/Ctrl+r] undo/redo  [/] search  [i] insert'
+
 fn (mut app PreviewApp) draw_header() {
 	line_number := if app.editing { app.editor.cursor_y + 1 } else { app.current_line_index() + 1 }
 	encoding := if app.source_path.len > 0 { ' [${app.source_encoding.label()}]' } else { '' }
@@ -87,17 +91,13 @@ fn (mut app PreviewApp) draw_quit_confirm_overlay() {
 }
 
 fn style_preview_overlay_border(text string) string {
-	return term.bg_rgb(24, 30, 34, term.hex(0x7f8c93, text))
+	return term.format_esc('49') + term.bright_black(text)
 }
 
 fn style_preview_overlay_row(plain string, padding string, is_title bool) string {
-	border := term.hex(0x7f8c93, '│')
-	content := if is_title {
-		term.bold(term.hex(0xe6b450, plain)) + term.hex(0xe8edf2, padding)
-	} else {
-		term.hex(0xe8edf2, plain + padding)
-	}
-	return term.bg_rgb(24, 30, 34, border + content + border)
+	border := term.bright_black('│')
+	content := if is_title { term.bold(plain) } else { plain }
+	return term.format_esc('39;49') + border + content + padding + border
 }
 
 fn (app &PreviewApp) quit_confirm_lines() []string {
@@ -143,34 +143,39 @@ fn build_preview_header_line(source_label string, mode PreviewMode, current_line
 		''
 	}
 	filler_plain := ' '.repeat(max_int(safe_width - left_plain.len - mode_plain.len - line_plain.len - source_plain.len, 0))
-	left := term.bold(term.hex(0xe6b450, left_plain))
-	filler := term.bg_rgb(18, 24, 28, filler_plain)
-	source := term.bg_rgb(18, 24, 28, term.bright_black(source_plain))
-	line_text := term.bg_rgb(18, 24, 28, term.hex(0xe6b450, term.bold(line_plain)))
-	mode_text := term.bg_rgb(32, 39, 45, term.bright_white(mode_plain))
-	return left + filler + source + line_text + mode_text + term.bg_rgb(18, 24, 28, '')
+	left := term.bold(term.yellow(left_plain))
+	source := term.bright_black(source_plain)
+	line_text := term.yellow(term.bold(line_plain))
+	return term.format_esc('39;49') + left + filler_plain + source + line_text + term.bold(mode_plain)
 }
 
 fn build_preview_footer_line(mode PreviewMode, scroll int, viewport_height int, total_lines int, width int) string {
-	safe_width := max_int(width - 2, 24)
-	position_plain := ' ${preview_position_label(scroll, viewport_height, total_lines)} '
-	left_plain := build_preview_footer_left_plain()
-	left_budget := max_int(safe_width - position_plain.len, 1)
-	left := style_preview_footer_left(fit_preview_plain(left_plain, left_budget), mode)
-	left_visible := term.strip_ansi(left).len
-	filler_plain := ' '.repeat(max_int(safe_width - left_visible - position_plain.len, 0))
-	filler := term.bg_rgb(18, 24, 28, filler_plain)
-	position := term.bg_rgb(32, 39, 45, term.bright_black(position_plain))
-	return left + filler + position
+	left_plain, position := preview_footer_layout(mode, scroll, viewport_height, total_lines, width)
+	left := style_preview_footer_left(left_plain, mode)
+	filler := ' '.repeat(max_int(width - 2 - left_plain.runes().len - position.len, 0))
+	return term.format_esc('39;49') + left + filler + term.bright_black(position)
 }
 
-fn build_preview_footer_left_plain() string {
-	mut parts := []string{}
-	for item in preview_mode_items() {
-		parts << '[${item.key}] ${item.label}'
+fn preview_footer_layout(mode PreviewMode, scroll int, viewport_height int, total_lines int, width int) (string, string) {
+	position := if width >= 40 {
+		' ${preview_position_label(scroll, viewport_height, total_lines)} '
+	} else {
+		''
 	}
-	parts << '[h/j/k/l] move  [w/b] word  [x/dd] delete  [u/Ctrl+r] undo/redo  [/] search  [i] insert  [?] help  [q] quit'
-	return parts.join('  ')
+	budget := max_int(width - 2 - position.len, 1)
+	modes := preview_mode_items()
+	mode_labels := modes.map('[${it.key}] ${it.label}').join('  ')
+	active := modes.filter(it.mode == mode)[0]
+	compact := '[${active.key}] ${active.label}  ' + preview_footer_actions
+	plain := if mode_labels.len + 2 + preview_footer_actions.len <= budget {
+		mode_labels + '  ' + preview_footer_actions + '  ' + preview_outline_hint + '  ' +
+			preview_footer_hints
+	} else if compact.len <= budget {
+		compact
+	} else {
+		'[${active.key}]  [?]  [q]'
+	}
+	return fit_preview_plain(plain, budget), position
 }
 
 fn style_preview_footer_left(input string, mode PreviewMode) string {
@@ -178,14 +183,18 @@ fn style_preview_footer_left(input string, mode PreviewMode) string {
 	for item in preview_mode_items() {
 		marker := '[${item.key}] ${item.label}'
 		replacement := if item.mode == mode {
-			term.bg_rgb(32, 39, 45, term.bright_white(marker))
+			term.bold(term.underline(marker))
 		} else {
 			term.dim(marker)
 		}
-		out = out.replace_once(marker, replacement)
+		if out.contains(marker) {
+			out = out.replace_once(marker, replacement)
+		} else if item.mode == mode {
+			key := '[${item.key}]'
+			out = out.replace_once(key, term.bold(term.underline(key)))
+		}
 	}
-	out = out.replace_once('[h/j/k/l] move  [w/b] word  [x/dd] delete  [u/Ctrl+r] undo/redo  [/] search  [i] insert  [?] help  [q] quit', term.dim('[h/j/k/l] move  [w/b] word  [x/dd] delete  [u/Ctrl+r] undo/redo  [/] search  [i] insert  [?] help  [q] quit'))
-	return out
+	return out.replace_once(preview_outline_hint, term.dim(preview_outline_hint))
 }
 
 fn preview_position_label(scroll int, viewport_height int, total_lines int) string {
@@ -236,12 +245,8 @@ fn preview_mode_items() []PreviewModeItem {
 fn pad_preview_line(line string, width int) string {
 	safe_width := max_int(width - 2, 1)
 	plain := fit_preview_plain(term.strip_ansi(line), safe_width)
-	styled := term.bg_rgb(32, 39, 45, term.bright_cyan(plain))
-	visible := term.strip_ansi(styled).len
-	if visible >= safe_width {
-		return styled
-	}
-	return styled + term.bg_rgb(32, 39, 45, ' '.repeat(safe_width - visible))
+	padding := ' '.repeat(max_int(safe_width - editor_display_width(plain), 0))
+	return term.format_esc('39;49') + term.cyan(plain) + padding
 }
 
 fn clip_preview_content_line(line string, width int) string {
@@ -258,7 +263,7 @@ fn format_preview_line_number(line_number int, width int, is_current bool) strin
 	padding := ' '.repeat(max_int(width - text.len - 2, 0))
 	plain := padding + text + '  '
 	return if is_current {
-		term.hex(0xe6b450, term.bold(plain))
+		term.yellow(term.bold(plain))
 	} else {
 		term.bright_black(plain)
 	}
@@ -295,6 +300,7 @@ fn preview_help_lines() []string {
 		'Ctrl+d / Ctrl+u scroll half a page down or up',
 		'g goes to the top, G goes to the bottom',
 		'/ starts search, Enter confirms, n/N jump matches',
+		'o opens the heading outline; Enter jumps, Esc closes',
 		'mouse wheel scrolls; left click moves the cursor or activates controls',
 		'i enters Insert mode for the original Markdown source',
 		'in the editor, Esc returns to Normal; 1/2/3/4 open rendered views',

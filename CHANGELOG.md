@@ -4,7 +4,31 @@ All notable changes to vmarkdown are documented here. The project follows
 [Semantic Versioning](https://semver.org/); before `1.0.0`, minor releases may
 still refine public APIs with migration notes in this file.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-13
+
+### Desktop preview
+
+- Introduced VMD for macOS, with Markdown tabs, recent files, a directory tree,
+  and a resizable outline and review panel.
+- Added rendered editing, reading, and syntax-highlighted source views.
+  Document navigation and mode switches synchronize the caret.
+- Added GitHub-style alerts, footnotes, task checkboxes, table editing, images,
+  Mermaid, and code highlighting. The reading view supports checking off tasks,
+  undoing changes, and proposing task changes during review.
+- Added comments, replies, underline and block marks, and tracked replacements.
+  Source shows the accepted Markdown while reviewers exchange pending changes.
+- Added native macOS regression coverage for opening a file, switching
+  languages, and editing, undoing, saving, and reopening a mixed Markdown file.
+
+### Terminal preview
+
+- Added the heading outline, with keyboard and mouse navigation.
+- Switched the interface, Markdown styling, search highlights, and overlays to
+  the terminal's ANSI palette and default foreground and background.
+- Kept the active view, help, and quit visible in compact footers.
+- Improved help and footnote shortcuts for shifted and full-width input,
+  including the Shift+Enter sequence reported by macOS Terminal.
+- Fixed jumping to the document end while a search result was active.
 
 ## [0.2.0] - 2026-11-21
 
@@ -92,6 +116,6 @@ source-aware Markdown engine. It contains all changes made after `v0.0.6`.
   validated documents. Checked variants are intended for application-built
   ASTs.
 
-[Unreleased]: https://github.com/guweigang/vmarkdown/compare/v0.2.0...HEAD
+[0.3.0]: https://github.com/guweigang/vmarkdown/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/guweigang/vmarkdown/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/guweigang/vmarkdown/compare/v0.0.6...v0.1.0

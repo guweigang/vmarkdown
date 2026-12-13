@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 3 ]]; then
+  printf 'Usage: %s /path/to/v /path/to/ui /path/to/VMD.app\n' "$0" >&2
+  exit 2
+fi
+
+compiler="$1"
+ui_dir="$(cd "$2" && pwd)"
+app_path="$3"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+
+if [[ "$(uname -s)" != Darwin || "${ui_dir##*/}" != ui || ! -f "$ui_dir/v.mod" || "$app_path" != /*.app ]]; then
+  printf 'Use macOS, a checkout named ui, and an absolute .app output path.\n' >&2
+  exit 2
+fi
+if [[ "$compiler" == */* ]]; then
+  compiler="$(cd "$(dirname "$compiler")" && pwd)/$(basename "$compiler")"
+fi
+
+cd "$root"
+resources_tmp="$(mktemp -d)"
+trap 'rm -rf "$resources_tmp"' EXIT
+source desktop/ui-module.sh
+prepare_ui_module "$ui_dir" "$resources_tmp/modules"
+mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
+"$compiler" -cc clang -path "$resources_tmp/modules|@vlib|@vmodules" \
+  -o "$app_path/Contents/MacOS/vmarkdown-desktop" desktop
+
+mermaid_archive="${VMD_MERMAID_ARCHIVE:-$resources_tmp/mermaid-12.4.1.tgz}"
+if [[ -z "${VMD_MERMAID_ARCHIVE:-}" ]]; then
+  curl --fail --silent --show-error --location \
+    https://registry.npmjs.org/mermaid/-/mermaid-12.4.1.tgz --output "$mermaid_archive"
+fi
+printf '%s  %s\n' '451500a73f3f24f6c973ba489dd12cdefa393511d14c3425037b5ba022a34dd6' "$mermaid_archive" | shasum -a 256 --check
+mermaid_resources="$app_path/Contents/Resources/mermaid"
+mkdir -p "$mermaid_resources"
+tar -xOzf "$mermaid_archive" package/dist/mermaid.min.js >"$mermaid_resources/mermaid.min.js"
+tar -xOzf "$mermaid_archive" package/LICENSE >"$mermaid_resources/LICENSE"
+cp desktop/mermaid/index.html desktop/mermaid/render.js "$mermaid_resources/"
+
+highlight_archive="${VMD_HIGHLIGHT_ARCHIVE:-$resources_tmp/cdn-assets-11.12.0.tgz}"
+if [[ -z "${VMD_HIGHLIGHT_ARCHIVE:-}" ]]; then
+  curl --fail --silent --show-error --location \
+    https://registry.npmjs.org/@highlightjs/cdn-assets/-/cdn-assets-11.12.0.tgz --output "$highlight_archive"
+fi
+printf '%s  %s\n' 'b8a006d30f45afe783072569f3d69c5b60c0e7b9ca28cd474e12f2584e2a3bd9' "$highlight_archive" | shasum -a 256 --check
+highlight_resources="$app_path/Contents/Resources/highlight"
+mkdir -p "$highlight_resources"
+tar -xOzf "$highlight_archive" package/highlight.min.js >"$highlight_resources/highlight.min.js"
+tar -xOzf "$highlight_archive" package/LICENSE >"$highlight_resources/LICENSE"
+cp desktop/highlight/tokens.js "$highlight_resources/"
+
+cp assets/VMD.icns "$app_path/Contents/Resources/VMD.icns"
+cp desktop/Info.plist "$app_path/Contents/Info.plist"
+version="$(sed -nE "s/^[[:space:]]*version:[[:space:]]*'([^']+)'.*/\1/p" v.mod)"
+/usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $version" \
+  -c "Add :CFBundleVersion string $version" "$app_path/Contents/Info.plist"
+codesign --force --sign - "$app_path" >&2
+printf '%s\n' "$app_path"

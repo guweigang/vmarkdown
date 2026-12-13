@@ -52,6 +52,7 @@ struct MD_HTML_tag {
     unsigned flags;
     int image_nesting_level;
     char escape_map[256];
+    MD_OFFSET input_offset;
 };
 
 #define NEED_HTML_ESC_FLAG   0x1
@@ -284,8 +285,14 @@ static void
 render_open_li_block(MD_HTML* r, const MD_BLOCK_LI_DETAIL* det)
 {
     if(det->is_task) {
-        RENDER_VERBATIM(r, "<li class=\"task-list-item\">"
-                          "<input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled");
+        RENDER_VERBATIM(r, "<li class=\"task-list-item\"");
+        if(r->flags & MD_HTML_FLAG_TASK_MARK_OFFSETS) {
+            char buf[64];
+            snprintf(buf, sizeof(buf), " data-task-mark-offset=\"%u\"",
+                     (unsigned) (det->task_mark_offset + r->input_offset));
+            RENDER_VERBATIM(r, buf);
+        }
+        RENDER_VERBATIM(r, "><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled");
         if(r->flags & MD_HTML_FLAG_XHTML) RENDER_VERBATIM(r, "=\"true\"");
         if(det->task_mark == 'x' || det->task_mark == 'X') {
             RENDER_VERBATIM(r, " checked");
@@ -619,7 +626,7 @@ md_html(const MD_CHAR* input, MD_SIZE input_size,
         void (*process_output)(const MD_CHAR*, MD_SIZE, void*),
         void* userdata, unsigned parser_flags, unsigned renderer_flags)
 {
-    MD_HTML render = { process_output, userdata, renderer_flags, 0, { 0 } };
+    MD_HTML render = { process_output, userdata, renderer_flags, 0, { 0 }, 0 };
     int i;
 
     MD_PARSER parser = {
@@ -651,6 +658,7 @@ md_html(const MD_CHAR* input, MD_SIZE input_size,
         if(input_size >= sizeof(bom)  &&  memcmp(input, bom, sizeof(bom)) == 0) {
             input += sizeof(bom);
             input_size -= sizeof(bom);
+            render.input_offset = sizeof(bom);
         }
     }
 

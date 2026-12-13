@@ -185,6 +185,44 @@ fn test_preview_normal_non_d_key_clears_pending_delete() {
 	assert app.show_help
 }
 
+fn test_tui_help_accepts_shifted_slash_and_full_width_question_mark() {
+	for event in [
+		tui.Event{ typ: .key_down, code: .slash, modifiers: .shift, utf8: '\x1b[47;2u' },
+		tui.Event{ typ: .key_down, utf8: '？' },
+	] {
+		mut app := PreviewApp{}
+		preview_event(&event, voidptr(&app))
+		assert app.show_help
+		assert !app.search_active
+		preview_event(&event, voidptr(&app))
+		assert !app.show_help
+	}
+}
+
+fn test_tui_search_and_insert_keep_question_mark_as_text() {
+	mut app := PreviewApp{
+		tui:    &tui.Context{ window_width: 80, window_height: 24 }
+		editor: new_markdown_editor('')
+	}
+	preview_event(&tui.Event{ typ: .key_down, code: .slash, utf8: '/' }, voidptr(&app))
+	assert app.search_active
+	ch := &tui.Event{ typ: .key_down, utf8: '？' }
+	preview_event(ch, voidptr(&app))
+	assert app.search_query == '？'
+	assert !app.show_help
+
+	app.search_active = false
+	app.editing = true
+	app.editor.mode = .insert
+	preview_event(ch, voidptr(&app))
+	assert app.editor.current_line() == '？'
+	assert !app.show_help
+
+	app.editor.mode = .normal
+	preview_event(ch, voidptr(&app))
+	assert app.show_help
+}
+
 fn test_editor_normal_nonmatching_key_clears_pending_operator() {
 	mut app := PreviewApp{
 		editing: true
@@ -505,7 +543,23 @@ fn test_preview_quit_confirmation_offers_save_for_file_preview() {
 	assert lines.contains('[Esc] Cancel')
 }
 
-fn test_preview_overlay_has_explicit_foreground_colors() {
+fn test_preview_chrome_uses_terminal_background() {
+	for line in [
+		build_preview_header_line('fixture.md', .terminal, 1, 100),
+		build_preview_footer_line(.terminal, 0, 10, 20, 100),
+		pad_preview_line('ready', 100),
+		build_editor_footer_line(new_markdown_editor('fixture'), 100),
+		style_preview_overlay_border('╭──╮'),
+		style_preview_overlay_row('Help', ' ', true),
+	] {
+		assert line.starts_with('\x1b[39;49m') || line.starts_with('\x1b[49m')
+		assert !line.contains('\x1b[48;')
+	}
+	footer := build_preview_footer_line(.terminal, 0, 10, 20, 100)
+	assert footer.contains(term.bold(term.underline('[1] terminal')))
+}
+
+fn test_preview_overlay_uses_terminal_text_color() {
 	border := style_preview_overlay_border('╭──╮')
 	body := style_preview_overlay_row('Visible text', '  ', false)
 	title := style_preview_overlay_row('Title', '  ', true)
@@ -513,7 +567,8 @@ fn test_preview_overlay_has_explicit_foreground_colors() {
 	assert term.strip_ansi(body) == '│Visible text  │'
 	assert term.strip_ansi(title) == '│Title  │'
 	assert border != '╭──╮'
-	assert body != '│Visible text  │'
+	assert body.starts_with('\x1b[39;49m')
+	assert title.contains(term.bold('Title'))
 }
 
 fn test_preview_redraw_starts_dirty_and_can_be_consumed() {
@@ -729,19 +784,31 @@ fn test_preview_delete_refuses_render_only_column() {
 }
 
 fn test_preview_footer_mouse_hit_targets_views_and_actions() {
-	plain := build_preview_footer_left_plain()
+	plain, _ := preview_footer_layout(.terminal, 0, 24, 100, 250)
 	for key, marker in {
 		'1': '[1] terminal'
 		'2': '[2] markdown'
 		'3': '[3] html'
 		'4': '[4] ast'
+		'o': '[o] outline'
 		'i': '[i] insert'
 		'?': '[?] help'
 		'q': '[q] quit'
 	} {
 		start := plain.index(marker) or { panic('missing footer marker ${marker}') }
-		actual := preview_footer_key_at(start + 1) or { panic('no hit for ${marker}') }
+		actual := preview_footer_key_at(plain, start + 1) or { panic('no hit for ${marker}') }
 		assert actual == key
+	}
+}
+
+fn test_preview_narrow_footer_keeps_the_active_view_help_and_quit() {
+	for width in [24, 32, 50, 80, 141] {
+		labels, _ := preview_footer_layout(.ast, 0, 20, 100, width)
+		for marker in ['[4]', '[?]', '[q]'] {
+			column := labels.index(marker) or { panic('missing ${marker} at width ${width}') }
+			assert preview_footer_key_at(labels, column + 1)? == marker[1..2]
+		}
+		assert term.strip_ansi(build_preview_footer_line(.ast, 0, 20, 100, width)).runes().len <= width
 	}
 }
 
@@ -857,4 +924,15 @@ fn test_preview_mouse_position_survives_view_switches_on_wrapped_text() {
 		assert app.line_sources[app.view_cursor].source_line == 0
 		assert source_column_at(app.line_sources[app.view_cursor], app.view_cursor_x) == expected_source_column, 'mode ${mode}'
 	}
+}
+
+fn test_preview_emphasis_uses_terminal_palette_and_attributes() {
+	renderer := TerminalRenderer{ color: true }
+	assert renderer.style_line('Heading', TerminalStyle{'heading1'}) == term.bold(term.yellow('Heading'))
+	assert renderer.style_line(' code ', TerminalStyle{'codespan'}) == term.bold(term.yellow(' code '))
+	assert renderer.style_line('code', TerminalStyle{'code'}) == term.green('code')
+	assert renderer.style_line('note', TerminalStyle{'admonition_note'}) == term.cyan('note')
+	assert renderer.style_line('mark', TerminalStyle{'highlight'}) == term.underline(term.yellow('mark'))
+	assert style_preview_match('match', false) == term.underline('match')
+	assert style_preview_match('match', true) == term.inverse(term.bold('match'))
 }

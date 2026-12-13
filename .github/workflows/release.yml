@@ -186,11 +186,48 @@ jobs:
           path: ${{ matrix.archive }}
           if-no-files-found: error
 
+  desktop:
+    name: Build VMD for macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            arch: arm64
+          - os: macos-26-intel
+            arch: x64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-pinned-v
+      - name: Check out vlang/ui
+        uses: actions/checkout@v4
+        with:
+          repository: vlang/ui
+          ref: e48e1a328f4a82eb617dde71e12e0aefd5292ecb
+          path: .ci-deps/ui
+          persist-credentials: false
+      - name: Run native desktop regressions
+        run: bash desktop/test-macos.sh v .ci-deps/ui
+      - name: Package VMD
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash desktop/build-macos.sh v .ci-deps/ui "$RUNNER_TEMP/VMD.app"
+          codesign --verify --strict "$RUNNER_TEMP/VMD.app"
+          ditto -c -k --keepParent "$RUNNER_TEMP/VMD.app" "VMD-macos-${{ matrix.arch }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VMD-macos-${{ matrix.arch }}
+          path: VMD-macos-${{ matrix.arch }}.zip
+          if-no-files-found: error
+
   publish:
     name: Publish ${{ needs.metadata.outputs.tag }}
     needs:
       - metadata
       - build
+      - desktop
     if: github.event_name == 'push' || inputs.publish_release
     runs-on: ubuntu-latest
     steps:

@@ -42,6 +42,7 @@ pub:
 	debug             bool
 	verbatim_entities bool
 	skip_utf8_bom     bool = true
+	task_mark_offsets bool // Include the original byte offset of each task marker.
 }
 
 struct HtmlOutputBuilder {
@@ -90,6 +91,9 @@ pub fn render_html_with_limits(markdown string, options HtmlRenderOptions, limit
 	}
 	if options.skip_utf8_bom {
 		render_flags |= u32(C.MD_HTML_FLAG_SKIP_UTF8_BOM)
+	}
+	if options.task_mark_offsets {
+		render_flags |= u32(C.MD_HTML_FLAG_TASK_MARK_OFFSETS)
 	}
 	rc := C.md_html(markdown.str, u32(markdown.len), html_process_output, &out, options.parser.to_md4c_flags(), render_flags)
 	if rc != 0 {
