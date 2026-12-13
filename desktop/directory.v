@@ -14,12 +14,13 @@ const markdown_extensions = ['md', 'markdown', 'mdown', 'mkd', 'txt']
 
 struct DirectoryPane {
 mut:
-	root   string
-	shown  bool
-	nodes  []ui.TreeViewNode
-	state  ui.TreeViewState
-	offset f64
-	resize SidebarResize
+	root      string
+	workspace bool
+	shown     bool
+	nodes     []ui.TreeViewNode
+	state     ui.TreeViewState
+	offset    f64
+	resize    SidebarResize
 }
 
 fn directory_entries(path string) ![]ui.TreeViewNode {
@@ -64,15 +65,43 @@ fn directory_entries(path string) ![]ui.TreeViewNode {
 }
 
 fn (mut pane DirectoryPane) open(path string) ! {
+	pane.set_root(path)!
+	pane.workspace = true
+	pane.shown = true
+}
+
+fn (mut pane DirectoryPane) set_root(path string) ! {
 	root := os.real_path(path)
 	nodes := directory_entries(root)!
 	pane.root = root
 	pane.nodes = nodes
-	pane.shown = true
 	pane.state = ui.TreeViewState{}
 	pane.offset = 0
 	pane.resize.phase = .idle
 	pane.resize.last_click = ui.TitleBarClick{}
+}
+
+fn (pane &DirectoryPane) relative_file(path string) ?string {
+	if pane.root == '' {
+		return none
+	}
+	prefix := pane.root.trim_right(os.path_separator) + os.path_separator
+	if path.len <= prefix.len || !path.starts_with(prefix) {
+		return none
+	}
+	return path[prefix.len..]
+}
+
+fn (mut pane DirectoryPane) follow_file(path string) {
+	if !pane.workspace && path != '' && os.dir(path) != pane.root {
+		first := pane.root == ''
+		pane.set_root(os.dir(path)) or {
+			pane.select_file(path)
+			return
+		}
+		pane.shown = first || pane.shown
+	}
+	pane.select_file(path)
 }
 
 fn (pane &DirectoryPane) width(window_width f64) f64 {
@@ -211,29 +240,33 @@ fn (mut pane DirectoryPane) apply(step ui.TreeViewStep) ! {
 }
 
 fn (mut pane DirectoryPane) select_file(path string) {
-	if pane.nodes.len == 0 {
-		return
-	}
 	pane.load_parents(path)
+	if pane.relative_file(path) != none && ui.tree_view_find(pane.nodes, path) == none {
+		pane.refresh_parent(path)
+	}
 	if node := ui.tree_view_find(pane.nodes, path) {
 		pane.nodes = ui.tree_view_reveal(pane.nodes, path)
 		if !node.selected {
 			pane.nodes = ui.tree_view_apply(pane.nodes, ui.TreeViewStep{ selection: true, selected: [path] })
 		}
-	} else if ui.tree_view_selected_ids(pane.nodes).len > 0 {
-		pane.nodes = ui.tree_view_apply(pane.nodes, ui.TreeViewStep{ selection: true })
+		pane.state = ui.TreeViewState{ active: path, anchor: path }
+	} else {
+		if ui.tree_view_selected_ids(pane.nodes).len > 0 {
+			pane.nodes = ui.tree_view_apply(pane.nodes, ui.TreeViewStep{ selection: true })
+		}
+		pane.state = ui.TreeViewState{}
 	}
 }
 
 fn (mut pane DirectoryPane) load_parents(path string) {
-	prefix := if pane.root == '/' { '/' } else { pane.root + '/' }
-	if !path.starts_with(prefix) {
-		return
-	}
-	parts := path[prefix.len..].split('/')
+	relative := pane.relative_file(path) or { return }
+	parts := relative.split(os.path_separator)
 	mut parent := pane.root
 	for part in parts[..parts.len - 1] {
 		parent = os.join_path(parent, part)
+		if ui.tree_view_find(pane.nodes, parent) == none {
+			pane.refresh_parent(parent)
+		}
 		node := ui.tree_view_find(pane.nodes, parent) or { return }
 		if !node.enabled {
 			return
@@ -248,16 +281,17 @@ fn (mut pane DirectoryPane) load_parents(path string) {
 fn (mut window DesktopWindow) reveal_directory_selection() {
 	bounds := ui.bounds()
 	width := window.directory_width(bounds.width)
-	if width <= 0 || window.current().path == '' {
+	if width <= 0 {
 		return
 	}
 	config := window.directory.tree_config(width, bounds.height - header_height, desktop_theme())
-	if offset := ui.tree_view_reveal_offset(config, window.current().path) {
-		if offset != window.directory.offset {
-			window.directory.offset = offset
-			ui.refresh()
-			ui.scroll_to_offset(ui.tree_view_scroll_id(directory_tree_id), offset)
-		}
+	offset := ui.tree_view_reveal_offset(config, window.current().path) or { window.directory.offset }
+	if offset != window.directory.offset {
+		window.directory.offset = offset
+		ui.refresh()
+	}
+	if ui.scroll_offset(ui.tree_view_scroll_id(directory_tree_id)) != offset {
+		ui.scroll_to_offset(ui.tree_view_scroll_id(directory_tree_id), offset)
 	}
 }
 
@@ -290,7 +324,7 @@ fn (mut pane DirectoryPane) refresh_parent(path string) {
 }
 
 fn (mut window DesktopWindow) choose_directory() {
-	mut app := window.current()
+	app := window.current()
 	initial := if window.directory.root != '' {
 		window.directory.root
 	} else if app.path != '' {
@@ -300,17 +334,42 @@ fn (mut window DesktopWindow) choose_directory() {
 	}
 	paths := ui.open_folder_dialog(title: tr(.open_directory), directory: initial)
 	path := paths[0] or { return }
+	window.show_directory(path) or { ui.alert(tr(.directory_failed), err.msg()) }
+}
+
+fn (mut window DesktopWindow) show_directory(path string) ! {
+	mut app := window.current()
 	width := ui.bounds().width
 	before := app.document_width(window.workspace_width(width))
-	window.directory.open(path) or {
-		ui.alert(tr(.directory_failed), err.msg())
-		return
-	}
+	window.directory.open(path)!
 	window.make_room_for_directory(mut app, width)
 	window.directory.select_file(app.path)
+	window.install_menus()
 	app.reflow_document(before, app.document_width(window.workspace_width(width)))
 	ui.scroll_to_offset(ui.tree_view_scroll_id(directory_tree_id), 0)
 	window.reveal_directory_selection()
+}
+
+fn (window &DesktopWindow) can_show_file_in_tree(path string) bool {
+	return path != '' && (window.directory.relative_file(path) == none || !window.directory.shown)
+}
+
+fn (mut window DesktopWindow) show_file_in_tree() {
+	path := window.current().path
+	if path == '' {
+		return
+	}
+	if window.directory.relative_file(path) != none {
+		if !window.directory.shown {
+			window.toggle_directory()
+		} else {
+			window.directory.select_file(path)
+			ui.refresh()
+			window.reveal_directory_selection()
+		}
+		return
+	}
+	window.show_directory(os.dir(path)) or { ui.alert(tr(.directory_failed), err.msg()) }
 }
 
 fn (mut window DesktopWindow) toggle_directory() {
@@ -326,10 +385,12 @@ fn (mut window DesktopWindow) toggle_directory() {
 	window.directory.resize.last_click = ui.TitleBarClick{}
 	if window.directory.shown {
 		window.make_room_for_directory(mut app, width)
+		window.directory.select_file(app.path)
 	}
+	window.install_menus()
 	app.reflow_document(before, app.document_width(window.workspace_width(width)))
 	if window.directory.shown {
-		ui.scroll_to_offset(ui.tree_view_scroll_id(directory_tree_id), window.directory.offset)
+		window.reveal_directory_selection()
 	}
 }
 

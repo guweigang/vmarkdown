@@ -1,4 +1,4 @@
-# VMD for macOS
+# VMarkdown for macOS
 
 The native file picker can open several Markdown documents. Use the glass tabs
 at the top to switch files. On macOS, Command-T creates a blank tab and
@@ -22,7 +22,7 @@ with disabled rows.
   edits. Click a heading in the outline or text in the document to position the
   caret for the next switch to Edit or Source. Click a local Markdown link such
   as `file://README.md` to open the file relative to the current document in a
-  tab. If the file already has a tab, VMD switches to it.
+  tab. If the file already has a tab, VMarkdown switches to it.
 - **Source** (Command-3) edits the original Markdown with syntax highlighting
   and line numbers. The three views share the document and caret position.
 
@@ -54,14 +54,14 @@ the Markdown file, and HTTP(S) URLs. They also render GitHub alerts and
 footnotes. Read and Edit share an allowlist for raw HTML formatting,
 including `<cite>`, links, lists, tables, and images. Use `<center>` or
 `<p align="center">` around a standalone image to center it. Unsupported HTML
-fragments display as text. VMD drops unsupported attributes, including
+fragments display as text. VMarkdown drops unsupported attributes, including
 inline styles and event handlers.
 
 Read and Edit show Mermaid diagrams using the Mermaid.js renderer bundled
 with the macOS app. A diagram that fails to render is displayed as a code block.
 
 Code fences with a recognized language use syntax highlighting in Read and
-Edit. VMD reuses the editor highlighter and bundles Highlight.js for additional
+Edit. VMarkdown reuses the editor highlighter and bundles Highlight.js for additional
 languages such as PHP, C, and SQL.
 
 Use **Appearance** to choose Light, Dark, or Follow System. Use **Language**
@@ -117,8 +117,8 @@ From the repository root:
 ```sh
 git clone https://github.com/vlang/ui.git /tmp/ui
 git -C /tmp/ui checkout e48e1a328f4a82eb617dde71e12e0aefd5292ecb
-desktop/build-macos.sh /path/to/v /tmp/ui /tmp/VMD.app
-open /tmp/VMD.app
+desktop/build-macos.sh /path/to/v /tmp/ui /tmp/VMarkdown-Desktop.app
+open /tmp/VMarkdown-Desktop.app
 ```
 
 The build downloads and verifies Mermaid.js 12.4.1 and Highlight.js 11.12.0
@@ -126,8 +126,10 @@ from npm. For an offline build, set `VMD_MERMAID_ARCHIVE` and
 `VMD_HIGHLIGHT_ARCHIVE` to the absolute paths of `mermaid-12.4.1.tgz` and
 `cdn-assets-11.12.0.tgz`. The packaged renderers run locally.
 
-To open a specific document at launch, run the executable inside the app
-bundle with a Markdown file or directory path as its argument.
+The app bundle is named `VMarkdown-Desktop.app`. The menu bar and window titles
+use VMarkdown.
+To open a specific document at launch, pass its path to the executable inside
+the bundle.
 
 ## macOS regression tests
 
@@ -139,7 +141,7 @@ desktop/test-macos.sh /path/to/v /tmp/ui
 
 This runs the desktop unit tests and a native smoke test that clicks **Open…**
 on the welcome screen, selects a temporary Markdown file in the system picker,
-and checks that VMD activates its tab and renders the document. A separate native
+and checks that VMarkdown activates its tab and renders the document. A separate native
 case switches between English and Simplified Chinese through the language menu, checks
 that the footer and View menu show the same mode names, and sends Command-2 in
 both languages to enter Read mode. Both cases use a dedicated test bundle and
@@ -157,11 +159,11 @@ From the repository root, build with the parent of the `ui` checkout on the
 module search path:
 
 ```powershell
-v -path 'C:\src|@vlib|@vmodules' -o VMD.exe desktop
+v -path 'C:\src|@vlib|@vmodules' -o VMarkdown-Desktop.exe desktop
 ```
 
 ```sh
-v -cc clang -path '/path/to/checkouts|@vlib|@vmodules' -o vmd desktop
+v -cc clang -path '/path/to/checkouts|@vlib|@vmodules' -o VMarkdown-Desktop desktop
 ```
 
 In Edit and Source, use **Home/End** for line boundaries, **Ctrl+Left/Right**

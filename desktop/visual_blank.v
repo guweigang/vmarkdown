@@ -141,16 +141,22 @@ fn (mut app Desktop) type_in_visual_blank(blank VisualBlank, text string, caret 
 	escaped := if blank.kind == .code_block {
 		text
 	} else {
-		visual_prose_source(text)
+		visual_prose_lines(text)
 	}
-	source := app.source[..blank.offset] + blank.padding + escaped + app.source[blank.offset..]
+	start := blank.offset + blank.padding.len
+	prefix := text[..byte_offset(text, caret)]
+	inserted := if escaped == text { prefix.len } else { visual_prose_lines(prefix).len }
+	mut position := start + inserted
+	mut source := app.source[..blank.offset] + blank.padding + escaped + app.source[blank.offset..]
+	if blank.kind != .code_block {
+		source, position = escape_visual_ordered_periods(source, start, start + escaped.len,
+			position)
+	}
 	preview := build_preview(source) or {
 		app.reject_visual_change('')
 		return
 	}
-	prefix := text[..byte_offset(text, caret)]
-	inserted := if escaped == text { prefix.len } else { visual_prose_source(prefix).len }
-	app.accept_visual_source(source, preview, blank.offset + blank.padding.len + inserted)
+	app.accept_visual_source(source, preview, position)
 }
 
 fn (mut app Desktop) accept_visual_source(source string, preview DesktopPreview, caret int) {

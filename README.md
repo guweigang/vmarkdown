@@ -34,7 +34,7 @@ To use or develop the V library from source, check out the desired release tag
 and run the tests and example from the repository root:
 
 ```sh
-git clone --branch v0.3.0 https://github.com/guweigang/vmarkdown.git
+git clone --branch v0.3.1 https://github.com/guweigang/vmarkdown.git
 cd vmarkdown
 v test src
 v run examples/basic.v
@@ -755,9 +755,9 @@ Available example payloads for the `vmarkdown` diagram schema:
 - [pipeline.json](/Users/guweigang/Source/vmarkdown/examples/diagrams/pipeline.json)
 - [state.json](/Users/guweigang/Source/vmarkdown/examples/diagrams/state.json)
 
-## VMD for macOS
+## VMarkdown for macOS
 
-[VMD](desktop/README.md) uses vlang/ui for tabbed Markdown
+[VMarkdown](desktop/README.md) uses vlang/ui for tabbed Markdown
 editing with syntax highlighting, a preview, a heading outline, and footnote
 navigation.
 

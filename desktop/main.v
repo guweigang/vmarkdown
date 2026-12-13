@@ -4,7 +4,7 @@ import os
 import ui
 
 const desktop = &DesktopWindow{}
-const app_name = 'VMD'
+const app_name = 'VMarkdown'
 const preview_id = 'document'
 
 fn main() {
@@ -170,6 +170,10 @@ fn on_action(action string) {
 			window.toggle_directory()
 			return
 		}
+		'show-file-in-tree' {
+			window.show_file_in_tree()
+			return
+		}
 		'workspace-more' {
 			$if macos {
 				C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, show_workspace_menu)
@@ -181,7 +185,9 @@ fn on_action(action string) {
 		'open' {
 			mut directory := ''
 			$if macos && desktop_ui_test ? {
-				directory = window.directory.root
+				if fixture := os.getenv_opt('VMD_TEST_MARKDOWN') {
+					directory = os.dir(os.real_path(fixture))
+				}
 			}
 			paths := ui.open_file_dialog(
 				title:     tr(.open_markdown)

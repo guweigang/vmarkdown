@@ -67,6 +67,11 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 				ui.MenuItem{ id: 'source', title: tr(.source), shortcut: primary + '3', enabled: has_document },
 				ui.MenuItem{ separator: true },
 				ui.MenuItem{ id: 'toggle-directory', title: tr(.toggle_files) },
+				ui.MenuItem{
+					id:      'show-file-in-tree'
+					title:   tr(.show_file_in_tree)
+					enabled: window.can_show_file_in_tree(window.current().path)
+				},
 				ui.MenuItem{ id: 'toggle-sidebar', title: tr(.toggle_sidebar), enabled: has_document },
 				ui.MenuItem{ id: 'show-outline', title: tr(.show_outline), enabled: has_document },
 				ui.MenuItem{ id: 'back', title: tr(.back_to_reference), shortcut: primary + '[', enabled: has_document },

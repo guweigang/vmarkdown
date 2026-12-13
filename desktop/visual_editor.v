@@ -134,7 +134,7 @@ fn (mut app Desktop) apply_visual_change(patch VisualChange, change VisualChange
 	} else if html_text {
 		html.escape(patch.text, quote: false)
 	} else {
-		visual_prose_source(patch.text)
+		visual_prose_lines(patch.text)
 	}
 	prefix := if app.source.len > 0 && rendered == '' { '\n\n' } else { '' }
 	mut insert := prefix + replacement
@@ -148,7 +148,7 @@ fn (mut app Desktop) apply_visual_change(patch VisualChange, change VisualChange
 		insert = replacement[..break_before] + app.source[patch.end..source_end] +
 			replacement[break_before..]
 	}
-	position := patch.start + insert.len
+	mut position := patch.start + insert.len
 	suffix := app.source[source_end..]
 	// An existing single newline after a heading may be sufficient for that
 	// heading, but the inserted paragraph needs a blank line before more prose.
@@ -159,8 +159,8 @@ fn (mut app Desktop) apply_visual_change(patch VisualChange, change VisualChange
 	} else {
 		''
 	}
-	source := app.source[..patch.start] + insert + separator + suffix
-	preview := build_preview(source) or {
+	mut source := app.source[..patch.start] + insert + separator + suffix
+	mut preview := build_preview(source) or {
 		app.reject_visual_change(before)
 		return
 	}
@@ -168,6 +168,18 @@ fn (mut app Desktop) apply_visual_change(patch VisualChange, change VisualChange
 	document_right := rendered[range.end..]
 	after := left + change.text + right
 	mut projected := if splits_paragraph { visual_prose_projection(after) } else { after }
+	if !code && !html_text && preview.doc.text != document_left + projected + document_right {
+		protected, protected_caret := escape_visual_ordered_periods(source, patch.start,
+			position, position)
+		if protected != source {
+			source = protected
+			position = protected_caret
+			preview = build_preview(source) or {
+				app.reject_visual_change(before)
+				return
+			}
+		}
+	}
 	if change.text == '' && change.end == before.len && kind in [.paragraph, .heading] {
 		// Removing the last word can expose whitespace Markdown keeps in
 		// source but omits from the rendered line.
@@ -230,7 +242,13 @@ fn visual_paragraph_end(source string, offset int, kind ui.TextViewNodeKind) int
 }
 
 fn visual_prose_source(text string) string {
-	escaped := visual_literal(text)
+	source := visual_prose_lines(text)
+	protected, _ := escape_visual_ordered_periods(source, 0, source.len, source.len)
+	return protected
+}
+
+fn visual_prose_lines(text string) string {
+	escaped := escape_visual_literal(text, false)
 	mut source := strings.new_builder(escaped.len)
 	for i, ch in escaped {
 		if ch == `\n` && (i == 0 || escaped[i - 1] != `\n`) {
@@ -239,6 +257,50 @@ fn visual_prose_source(text string) string {
 		source.write_u8(ch)
 	}
 	return source.str()
+}
+
+// A period can start an ordered item only after leading digits. Inspect whole
+// source lines because the digits or the period may already be in the file.
+fn escape_visual_ordered_periods(source string, start int, end int, caret int) (string, int) {
+	if !source.contains_u8(`.`) {
+		return source, caret
+	}
+	mut out := strings.new_builder(0)
+	mut copied := 0
+	mut position := caret
+	mut line_start := markdown_line_start(source, start)
+	for line_start <= end && line_start < source.len {
+		line_end := source.index_after('\n', line_start) or { source.len }
+		line := source[line_start..line_end].trim_right('\r')
+		mut body := 0
+		for body < line.len {
+			prefix := markdown_line_prefix(line[body..])
+			if prefix.marker == '' || prefix.body == 0 {
+				break
+			}
+			if prefix.marker.ends_with('.') {
+				if marker := line[body..body + prefix.body].index(prefix.marker) {
+					period := line_start + body + marker + prefix.marker.len - 1
+					if period + 1 >= start {
+						out.write_string(source[copied..period])
+						out.write_u8(`\\`)
+						copied = period
+						if period < caret {
+							position++
+						}
+						break
+					}
+				}
+			}
+			body += prefix.body
+		}
+		line_start = line_end + 1
+	}
+	if copied == 0 {
+		return source, caret
+	}
+	out.write_string(source[copied..])
+	return out.str(), position
 }
 
 // TextView represents a paragraph boundary by one newline regardless of how

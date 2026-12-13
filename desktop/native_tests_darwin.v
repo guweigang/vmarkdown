@@ -15,9 +15,11 @@ $if desktop_ui_test ? {
 	fn C.vmd_test_has_document_tab(voidptr, &char, &char) bool
 	fn C.vmd_test_select_language(bool) bool
 	fn C.vmd_test_mode_labels(voidptr, bool) bool
+	fn C.vmd_test_view_command(&char, &char) bool
 	fn C.vmd_test_click_mode(voidptr, &char) bool
 	fn C.vmd_test_press_command(voidptr, &char, u16)
 	fn C.vmd_test_insert_text(voidptr, macos.Id, &char) bool
+	fn C.vmd_test_press_text_key(voidptr, &char, u16, bool)
 	fn C.vmd_test_after(f64, fn ())
 
 	struct NativeTestTimer {
@@ -26,6 +28,7 @@ $if desktop_ui_test ? {
 	}
 
 	const native_test_timer = &NativeTestTimer{}
+	const native_saved_text = '已修改，版本 0.3.0. Done.'
 
 	fn after_native_test(callback fn ()) {
 		mut timer := unsafe { native_test_timer }
@@ -52,31 +55,99 @@ $if desktop_ui_test ? {
 			after_native_test(check_native_edit_save)
 			return
 		}
+		if os.getenv('VMD_TEST_CASE') == 'nested-list' {
+			after_native_test(check_native_nested_list)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'move-list' {
+			after_native_test(check_native_move_list)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'file-tree' {
+			after_native_test(check_native_workspace_tree)
+			return
+		}
 		run_welcome_open_test()
 	}
 
 	fn run_welcome_open_test() {
 		after_native_test(fn () {
-			path := os.real_path(os.getenv('VMD_TEST_MARKDOWN'))
-			assert os.is_file(path)
 			window := unsafe { desktop }
-			assert window.documents.len == 0
-			assert C.vmd_test_open_welcome(ui.native_window_handle(), &char(os.dir(path).str),
-				&char(os.file_name(path).str))
-			after_native_test(fn [path] () {
-				opened := unsafe { desktop }
-				assert opened.documents.len == 1
-				app := opened.current()
-				assert app.path == path
-				assert app.title() == os.file_name(path)
-				assert app.preview.doc.text.contains('The native file picker opened this Markdown document.')
-				tab := ui.tab_bar_tab_action(tabs_id, app.id)
-				assert C.vmd_test_has_document_tab(ui.native_window_handle(), &char(tab.str),
-					&char(app.title().str))
-				println('PASS: Welcome Open selected the Markdown file and activated its tab.')
-				exit(0)
-			})
+			assert window.documents.len == 1 && window.current().path == ''
+			C.vmd_test_press_command(ui.native_window_handle(), c'w', 13)
+			after_native_test(check_native_standalone_tree)
 		})
+	}
+
+	fn check_native_standalone_tree() {
+		path := os.real_path(os.getenv('VMD_TEST_MARKDOWN'))
+		assert os.is_file(path)
+		window := unsafe { desktop }
+		assert window.documents.len == 0
+		assert C.vmd_test_open_welcome(ui.native_window_handle(), &char(os.dir(path).str),
+			&char(os.file_name(path).str))
+		after_native_test(fn [path] () {
+			opened := unsafe { desktop }
+			assert opened.documents.len == 1
+			app := opened.current()
+			assert app.path == path
+			assert app.title() == os.file_name(path)
+			assert app.preview.doc.text.contains('The native file picker opened this Markdown document.')
+			assert opened.directory.root == os.dir(path)
+			assert !opened.directory.workspace && opened.directory.shown
+			assert ui.tree_view_selected_ids(opened.directory.nodes) == [path]
+			tab := ui.tab_bar_tab_action(tabs_id, app.id)
+			assert C.vmd_test_has_document_tab(ui.native_window_handle(), &char(tab.str),
+				&char(app.title().str))
+			println('PASS: Welcome Open activated the document tab and highlighted its file in the containing folder.')
+			exit(0)
+		})
+	}
+
+	fn check_native_workspace_tree() {
+		window := unsafe { desktop }
+		root := os.real_path(os.args[1])
+		outside := os.real_path(os.args[4])
+		assert window.current().path == outside
+		assert window.directory.root == root && window.directory.workspace
+		assert ui.tree_view_selected_ids(window.directory.nodes).len == 0
+		assert C.vmd_test_view_command(c'Next Tab', c'下一个标签页')
+		after_native_test(fn [root, outside] () {
+			check_native_workspace_tabs(root, outside)
+		})
+	}
+
+	fn check_native_workspace_tabs(root string, outside string) {
+		window := unsafe { desktop }
+		nested := os.real_path(os.args[2])
+		assert window.current().path == nested
+		assert window.directory.root == root
+		assert ui.tree_view_selected_ids(window.directory.nodes) == [nested]
+		mut parent := os.dir(nested)
+		for parent != root {
+			node := ui.tree_view_find(window.directory.nodes, parent) or { panic('missing ancestor: ${parent}') }
+			assert node.expanded
+			parent = os.dir(parent)
+		}
+		scroll := ui.tree_view_scroll_id(directory_tree_id)
+		assert ui.scroll_offset(scroll) > 0
+		id := ui.tree_view_row_action(directory_tree_id, nested)
+		native_window := macos.Id(ui.native_window_handle())
+		content := macos.msg_id(native_window, 'contentView')
+		assert find_native_view(content, id, false) != none
+		assert C.vmd_test_view_command(c'Next Tab', c'下一个标签页')
+		assert window.current().path == os.real_path(os.args[3])
+		assert window.directory.root == root
+		assert ui.tree_view_selected_ids(window.directory.nodes) == [window.current().path]
+		assert C.vmd_test_view_command(c'Next Tab', c'下一个标签页')
+		assert window.current().path == outside
+		assert window.directory.root == root
+		assert ui.tree_view_selected_ids(window.directory.nodes).len == 0
+		assert C.vmd_test_view_command(c'Show in File Tree', c'在目录树中显示')
+		assert window.directory.root == os.dir(outside)
+		assert ui.tree_view_selected_ids(window.directory.nodes) == [outside]
+		println('PASS: Native tab switches reveal unloaded workspace folders and preserve the root until Show in File Tree.')
+		exit(0)
 	}
 
 	fn switch_test_language(english bool) {
@@ -144,8 +215,9 @@ $if desktop_ui_test ? {
 			})
 			return
 		}
-		assert C.vmd_test_insert_text(handle, editor or { panic('missing rendered editor') }, c'已修改')
-		after := original[..caret] + '已修改' + original[caret..]
+		assert C.vmd_test_insert_text(handle, editor or { panic('missing rendered editor') },
+			&char(native_saved_text.str))
+		after := original[..caret] + native_saved_text + original[caret..]
 		assert app.source == after
 		assert app.dirty()
 		assert os.read_file(path) or { panic(err) } == original
@@ -162,7 +234,7 @@ $if desktop_ui_test ? {
 		window := unsafe { desktop }
 		app := window.current()
 		assert app.mode == .source
-		assert app.source_caret() == caret + '已修改'.len
+		assert app.source_caret() == caret + native_saved_text.len
 		editor := native_text_view(app.editor_text_id())
 		selection := desktop_text_selection(app.editor_text_id(), app.source)
 		if editor == none || selection.caret != app.editor_selection.caret {
@@ -173,7 +245,7 @@ $if desktop_ui_test ? {
 			return
 		}
 		assert C.vmd_test_insert_text(handle, editor or { panic('missing source editor') }, c'A')
-		assert app.source == original[..caret] + '已修改A' + original[caret..]
+		assert app.source == original[..caret] + native_saved_text + 'A' + original[caret..]
 		// AppKit closes its event's undo group before a separate keyboard event.
 		after_native_test(fn [path, after] () {
 			check_native_undo_and_save(path, after)
@@ -188,7 +260,7 @@ $if desktop_ui_test ? {
 		assert app.source == after
 		C.vmd_test_press_command(handle, c'2', 19)
 		assert app.mode == .preview
-		assert app.preview.doc.text.contains('中文写作🙂已修改')
+		assert app.preview.doc.text.contains('中文写作🙂' + native_saved_text)
 		C.vmd_test_press_command(handle, c's', 1)
 		assert !app.dirty()
 		assert os.read_file(path) or { panic(err) } == after
@@ -199,9 +271,98 @@ $if desktop_ui_test ? {
 		window.restore_active()
 		reopened := window.current()
 		assert reopened.source == after
-		assert reopened.preview.doc.text.contains('中文写作🙂已修改')
+		assert reopened.preview.doc.text.contains('中文写作🙂' + native_saved_text)
 		assert !reopened.dirty()
 		println('PASS: Native rendered Edit, Source caret, undo, Read, save and reopen.')
 		exit(0)
+	}
+
+	fn check_native_nested_list() {
+		mut app := unsafe { desktop }.current()
+		assert app.source == '- Parent'
+		app.set_source_caret(app.source.len)
+		assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
+		after_native_test(fn () {
+			advance_native_nested_list(0, 50)
+		})
+	}
+
+	fn advance_native_nested_list(step int, retries int) {
+		handle := ui.native_window_handle()
+		app := unsafe { desktop }.current()
+		id := app.visual_id()
+		if ui.focused_text_area_id() != id {
+			assert retries > 0, 'The nested list editor did not receive keyboard focus.'
+			after_native_test(fn [step, retries] () {
+				advance_native_nested_list(step, retries - 1)
+			})
+			return
+		}
+		match step {
+			1 { C.vmd_test_press_text_key(handle, c'\t', 48, false) }
+			2, 6 {
+				editor := native_text_view(id) or { panic('missing rendered list editor') }
+				assert C.vmd_test_insert_text(handle, editor, if step == 2 {
+					c'Child'
+				} else {
+					c'Body'
+				})
+			}
+			else { C.vmd_test_press_text_key(handle, c'\r', 36, false) }
+		}
+		expected := [
+			'- Parent\n- ',
+			'- Parent\n  - ',
+			'- Parent\n  - Child',
+			'- Parent\n  - Child\n  - ',
+			'- Parent\n  - Child\n- ',
+			'- Parent\n  - Child\n\n',
+			'- Parent\n  - Child\n\nBody',
+		]
+		assert app.source == expected[step]
+		if step == expected.len - 1 {
+			println('PASS: Native Return and Tab nest list items and leave each level in turn.')
+			exit(0)
+		}
+		after_native_test(fn [step] () {
+			advance_native_nested_list(step + 1, 50)
+		})
+	}
+
+	fn check_native_move_list() {
+		mut app := unsafe { desktop }.current()
+		caret := (app.source.index('Move') or { panic('missing list fixture') }) + 2
+		app.set_source_caret(caret)
+		assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
+		after_native_test(fn () {
+			move_native_list(false, 50)
+		})
+	}
+
+	fn move_native_list(outdent bool, retries int) {
+		app := unsafe { desktop }.current()
+		if ui.focused_text_area_id() != app.visual_id() {
+			assert retries > 0, 'The populated list item did not receive keyboard focus.'
+			after_native_test(fn [outdent, retries] () {
+				move_native_list(outdent, retries - 1)
+			})
+			return
+		}
+		assert app.visual_text() == 'Move'
+		assert desktop_text_selection(app.visual_id(), 'Move').caret == 2
+		C.vmd_test_press_text_key(ui.native_window_handle(), c'\t', 48, outdent)
+		assert app.source == if outdent {
+			'- Parent\n- Move\n  - Child\n'
+		} else {
+			'- Parent\n  - Move\n    - Child\n'
+		}
+		assert app.visual_text() == 'Move'
+		if outdent {
+			println('PASS: Native Tab and Shift+Tab move a populated list item with its children.')
+			exit(0)
+		}
+		after_native_test(fn () {
+			move_native_list(true, 50)
+		})
 	}
 }

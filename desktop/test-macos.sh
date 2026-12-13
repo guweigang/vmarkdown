@@ -27,8 +27,9 @@ module_path="$scratch/modules|@vlib|@vmodules"
 
 mkdir -p "$scratch/DesktopUITest.app/Contents/MacOS" "$scratch/documents"
 app="$scratch/DesktopUITest.app"
-binary="$app/Contents/MacOS/vmarkdown-desktop"
 cp desktop/Info.plist "$app/Contents/Info.plist"
+executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+binary="$app/Contents/MacOS/$executable"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier org.vmarkdown.welcome-open-test' "$app/Contents/Info.plist"
 fixture="$scratch/documents/Welcome Open Check.md"
 printf '# Welcome Open Check\n\nThe native file picker opened this Markdown document.\n' > "$fixture"
@@ -60,6 +61,8 @@ for ((section = 1; section <= 80; section++)); do
 done
 
 run_native_test() {
+  local timeout="$1"
+  shift
   perl -e '
     my ($limit, $report, @command) = @ARGV;
     my $pid = fork();
@@ -79,9 +82,28 @@ run_native_test() {
     waitpid($pid, 0);
     alarm 0;
     exit(($? & 127) ? 128 + ($? & 127) : $? >> 8);
-  ' "$1" "$scratch/native-timeout.txt" "$binary" "$2"
+  ' "$timeout" "$scratch/native-timeout.txt" "$binary" "$@"
 }
 
 VMD_TEST_CASE=edit-save run_native_test 60 "$mixed_fixture"
 VMD_TEST_CASE=language run_native_test 30 "$fixture"
-VMD_TEST_MARKDOWN="$fixture" run_native_test 30 "$scratch/documents"
+VMD_TEST_MARKDOWN="$fixture" run_native_test 30
+nested_fixture="$scratch/documents/Nested List Check.md"
+printf '%s' '- Parent' > "$nested_fixture"
+VMD_TEST_CASE=nested-list run_native_test 45 "$nested_fixture"
+move_fixture="$scratch/documents/Move List Check.md"
+printf '%s\n' '- Parent' '- Move' '  - Child' > "$move_fixture"
+VMD_TEST_CASE=move-list run_native_test 45 "$move_fixture"
+
+workspace="$scratch/workspace"
+nested="$workspace/Z Projects/2026/Notes/Design.md"
+inside="$workspace/Readme.md"
+outside="$scratch/documents/Outside.md"
+mkdir -p "$(dirname "$nested")"
+for ((folder = 1; folder <= 80; folder++)); do
+  mkdir "$workspace/Folder $folder"
+done
+printf '# Design\n' > "$nested"
+printf '# Readme\n' > "$inside"
+printf '# Outside\n' > "$outside"
+VMD_TEST_CASE=file-tree run_native_test 45 "$workspace" "$nested" "$inside" "$outside"

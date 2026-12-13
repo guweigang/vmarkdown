@@ -184,13 +184,22 @@ fn show_tab_context_menu(event voidptr, identifier macos.Id) bool {
 				enabled: window.tab_close_targets(index, scope).len > 0
 			}
 		}
+		if window.can_show_file_in_tree(document.path) {
+			commands << ui.MenuItem{ separator: true }
+			commands << ui.MenuItem{ id: 'show-file-in-tree', title: tr(.show_file_in_tree) }
+		}
 		mut actions := []string{}
 		append_native_menu_commands(menu, commands, mut actions)
 		selected := C.vmd_run_tab_context_menu(event, menu)
-		if selected > 0 && selected <= scopes.len {
+		if selected > 0 && selected <= actions.len {
 			for current_index, current in window.documents {
 				if current.id == document.id {
-					window.confirm_close_tabs(current_index, scopes[selected - 1])
+					if actions[selected - 1] == 'show-file-in-tree' {
+						window.activate_tab(current_index)
+						window.show_file_in_tree()
+					} else {
+						window.confirm_close_tabs(current_index, scopes[selected - 1])
+					}
 					break
 				}
 			}

@@ -187,7 +187,7 @@ jobs:
           if-no-files-found: error
 
   desktop:
-    name: Build VMD for macOS ${{ matrix.arch }}
+    name: Build VMarkdown-Desktop for macOS ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -209,17 +209,18 @@ jobs:
           persist-credentials: false
       - name: Run native desktop regressions
         run: bash desktop/test-macos.sh v .ci-deps/ui
-      - name: Package VMD
+      - name: Package VMarkdown-Desktop
         shell: bash
         run: |
           set -euo pipefail
-          bash desktop/build-macos.sh v .ci-deps/ui "$RUNNER_TEMP/VMD.app"
-          codesign --verify --strict "$RUNNER_TEMP/VMD.app"
-          ditto -c -k --keepParent "$RUNNER_TEMP/VMD.app" "VMD-macos-${{ matrix.arch }}.zip"
+          app="$RUNNER_TEMP/VMarkdown-Desktop.app"
+          bash desktop/build-macos.sh v .ci-deps/ui "$app"
+          codesign --verify --strict "$app"
+          ditto -c -k --keepParent "$app" "VMarkdown-Desktop-macos-${{ matrix.arch }}.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: VMD-macos-${{ matrix.arch }}
-          path: VMD-macos-${{ matrix.arch }}.zip
+          name: VMarkdown-Desktop-macos-${{ matrix.arch }}
+          path: VMarkdown-Desktop-macos-${{ matrix.arch }}.zip
           if-no-files-found: error
 
   publish:

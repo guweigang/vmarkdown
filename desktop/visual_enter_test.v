@@ -80,6 +80,80 @@ fn test_return_on_an_empty_list_item_opens_a_paragraph_after_the_list() {
 	assert app.source == '- item\n\nbody\n\nfollowing'
 }
 
+fn test_visual_list_tab_nests_the_next_item_and_empty_returns_leave_one_level() {
+	for example in [
+		['- parent', '- ', '  - ', '  - ', '\n\n'],
+		['9. parent', '10. ', '   1. ', '   2. ', '\n\n'],
+		['> - [x] parent', '> - [ ] ', '>   - [ ] ', '>   - [ ] ', '\n>\n> '],
+	] {
+		parent, sibling, child, next_child, exit := example[0], example[1], example[2], example[3], example[4]
+		mut app := Desktop{ source: parent, mode: .edit }
+		app.update_preview()!
+		assert app.continue_visual_block(app.preview.visual_blocks[0])
+		assert app.source == parent + '\n' + sibling
+		assert app.indent_blank_list_item(app.current_blank()?)
+		assert app.source == parent + '\n' + child
+		app.type_in_visual_blank(app.current_blank()?, '中文🙂', 3)
+		assert app.continue_visual_block(app.preview.visual_blocks.last())
+		stem := parent + '\n' + child + '中文🙂'
+		assert app.source == stem + '\n' + next_child
+		assert app.enter_visual_blank(app.current_blank()?)
+		assert app.source == stem + '\n' + sibling
+		assert app.enter_visual_blank(app.current_blank()?)
+		assert app.source == stem + exit
+		assert app.current_blank()?.exit_at == -1
+	}
+}
+
+fn test_visual_list_tab_appends_to_existing_children_and_keeps_the_following_item() {
+	source := '9. parent\n\n   7. child\n10. \n11. following'
+	mut app := Desktop{ source: source, mode: .edit }
+	app.update_preview()!
+	assert app.focus_empty_list_item(source.index('10.')?)
+	assert app.indent_blank_list_item(app.current_blank()?)
+	assert app.source == '9. parent\n\n   7. child\n   8. \n11. following'
+	assert app.enter_visual_blank(app.current_blank()?)
+	assert app.source == source
+}
+
+fn test_visual_list_moves_populated_item_with_children_and_selection() {
+	for example in [
+		['- Parent\n- 中文 item\n  continuation\n  - Child\n    - Grandchild\n- Next',
+			'- Parent\n  - 中文 item\n    continuation\n    - Child\n      - Grandchild\n- Next'],
+		['> 9. Parent\n> 10. 中文 item\n>     - Child\n>       - Grandchild\n> 11. Next',
+			'> 9. Parent\n>    1. 中文 item\n>       - Child\n>         - Grandchild\n> 11. Next'],
+		['- Parent\r\n- [x] 中文 item\r\n  - Child\r\n- Next',
+			'- Parent\r\n  - [x] 中文 item\r\n    - Child\r\n- Next'],
+	] {
+		mut app := Desktop{ source: example[0], mode: .edit }
+		app.update_preview()!
+		app.set_source_caret(app.source.index('中文')?)
+		app.visual.active = app.block_for_source()?
+		text := app.visual_text()
+		assert app.shift_rendered_list_item(text, ui.TextSelection{2, 1}, false)
+		assert app.source == example[1]
+		assert app.visual_text() == text
+		assert app.source_caret() == app.source.index('文')?
+		assert byte_offset(app.source, app.editor_selection.anchor) == app.source.index(' item')?
+		assert app.shift_rendered_list_item(text, ui.TextSelection{2, 1}, true)
+		assert app.source == example[0]
+		assert app.visual_text() == text
+	}
+}
+
+fn test_visual_list_outdent_keeps_other_children_under_their_original_parent() {
+	source := '- Parent\n  - Move\n    - Child\n  - Stay'
+	mut app := Desktop{ source: source, mode: .edit }
+	app.update_preview()!
+	app.set_source_caret(app.source.index('Move')?)
+	app.visual.active = app.block_for_source()?
+	assert app.shift_rendered_list_item('Move', ui.TextSelection{2, 2}, true)
+	assert app.source == '- Parent\n  - Stay\n- Move\n  - Child'
+	assert app.visual_text() == 'Move'
+	assert app.source_caret() == app.source.index('Move')? + 2
+	assert !app.shift_rendered_list_item('Move', ui.TextSelection{2, 2}, true)
+}
+
 fn test_visual_enter_keeps_repeated_returns_after_a_heading() {
 	mut app := Desktop{ source: '# 标题', mode: .edit }
 	app.update_preview()!
@@ -188,6 +262,7 @@ fn test_visual_typing_promotes_explicit_block_prefixes() {
 	for before, expected in {
 		'##':  '## '
 		'-':   '- '
+		'3.':  '3. '
 		'3)':  '3) '
 		'>':   '> '
 		'[ ]': '- [ ] '

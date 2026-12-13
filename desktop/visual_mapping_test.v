@@ -39,6 +39,30 @@ fn test_visual_edit_keeps_pending_whitespace_and_updates_paragraphs() {
 	assert app.visual.pending_lines == 0
 }
 
+fn test_visual_edit_preserves_ordinary_periods_and_escapes_ordered_markers() {
+	for example in [
+		['# Release', 'Release 0.3.0. Done.', '# Release 0.3.0. Done.'],
+		['Draft', 'Draft\n1. Literal 0.3.0.', 'Draft\n\n1\\. Literal 0.3.0.'],
+		['1x', '1.', '1\\.'],
+		['1.x', '1.', '1\\.'],
+		['> Draft', '1. Literal 0.3.0.', '> 1\\. Literal 0.3.0.'],
+		['- Draft', '1. Literal 0.3.0.', '- 1\\. Literal 0.3.0.'],
+	] {
+		source, changed, expected := example[0], example[1], example[2]
+		mut app := Desktop{ source: source, mode: .edit }
+		app.update_preview()!
+		app.visual.active = 0
+		block := app.preview.visual_blocks[0]
+		change := visual_change(app.visual_text(), changed, changed.runes().len)
+		patch := block.source_change(change)?
+		app.apply_visual_change(patch, change, block.range, block.kind, changed.runes().len,
+			false)
+		assert app.source == expected
+		assert app.preview.doc.text == changed
+		assert app.source_caret() == expected.len
+	}
+}
+
 fn test_visual_edit_keeps_body_text_after_two_returns() {
 	for title in ['# 晶\n\n## 地板砖地', '# 晶\n\n## **地板砖地** ##',
 		'\\# 晶\n\n\\#\\# 地板砖地', '# 晶\n\n地板砖地\n---'] {

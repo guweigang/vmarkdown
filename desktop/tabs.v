@@ -193,17 +193,17 @@ fn (mut window DesktopWindow) save_untitled(mut app Desktop) ! {
 	window.remember_recent_file(path)
 	app.set_status(.saved, '')
 	window.directory.refresh_parent(path)
-	$if macos {
-		app.update_window_document()
-	}
-	window.install_menus()
-	set_desktop_window_title(app.title() + ' — ' + app_name)
+	window.restore_active()
 }
 
 fn (mut window DesktopWindow) restore_active() {
 	mut app := window.current()
+	previous_root := window.directory.root
+	window.directory.follow_file(app.path)
+	if previous_root != window.directory.root && window.directory.shown {
+		window.make_room_for_directory(mut app, ui.bounds().width)
+	}
 	window.install_menus()
-	window.directory.select_file(app.path)
 	$if macos {
 		app.update_window_document()
 	}
@@ -213,6 +213,9 @@ fn (mut window DesktopWindow) restore_active() {
 	}
 	preview_offset := app.preview_y
 	ui.refresh()
+	if previous_root != window.directory.root && window.directory.shown {
+		ui.scroll_to_offset(ui.tree_view_scroll_id(directory_tree_id), 0)
+	}
 	if app.id.len == 0 {
 		set_desktop_window_title(app_name)
 		return
