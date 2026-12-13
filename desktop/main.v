@@ -8,6 +8,9 @@ const app_name = 'VMD'
 const preview_id = 'document'
 
 fn main() {
+	$if macos && desktop_ui_test ? {
+		eprintln('Native UI regression: starting VMD.')
+	}
 	mut window := unsafe { desktop }
 	window.preferences = load_desktop_preferences()
 	window.recent_files = load_recent_files()
@@ -22,6 +25,9 @@ fn main() {
 		window.new_tab()
 	}
 	ui.on_window_ready(fn () {
+		$if macos && desktop_ui_test ? {
+			eprintln('Native UI regression: AppKit window is ready.')
+		}
 		mut window := unsafe { desktop }
 		$if macos {
 			configure_document_window()
@@ -34,6 +40,7 @@ fn main() {
 		window.preferences.follow_appearance()
 		window.restore_active()
 		$if macos && desktop_ui_test ? {
+			eprintln('Native UI regression: scheduling test.')
 			run_macos_ui_test()
 		}
 	})

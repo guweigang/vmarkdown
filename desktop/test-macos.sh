@@ -59,6 +59,29 @@ for ((section = 1; section <= 80; section++)); do
   printf '\n## Section %d\n\nAdditional verification paragraph.\n' "$section" >> "$mixed_fixture"
 done
 
-VMD_TEST_CASE=edit-save perl -e 'alarm shift; exec @ARGV or die $!' 60 "$binary" "$mixed_fixture"
-VMD_TEST_CASE=language perl -e 'alarm shift; exec @ARGV or die $!' 30 "$binary" "$fixture"
-VMD_TEST_MARKDOWN="$fixture" perl -e 'alarm shift; exec @ARGV or die $!' 30 "$binary" "$scratch/documents"
+run_native_test() {
+  perl -e '
+    my ($limit, $report, @command) = @ARGV;
+    my $pid = fork();
+    die "fork: $!" unless defined $pid;
+    unless ($pid) { exec @command or die "exec: $!"; }
+    $SIG{ALRM} = sub {
+      print STDERR "Native UI regression timed out. Sampling VMD process $pid.\n";
+      system("/usr/bin/sample", $pid, 2, 10, "-file", $report);
+      kill "KILL", $pid;
+      waitpid($pid, 0);
+      if (open my $stack, "<", $report) {
+        print STDERR scalar(<$stack>) for 1..120;
+      }
+      exit 124;
+    };
+    alarm $limit;
+    waitpid($pid, 0);
+    alarm 0;
+    exit(($? & 127) ? 128 + ($? & 127) : $? >> 8);
+  ' "$1" "$scratch/native-timeout.txt" "$binary" "$2"
+}
+
+VMD_TEST_CASE=edit-save run_native_test 60 "$mixed_fixture"
+VMD_TEST_CASE=language run_native_test 30 "$fixture"
+VMD_TEST_MARKDOWN="$fixture" run_native_test 30 "$scratch/documents"
