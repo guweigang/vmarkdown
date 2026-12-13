@@ -91,16 +91,20 @@ fn update_window_edited(edited bool) {
 }
 
 fn (app &Desktop) update_window_document() {
-	window := macos.Id(ui.native_window_handle())
-	if window == unsafe { nil } {
-		return
+	// Updating the title-bar proxy icon synchronously calls IconServices. On
+	// Intel macOS 26 this can hang the AppKit thread while opening a document.
+	$if !amd64 {
+		window := macos.Id(ui.native_window_handle())
+		if window == unsafe { nil } {
+			return
+		}
+		url := if app.path == '' {
+			macos.Id(unsafe { nil })
+		} else {
+			macos.msg_id1(macos.get_class('NSURL'), 'fileURLWithPath:', macos.nsstring(app.path))
+		}
+		macos.msg_void1(window, 'setRepresentedURL:', url)
 	}
-	url := if app.path == '' {
-		macos.Id(unsafe { nil })
-	} else {
-		macos.msg_id1(macos.get_class('NSURL'), 'fileURLWithPath:', macos.nsstring(app.path))
-	}
-	macos.msg_void1(window, 'setRepresentedURL:', url)
 }
 
 struct NativeEditCommand {
