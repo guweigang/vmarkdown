@@ -95,7 +95,11 @@ static bool vmd_test_open_welcome(void *handle, const char *folder, const char *
                 // The hosted picker may require a separate confirmation after selecting a row.
                 CFRunLoopPerformBlock(CFRunLoopGetMain(), (CFStringRef)NSModalPanelRunLoopMode, ^{
                     if (NSApp.modalWindow == panel) {
-                        [panel ok:nil];
+                        NSEvent *enter = [NSEvent keyEventWithType:NSEventTypeKeyDown
+                            location:NSZeroPoint modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+                            windowNumber:panel.windowNumber context:nil characters:@"\r"
+                            charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
+                        [NSApp postEvent:enter atStart:NO];
                     }
                 });
                 CFRunLoopWakeUp(CFRunLoopGetMain());
