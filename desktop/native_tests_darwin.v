@@ -159,7 +159,7 @@ $if desktop_ui_test ? {
 
 	fn check_native_source_save(path string, original string, after string, caret int, retries int) {
 		handle := ui.native_window_handle()
-		mut window := unsafe { desktop }
+		window := unsafe { desktop }
 		app := window.current()
 		assert app.mode == .source
 		assert app.source_caret() == caret + '已修改'.len
@@ -174,6 +174,16 @@ $if desktop_ui_test ? {
 		}
 		assert C.vmd_test_insert_text(handle, editor or { panic('missing source editor') }, c'A')
 		assert app.source == original[..caret] + '已修改A' + original[caret..]
+		// AppKit closes its event's undo group before a separate keyboard event.
+		after_native_test(fn [path, after] () {
+			check_native_undo_and_save(path, after)
+		})
+	}
+
+	fn check_native_undo_and_save(path string, after string) {
+		handle := ui.native_window_handle()
+		mut window := unsafe { desktop }
+		app := window.current()
 		C.vmd_test_press_command(handle, c'z', 6)
 		assert app.source == after
 		C.vmd_test_press_command(handle, c'2', 19)

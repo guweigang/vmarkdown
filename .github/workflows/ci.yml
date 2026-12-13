@@ -50,8 +50,18 @@ jobs:
           tests/e2e/preview_editor_pty_test.sh /tmp/vmarkdown
 
   desktop-macos:
-    name: macOS desktop regressions
-    runs-on: macos-26
+    name: macOS desktop regressions (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            arch: arm64
+          # macOS 26 Intel hosted images hang in AppKit's file services.
+          # https://github.com/actions/runner-images/issues/14751
+          - runner: macos-15-intel
+            arch: x64
     timeout-minutes: 20
     steps:
       - name: Checkout
