@@ -4,6 +4,25 @@ All notable changes to vmarkdown are documented here. The project follows
 [Semantic Versioning](https://semver.org/); before `1.0.0`, minor releases may
 still refine public APIs with migration notes in this file.
 
+## [0.3.1] - 2026-12-13
+
+### Desktop
+
+- In Edit mode, `Tab` and `Shift+Tab` indent and outdent list items, moving
+  their nested lists with them. Pressing `Enter` on an empty nested item
+  returns to the parent level.
+- Fixed unnecessary period escaping when saving rendered edits. Version
+  numbers such as `0.3.0` and sentence-ending periods stay as typed in the
+  Markdown source.
+- Renamed the macOS desktop bundle to `VMarkdown-Desktop.app` and its release
+  archives to `VMarkdown-Desktop-macos-<arch>.zip`. The menu bar and window titles
+  now use VMarkdown.
+- Opening a standalone file shows its containing folder in the file tree and
+  highlights the file. In an open workspace, switching tabs keeps the workspace
+  root and expands and scrolls to the active file when it is inside that root.
+  For a file outside the workspace, **Show in File Tree** switches the tree to
+  its containing folder and highlights it.
+
 ## [0.3.0] - 2026-12-13
 
 ### Desktop preview
@@ -116,6 +135,7 @@ source-aware Markdown engine. It contains all changes made after `v0.0.6`.
   validated documents. Checked variants are intended for application-built
   ASTs.
 
+[0.3.1]: https://github.com/guweigang/vmarkdown/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/guweigang/vmarkdown/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/guweigang/vmarkdown/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/guweigang/vmarkdown/compare/v0.0.6...v0.1.0

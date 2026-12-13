@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -ne 3 ]]; then
-  printf 'Usage: %s /path/to/v /path/to/ui /path/to/VMD.app\n' "$0" >&2
+  printf 'Usage: %s /path/to/v /path/to/ui /path/to/VMarkdown-Desktop.app\n' "$0" >&2
   exit 2
 fi
 
@@ -24,9 +24,10 @@ resources_tmp="$(mktemp -d)"
 trap 'rm -rf "$resources_tmp"' EXIT
 source desktop/ui-module.sh
 prepare_ui_module "$ui_dir" "$resources_tmp/modules"
+executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' desktop/Info.plist)"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
 "$compiler" -cc clang -path "$resources_tmp/modules|@vlib|@vmodules" \
-  -o "$app_path/Contents/MacOS/vmarkdown-desktop" desktop
+  -o "$app_path/Contents/MacOS/$executable" desktop
 
 mermaid_archive="${VMD_MERMAID_ARCHIVE:-$resources_tmp/mermaid-12.4.1.tgz}"
 if [[ -z "${VMD_MERMAID_ARCHIVE:-}" ]]; then

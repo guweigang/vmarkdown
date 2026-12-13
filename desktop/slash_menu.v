@@ -125,6 +125,9 @@ fn handle_slash_key(code ui.KeyCode, shift bool) bool {
 	if code == .tab && app.snippet != none {
 		return app.advance_slash_field(shift)
 	}
+	if code == .tab {
+		return shift_visual_list_item(shift)
+	}
 	if code == .escape && !shift && app.snippet != none && app.mode != .preview {
 		id := if app.mode == .source { app.editor_text_id() } else { app.visual_id() }
 		if ui.focused_text_area_id() == id {

@@ -313,10 +313,14 @@ fn (block VisualBlock) source_change(change VisualChange, source_caret ...int) ?
 }
 
 fn visual_literal(text string) string {
+	return escape_visual_literal(text, true)
+}
+
+fn escape_visual_literal(text string, escape_periods bool) string {
 	mut out := []u8{cap: text.len}
 	for ch in text {
-		if ch in [`\\`, `*`, `_`, `[`, `]`, `<`, `>`, `#`, `&`, `~`, `|`, `!`, `-`, `+`, `.`, `)`,
-			`=`, u8(96)] {
+		if ch in [`\\`, `*`, `_`, `[`, `]`, `<`, `>`, `#`, `&`, `~`, `|`, `!`, `-`, `+`, `)`, `=`,
+			u8(96)] || (escape_periods && ch == `.`) {
 			out << `\\`
 		}
 		out << ch

@@ -3,12 +3,14 @@ module main
 import ui
 
 struct MarkdownLinePrefix {
-	body        int
-	quote       string
-	indent      string
-	marker      string
-	next_marker string
-	task        string
+	body          int
+	marker_start  int
+	content_start int
+	quote         string
+	indent        string
+	marker        string
+	next_marker   string
+	task          string
 }
 
 fn markdown_line_prefix(line string) MarkdownLinePrefix {
@@ -74,6 +76,7 @@ fn markdown_line_prefix(line string) MarkdownLinePrefix {
 	for cursor < line.len && line[cursor] in [` `, `\t`] {
 		cursor++
 	}
+	content_start := cursor
 	mut task := ''
 	mut rest := line[cursor..]
 	escaped_task := rest.starts_with('\\[')
@@ -92,12 +95,14 @@ fn markdown_line_prefix(line string) MarkdownLinePrefix {
 		}
 	}
 	return MarkdownLinePrefix{
-		body:        cursor
-		quote:       quote
-		indent:      indent
-		marker:      marker
-		next_marker: next_marker
-		task:        task
+		body:          cursor
+		marker_start:  indent_start + indent.len
+		content_start: content_start
+		quote:         quote
+		indent:        indent
+		marker:        marker
+		next_marker:   next_marker
+		task:          task
 	}
 }
 
@@ -250,6 +255,9 @@ fn (mut app Desktop) enter_visual_blank(blank VisualBlank) bool {
 		return true
 	}
 	if blank.exit_at >= 0 {
+		if moved := app.outdent_blank_list_item(blank) {
+			return moved
+		}
 		return app.leave_visual_container(blank)
 	}
 	head := app.source[..blank.offset]

@@ -18,6 +18,7 @@ enum UiText {
 	toggle_files
 	hide_files
 	show_files
+	show_file_in_tree
 	workspace_more
 	directory_tree
 	empty_directory
@@ -169,6 +170,7 @@ fn translated(key UiText, chinese bool) string {
 		.toggle_files { Translation{'Toggle Files', '切换文件树'} }
 		.hide_files { Translation{'Hide Files', '隐藏文件树'} }
 		.show_files { Translation{'Show Files', '显示文件树'} }
+		.show_file_in_tree { Translation{'Show in File Tree', '在目录树中显示'} }
 		.workspace_more { Translation{'More Workspace Actions', '更多工作区操作'} }
 		.directory_tree { Translation{'Folder File Tree', '目录文件树'} }
 		.empty_directory { Translation{'No visible files', '没有可显示的文件'} }

@@ -117,6 +117,57 @@ fn test_file_tree_reveals_document_in_unloaded_nested_folders() {
 	assert !rows[4].node.expanded
 }
 
+fn test_directory_follows_standalone_files_but_keeps_an_explicit_workspace() {
+	root := os.join_path(os.temp_dir(), 'vmd-directory-follow-test-${os.getpid()}')
+	workspace := os.join_path(root, 'Workspace')
+	external := os.join_path(root, 'Workspace outside')
+	os.mkdir_all(workspace)!
+	os.mkdir_all(external)!
+	defer { os.rmdir_all(root) or {} }
+	inside := os.join_path(os.real_path(workspace), 'Readme.md')
+	outside := os.join_path(os.real_path(external), 'Notes.md')
+	os.write_file(inside, '# Readme')!
+	os.write_file(outside, '# Notes')!
+	mut pane := DirectoryPane{}
+	pane.follow_file(inside)
+	assert pane.root == os.dir(inside) && pane.shown && !pane.workspace
+	assert pane.state.active == inside
+	assert ui.tree_view_selected_ids(pane.nodes) == [inside]
+	pane.shown = false
+	pane.follow_file(outside)
+	assert pane.root == os.dir(outside) && !pane.shown
+	assert ui.tree_view_selected_ids(pane.nodes) == [outside]
+
+	pane.open(workspace)!
+	pane.follow_file(inside)
+	pane.follow_file(outside)
+	assert pane.root == os.dir(inside) && pane.workspace
+	assert pane.relative_file(outside) == none
+	assert pane.state.active == ''
+	assert ui.tree_view_selected_ids(pane.nodes).len == 0
+	pane.follow_file(inside)
+	assert ui.tree_view_selected_ids(pane.nodes) == [inside]
+}
+
+fn test_directory_reveals_files_added_after_a_folder_is_loaded() {
+	root := os.join_path(os.temp_dir(), 'vmd-directory-refresh-test-${os.getpid()}')
+	folder := os.join_path(root, 'Notes')
+	os.mkdir_all(folder)!
+	defer { os.rmdir_all(root) or {} }
+	known := os.join_path(os.real_path(folder), 'Known.md')
+	os.write_file(known, '# Known')!
+	mut pane := DirectoryPane{}
+	pane.open(root)!
+	pane.follow_file(known)
+	nested := os.join_path(os.real_path(folder), 'New')
+	os.mkdir(nested)!
+	added := os.join_path(nested, 'Added.md')
+	os.write_file(added, '# Added')!
+	pane.follow_file(added)
+	assert ui.tree_view_selected_ids(pane.nodes) == [added]
+	assert ui.tree_view_find(pane.nodes, nested)?.expanded
+}
+
 fn test_directory_selection_has_a_neutral_rounded_background() {
 	pane := DirectoryPane{
 		nodes: [ui.TreeViewNode{ id: '/design.md', text: 'Design.md', icon: 'doc.text.fill', selected: true }]

@@ -2,6 +2,17 @@ static NSMenu *vmd_test_menu(NSString *title) {
     return [NSApp.mainMenu itemWithTitle:title].submenu;
 }
 
+static bool vmd_test_view_command(const char *english, const char *chinese) {
+    NSMenu *menu = vmd_test_menu(@"View") ?: vmd_test_menu(@"视图");
+    NSMenuItem *item = [menu itemWithTitle:[NSString stringWithUTF8String:english]]
+        ?: [menu itemWithTitle:[NSString stringWithUTF8String:chinese]];
+    if (!item || !item.enabled) {
+        return false;
+    }
+    [menu performActionForItemAtIndex:[menu indexOfItem:item]];
+    return true;
+}
+
 static bool vmd_test_select_language(bool english) {
     NSMenu *menu = vmd_test_menu(@"Language") ?: vmd_test_menu(@"语言");
     NSMenuItem *item = [menu itemWithTitle:english ? @"English" : @"简体中文"];
