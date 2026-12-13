@@ -107,15 +107,21 @@ $if desktop_ui_test ? {
 		assert app.visual_text() == text
 		assert app.source_caret() == caret
 		ui.after(0.1, fn [path, original, caret] () {
-			check_native_rendered_edit(path, original, caret)
+			check_native_rendered_edit(path, original, caret, 50)
 		})
 	}
 
-	fn check_native_rendered_edit(path string, original string, caret int) {
+	fn check_native_rendered_edit(path string, original string, caret int, retries int) {
 		handle := ui.native_window_handle()
 		window := unsafe { desktop }
 		app := window.current()
-		editor := native_text_view(app.visual_id()) or { panic('rendered editor did not mount') }
+		editor := native_text_view(app.visual_id()) or {
+			assert retries > 0, 'Rendered editor did not mount within five seconds. Window: ${ui.bounds()}'
+			ui.after(0.1, fn [path, original, caret, retries] () {
+				check_native_rendered_edit(path, original, caret, retries - 1)
+			})
+			return
+		}
 		assert desktop_text_selection(app.visual_id(), app.visual_text()).caret == app.visual_text().runes().len
 		assert C.vmd_test_insert_text(handle, editor, c'已修改')
 		after := original[..caret] + '已修改' + original[caret..]
@@ -125,17 +131,24 @@ $if desktop_ui_test ? {
 
 		assert C.vmd_test_click_mode(handle, c'source')
 		ui.after(0.1, fn [path, original, after, caret] () {
-			check_native_source_save(path, original, after, caret)
+			check_native_source_save(path, original, after, caret, 50)
 		})
 	}
 
-	fn check_native_source_save(path string, original string, after string, caret int) {
+	fn check_native_source_save(path string, original string, after string, caret int, retries int) {
 		handle := ui.native_window_handle()
 		mut window := unsafe { desktop }
 		app := window.current()
 		assert app.mode == .source
 		assert app.source_caret() == caret + '已修改'.len
-		editor := native_text_view(app.editor_text_id()) or { panic('source editor did not mount') }
+		editor := native_text_view(app.editor_text_id()) or {
+			assert retries > 0, 'Source editor did not mount within five seconds. Window: ${ui.bounds()}'
+			ui.after(0.1, fn [path, original, after, caret, retries] () {
+				check_native_source_save(path, original, after, caret, retries - 1)
+			})
+			return
+		}
+		assert desktop_text_selection(app.editor_text_id(), app.source).caret == app.editor_selection.caret
 		assert C.vmd_test_insert_text(handle, editor, c'A')
 		assert app.source == original[..caret] + '已修改A' + original[caret..]
 		C.vmd_test_press_command(handle, c'z', 6)
