@@ -1,0 +1,137 @@
+param(
+    [Parameter(Mandatory)][string]$Compiler,
+    [Parameter(Mandatory)][string]$UiDirectory,
+    [Parameter(Mandatory)][string]$OutputDirectory
+)
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path "$PSScriptRoot/..").Path
+$v = (Get-Command $Compiler -CommandType Application).Source
+$fallback = Join-Path (Split-Path $v) 'v1_fallback.exe'
+if (Test-Path -LiteralPath $fallback) { $v = $fallback }
+$ui = (Resolve-Path -LiteralPath $UiDirectory).Path
+if (!(Test-Path -LiteralPath (Join-Path $ui 'v.mod'))) { throw "Invalid vlang/ui checkout: $ui" }
+$versionMatch = [regex]::Match((Get-Content "$root/v.mod" -Raw), "(?m)^\s*version:\s*'([0-9]+\.[0-9]+\.[0-9]+)'")
+if (!$versionMatch.Success) { throw 'Could not read the desktop version from v.mod.' }
+$version = $versionMatch.Groups[1].Value
+$versionNumbers = $version.Replace('.', ',') + ',0'
+$name = 'VMarkdown-Desktop-windows-x64'
+New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
+$output = (Resolve-Path -LiteralPath $OutputDirectory).Path
+$scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmarkdown-" + [guid]::NewGuid())
+$modules = Join-Path $scratch 'modules'
+$module = Join-Path $modules 'ui'
+$stage = Join-Path $scratch $name
+$binary = Join-Path $stage 'VMarkdown-Desktop.exe'
+$archive = Join-Path $output "$name.zip"
+New-Item -ItemType Directory $module, $stage -Force | Out-Null
+Push-Location $root
+try {
+    # The pinned compiler expects UI source files at the module root.
+    Copy-Item "$ui/*" $module -Recurse -Exclude '.git'
+    foreach ($section in @('core', 'appkit', 'uikit', 'windows', 'linux')) {
+        Get-ChildItem "$module/$section" -Filter '*.v' -File | Copy-Item -Destination $module
+    }
+    Get-Content "$ui/v.mod" | Where-Object { $_ -notmatch '^\s*subdirs:' } |
+        Set-Content "$module/v.mod" -Encoding utf8NoBOM
+
+    Copy-Item assets/VMD.ico "$scratch/VMD.ico"
+    @"
+1 ICON "VMD.ico"
+1 VERSIONINFO
+FILEVERSION $versionNumbers
+PRODUCTVERSION $versionNumbers
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "VMarkdown Desktop"
+            VALUE "FileVersion", "$version"
+            VALUE "InternalName", "VMarkdown-Desktop"
+            VALUE "OriginalFilename", "VMarkdown-Desktop.exe"
+            VALUE "ProductName", "VMarkdown"
+            VALUE "ProductVersion", "$version"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+"@ | Set-Content "$scratch/vmarkdown.rc" -Encoding ascii
+    Push-Location $scratch
+    try {
+        & rc /nologo /fo vmarkdown.res vmarkdown.rc
+        if ($LASTEXITCODE -ne 0) { throw 'Could not compile the Windows icon and version metadata.' }
+    } finally {
+        Pop-Location
+    }
+
+    $sdkFlags = '/FI"' + "$root/desktop/msvc_sdk_compat.h" + '"'
+    $resource = '"' + "$scratch/vmarkdown.res" + '"'
+    & $v -prod -cc msvc -cflags $sdkFlags -ldflags $resource -subsystem console `
+        -path "$modules|@vlib|@vmodules" -o $binary desktop
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $binary)) { throw 'Desktop compilation failed.' }
+    # Keep V's wide CRT entry point and launch without a console window.
+    & editbin /SUBSYSTEM:WINDOWS $binary
+    if ($LASTEXITCODE -ne 0) { throw 'Could not set the Windows GUI subsystem.' }
+    $headers = & dumpbin /HEADERS $binary | Out-String
+    if ($LASTEXITCODE -ne 0 -or $headers -notmatch '8664 machine' -or $headers -notmatch '\(Windows GUI\)') {
+        throw 'Expected an x64 Windows GUI executable.'
+    }
+    if ((Get-Item -LiteralPath $binary).VersionInfo.ProductVersion -ne $version) {
+        throw 'Executable version differs from v.mod.'
+    }
+
+    $crt = Get-ChildItem (Join-Path $env:VCINSTALLDIR 'Redist/MSVC') -Directory |
+        Sort-Object { [version]$_.Name } -Descending |
+        ForEach-Object { Join-Path $_.FullName 'x64/Microsoft.VC143.CRT' } |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_ 'vcruntime140.dll') } |
+        Select-Object -First 1
+    if (!$crt) { throw 'Could not find the Visual C++ x64 redistributable files.' }
+    Get-ChildItem -LiteralPath $crt -Filter '*.dll' -File | Copy-Item -Destination $stage
+    Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, CHANGELOG.md -Destination $stage
+    @"
+VMarkdown Desktop $version for Windows x64
+
+Extract the complete archive, then open VMarkdown-Desktop.exe.
+You can also pass a Markdown file path to the executable.
+"@ | Set-Content "$stage/README-Windows.txt" -Encoding utf8
+
+    Compress-Archive -Path $stage -DestinationPath $archive -Force
+    Expand-Archive -LiteralPath $archive -DestinationPath "$scratch/extracted"
+    $unpacked = Join-Path "$scratch/extracted" $name
+    $packagedExe = Join-Path $unpacked 'VMarkdown-Desktop.exe'
+    $fixture = Join-Path $scratch 'Windows smoke 測試.md'
+    '# Windows smoke' | Set-Content -LiteralPath $fixture -Encoding utf8NoBOM
+    $process = Start-Process -FilePath $packagedExe -WorkingDirectory $unpacked `
+        -ArgumentList ('"' + $fixture + '"') -PassThru
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        $caption = [IO.Path]::GetFileName($fixture)
+        do {
+            Start-Sleep -Milliseconds 200
+            $process.Refresh()
+            if ($process.HasExited) { throw "Packaged app quit early with exit code $($process.ExitCode)." }
+            $opened = $process.MainWindowTitle.StartsWith($caption)
+        } while (!$opened -and [DateTime]::UtcNow -lt $deadline)
+        if (!$opened) { throw "Packaged app did not open the fixture. Window title: '$($process.MainWindowTitle)'." }
+        Write-Host "PASS: Packaged Windows app opened '$caption'."
+    } finally {
+        if (!$process.HasExited) {
+            if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000)) {
+                Stop-Process -InputObject $process -Force
+                $process.WaitForExit()
+            }
+        }
+        $process.Dispose()
+    }
+    $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$hash  $name.zip" | Set-Content "$archive.sha256" -Encoding ascii
+    Write-Host "Packaged $archive"
+} finally {
+    Pop-Location
+    Remove-Item -LiteralPath $scratch -Recurse -Force
+}

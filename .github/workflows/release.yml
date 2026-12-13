@@ -223,12 +223,18 @@ jobs:
           path: VMarkdown-Desktop-macos-${{ matrix.arch }}.zip
           if-no-files-found: error
 
+  desktop-windows:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-desktop.yml
+
   publish:
     name: Publish ${{ needs.metadata.outputs.tag }}
     needs:
       - metadata
       - build
       - desktop
+      - desktop-windows
     if: github.event_name == 'push' || inputs.publish_release
     runs-on: ubuntu-latest
     steps:
@@ -252,4 +258,5 @@ jobs:
           files: |
             release-artifacts/**/*.tar.gz
             release-artifacts/**/*.zip
+            release-artifacts/**/*.zip.sha256
           fail_on_unmatched_files: true

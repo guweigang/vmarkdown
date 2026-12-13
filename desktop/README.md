@@ -149,18 +149,23 @@ write no changes to the fixture.
 The `macOS desktop regressions` job runs the same script with the pinned V and
 vlang/ui revisions.
 
-## Windows and Linux desktop builds
+## Windows x64 package
 
-Use the vlang/ui revision above and V weekly.2026.50 (`c5e0272`) or a compiler
-that supports `v.mod` subdirectories for the direct builds below. On Windows,
-use the Win32 backend and a V-supported Windows C compiler. On Linux, use the
-X11 renderer with the X11, EGL, and OpenGL development libraries required by vlang/ui.
-From the repository root, build with the parent of the `ui` checkout on the
-module search path:
+Extract `VMarkdown-Desktop-windows-x64.zip` and open `VMarkdown-Desktop.exe`.
+The portable archive includes the Visual C++ runtime DLLs alongside the app.
+
+To build and test the package locally, run this from the repository root in
+PowerShell 7 with the Visual Studio 2022 x64 toolchain and the pinned V and
+vlang/ui revisions above:
 
 ```powershell
-v -path 'C:\src|@vlib|@vmodules' -o VMarkdown-Desktop.exe desktop
+./desktop/build-windows.ps1 -Compiler v -UiDirectory C:\src\ui -OutputDirectory dist
 ```
+
+## Linux desktop build
+
+Use V weekly.2026.50 (`c5e0272`) or a compiler with `v.mod` subdirectory support,
+the same vlang/ui revision, and its X11, EGL, and OpenGL development libraries.
 
 ```sh
 v -cc clang -path '/path/to/checkouts|@vlib|@vmodules' -o VMarkdown-Desktop desktop
