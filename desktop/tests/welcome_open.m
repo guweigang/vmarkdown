@@ -14,7 +14,7 @@ static NSView *vmd_test_view(NSView *view, NSString *identifier) {
     return nil;
 }
 
-static bool welcome_test_choose(AXUIElementRef node, NSURL *expected) {
+static bool welcome_test_choose(AXUIElementRef node, NSURL *expected, CGPoint *clickPoint) {
     CFTypeRef url = NULL;
     AXUIElementCopyAttributeValue(node, kAXURLAttribute, &url);
     if (url) {
@@ -27,19 +27,20 @@ static bool welcome_test_choose(AXUIElementRef node, NSURL *expected) {
         bool matches = [candidate.URLByStandardizingPath.path isEqualToString:expected.URLByStandardizingPath.path];
         CFRelease(url);
         if (matches) {
-            AXError opened = AXUIElementPerformAction(node, CFSTR("AXOpen"));
-            // If the row stays open, select it for the panel's Open action.
-            AXError selected = AXUIElementSetAttributeValue(node, kAXSelectedAttribute, kCFBooleanTrue);
-            if (selected != kAXErrorSuccess) {
-                AXUIElementRef parent = NULL;
-                if (AXUIElementCopyAttributeValue(node, kAXParentAttribute, (CFTypeRef *)&parent) == kAXErrorSuccess && parent) {
-                    NSArray *rows = @[(id)node];
-                    selected = AXUIElementSetAttributeValue(parent, kAXSelectedRowsAttribute, (CFArrayRef)rows);
-                    CFRelease(parent);
-                }
+            AXValueRef position = NULL, size = NULL;
+            CGPoint origin;
+            CGSize dimensions;
+            AXUIElementCopyAttributeValue(node, kAXPositionAttribute, (CFTypeRef *)&position);
+            AXUIElementCopyAttributeValue(node, kAXSizeAttribute, (CFTypeRef *)&size);
+            bool found = position && size && AXValueGetValue(position, kAXValueCGPointType, &origin)
+                && AXValueGetValue(size, kAXValueCGSizeType, &dimensions)
+                && dimensions.width > 0 && dimensions.height > 0;
+            if (position) CFRelease(position);
+            if (size) CFRelease(size);
+            if (found) {
+                *clickPoint = CGPointMake(origin.x + dimensions.width / 2, origin.y + dimensions.height / 2);
             }
-            fprintf(stderr, "Markdown picker AX row selection status %d, open status %d.\n", selected, opened);
-            return true;
+            return found;
         }
     }
     CFTypeRef children = NULL;
@@ -48,13 +49,46 @@ static bool welcome_test_choose(AXUIElementRef node, NSURL *expected) {
     }
     bool chosen = false;
     for (id child in (NSArray *)children) {
-        if (welcome_test_choose((AXUIElementRef)child, expected)) {
+        if (welcome_test_choose((AXUIElementRef)child, expected, clickPoint)) {
             chosen = true;
             break;
         }
     }
     CFRelease(children);
     return chosen;
+}
+
+static void welcome_test_list_view(void) {
+    CGEventRef down = CGEventCreateKeyboardEvent(NULL, 19, true);
+    CGEventRef up = CGEventCreateKeyboardEvent(NULL, 19, false);
+    if (down && up) {
+        CGEventSetFlags(down, kCGEventFlagMaskCommand);
+        CGEventSetFlags(up, kCGEventFlagMaskCommand);
+        CGEventPost(kCGHIDEventTap, down);
+        CGEventPost(kCGHIDEventTap, up);
+    }
+    if (down) CFRelease(down);
+    if (up) CFRelease(up);
+}
+
+static void welcome_test_double_click(CGPoint point) {
+    CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStatePrivate);
+    CGEventRef down = CGEventCreateMouseEvent(source, kCGEventLeftMouseDown, point, kCGMouseButtonLeft);
+    CGEventRef up = CGEventCreateMouseEvent(source, kCGEventLeftMouseUp, point, kCGMouseButtonLeft);
+    if (down && up) {
+        // The open panel displays a remote system view. Route input through the
+        // WindowServer so both clicks reach the file picker itself.
+        for (int count = 1; count <= 2; count++) {
+            CGEventSetIntegerValueField(down, kCGMouseEventClickState, count);
+            CGEventSetIntegerValueField(up, kCGMouseEventClickState, count);
+            CGEventPost(kCGHIDEventTap, down);
+            CGEventPost(kCGHIDEventTap, up);
+            if (count == 1) [NSThread sleepForTimeInterval:0.06];
+        }
+    }
+    if (down) CFRelease(down);
+    if (up) CFRelease(up);
+    if (source) CFRelease(source);
 }
 
 static bool vmd_test_open_welcome(void *handle, const char *folder, const char *filename) {
@@ -80,30 +114,37 @@ static bool vmd_test_open_welcome(void *handle, const char *folder, const char *
             [panel cancel:nil];
             return;
         }
+        if (!CGPreflightPostEventAccess()) {
+            fprintf(stderr, "The native UI test cannot post WindowServer events.\n");
+            [panel cancel:nil];
+            return;
+        }
+        NSRect frame = panel.frame;
+        CGFloat mainScreenTop = NSMaxY(NSScreen.screens.firstObject.frame);
+        CGRect panelBounds = CGRectMake(NSMinX(frame), mainScreenTop - NSMaxY(frame),
+            NSWidth(frame), NSHeight(frame));
+        // The system can remember column view, where the current folder's
+        // file rows may be outside the visible part of the picker.
+        welcome_test_list_view();
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             AXUIElementRef app = AXUIElementCreateApplication(getpid());
             AXUIElementSetMessagingTimeout(app, 2);
             CFTypeRef focused = NULL;
             AXError error = AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &focused);
-            bool chosen = focused && welcome_test_choose((AXUIElementRef)focused, expected);
-            if (!chosen) chosen = welcome_test_choose(app, expected);
+            CGPoint clickPoint;
+            bool found = focused && welcome_test_choose((AXUIElementRef)focused, expected, &clickPoint);
+            if (!found) found = welcome_test_choose(app, expected, &clickPoint);
             if (focused) CFRelease(focused);
             CFRelease(app);
-            if (!chosen) {
-                fprintf(stderr, "The picker did not open its Markdown fixture (AX status %d).\n", error);
-            } else {
-                // The hosted picker may require a separate confirmation after selecting a row.
-                CFRunLoopPerformBlock(CFRunLoopGetMain(), (CFStringRef)NSModalPanelRunLoopMode, ^{
-                    if (NSApp.modalWindow == panel) {
-                        NSEvent *enter = [NSEvent keyEventWithType:NSEventTypeKeyDown
-                            location:NSZeroPoint modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
-                            windowNumber:panel.windowNumber context:nil characters:@"\r"
-                            charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
-                        [NSApp postEvent:enter atStart:NO];
-                    }
-                });
-                CFRunLoopWakeUp(CFRunLoopGetMain());
+            if (!found) {
+                fprintf(stderr, "The picker did not expose its Markdown file row (AX status %d).\n", error);
+                return;
             }
+            if (!CGRectContainsPoint(panelBounds, clickPoint)) {
+                fprintf(stderr, "The Markdown file row is outside the visible picker.\n");
+                return;
+            }
+            welcome_test_double_click(clickPoint);
         });
     }];
     NSTimer *cancel = [NSTimer timerWithTimeInterval:10 repeats:NO block:^(NSTimer *timer) {
