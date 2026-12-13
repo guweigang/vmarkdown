@@ -18,33 +18,52 @@ $if desktop_ui_test ? {
 	fn C.vmd_test_click_mode(voidptr, &char) bool
 	fn C.vmd_test_press_command(voidptr, &char, u16)
 	fn C.vmd_test_insert_text(voidptr, macos.Id, &char) bool
+	fn C.vmd_test_after(f64, fn ())
+
+	struct NativeTestTimer {
+	mut:
+		callback fn () = unsafe { nil }
+	}
+
+	const native_test_timer = &NativeTestTimer{}
+
+	fn after_native_test(callback fn ()) {
+		mut timer := unsafe { native_test_timer }
+		timer.callback = callback
+		C.vmd_test_after(0.1, run_native_test_callback)
+	}
+
+	fn run_native_test_callback() {
+		timer := unsafe { native_test_timer }
+		timer.callback()
+	}
 
 	fn run_macos_ui_test() {
 		if os.getenv('VMD_TEST_CASE') == 'language' {
-			ui.after(0.1, fn () {
+			after_native_test(fn () {
 				assert C.vmd_test_select_language(false), 'Could not set the initial language to Simplified Chinese.'
-				ui.after(0.1, fn () {
+				after_native_test(fn () {
 					switch_test_language(true)
 				})
 			})
 			return
 		}
 		if os.getenv('VMD_TEST_CASE') == 'edit-save' {
-			ui.after(0.1, check_native_edit_save)
+			after_native_test(check_native_edit_save)
 			return
 		}
 		run_welcome_open_test()
 	}
 
 	fn run_welcome_open_test() {
-		ui.after(0.1, fn () {
+		after_native_test(fn () {
 			path := os.real_path(os.getenv('VMD_TEST_MARKDOWN'))
 			assert os.is_file(path)
 			window := unsafe { desktop }
 			assert window.documents.len == 0
 			assert C.vmd_test_open_welcome(ui.native_window_handle(), &char(os.dir(path).str),
 				&char(os.file_name(path).str))
-			ui.after(0.1, fn [path] () {
+			after_native_test(fn [path] () {
 				opened := unsafe { desktop }
 				assert opened.documents.len == 1
 				app := opened.current()
@@ -63,7 +82,7 @@ $if desktop_ui_test ? {
 	fn switch_test_language(english bool) {
 		assert C.vmd_test_select_language(english), 'Could not select the language from the macOS menu.'
 		// Give AppKit a turn to apply the new footer after the menu action.
-		ui.after(0.1, fn [english] () {
+		after_native_test(fn [english] () {
 			check_native_language_switch(english)
 			if english {
 				switch_test_language(false)
@@ -107,7 +126,7 @@ $if desktop_ui_test ? {
 		assert app.mode == .edit
 		assert app.visual_text() == text
 		assert app.source_caret() == caret
-		ui.after(0.1, fn [path, original, caret] () {
+		after_native_test(fn [path, original, caret] () {
 			check_native_rendered_edit(path, original, caret, 50)
 		})
 	}
@@ -120,7 +139,7 @@ $if desktop_ui_test ? {
 		selection := desktop_text_selection(app.visual_id(), app.visual_text())
 		if editor == none || selection.caret != app.visual_text().runes().len {
 			assert retries > 0, 'Rendered editor did not restore the caret. Window: ${ui.bounds()}; editor mounted: ${editor != none}; caret: ${selection.caret}'
-			ui.after(0.1, fn [path, original, caret, retries] () {
+			after_native_test(fn [path, original, caret, retries] () {
 				check_native_rendered_edit(path, original, caret, retries - 1)
 			})
 			return
@@ -133,7 +152,7 @@ $if desktop_ui_test ? {
 		println('Native edit regression: checking Source and undo.')
 
 		assert C.vmd_test_click_mode(handle, c'source')
-		ui.after(0.1, fn [path, original, after, caret] () {
+		after_native_test(fn [path, original, after, caret] () {
 			check_native_source_save(path, original, after, caret, 50)
 		})
 	}
@@ -148,7 +167,7 @@ $if desktop_ui_test ? {
 		selection := desktop_text_selection(app.editor_text_id(), app.source)
 		if editor == none || selection.caret != app.editor_selection.caret {
 			assert retries > 0, 'Source editor did not restore the caret. Window: ${ui.bounds()}; editor mounted: ${editor != none}; caret: ${selection.caret}'
-			ui.after(0.1, fn [path, original, after, caret, retries] () {
+			after_native_test(fn [path, original, after, caret, retries] () {
 				check_native_source_save(path, original, after, caret, retries - 1)
 			})
 			return

@@ -60,7 +60,7 @@ static bool vmd_test_open_welcome(void *handle, const char *folder, const char *
     NSURL *directory = [NSURL fileURLWithPath:[NSString stringWithUTF8String:folder] isDirectory:YES];
     NSURL *expected = [directory URLByAppendingPathComponent:[NSString stringWithUTF8String:filename]];
     __block NSOpenPanel *picker = nil;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    NSTimer *choose = [NSTimer timerWithTimeInterval:0.5 repeats:NO block:^(NSTimer *timer) {
         NSOpenPanel *panel = (NSOpenPanel *)NSApp.modalWindow;
         if (![panel isKindOfClass:[NSOpenPanel class]] || !panel.canChooseFiles || panel.canChooseDirectories) {
             fprintf(stderr, "Welcome Open did not show the native file picker.\n");
@@ -74,6 +74,7 @@ static bool vmd_test_open_welcome(void *handle, const char *folder, const char *
         }
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             AXUIElementRef app = AXUIElementCreateApplication(getpid());
+            AXUIElementSetMessagingTimeout(app, 2);
             CFTypeRef focused = NULL;
             AXError error = AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &focused);
             bool chosen = focused && welcome_test_choose((AXUIElementRef)focused, expected);
@@ -82,16 +83,21 @@ static bool vmd_test_open_welcome(void *handle, const char *folder, const char *
             CFRelease(app);
             if (!chosen) {
                 fprintf(stderr, "The picker did not open its Markdown fixture (AX status %d).\n", error);
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    if (NSApp.modalWindow == panel) {
-                        [panel cancel:nil];
-                    }
-                });
             }
         });
-    });
+    }];
+    NSTimer *cancel = [NSTimer timerWithTimeInterval:10 repeats:NO block:^(NSTimer *timer) {
+        if ([NSApp.modalWindow isKindOfClass:[NSOpenPanel class]]) {
+            fprintf(stderr, "The Markdown file picker did not close after the selection attempt.\n");
+            [(NSOpenPanel *)NSApp.modalWindow cancel:nil];
+        }
+    }];
+    [NSRunLoop.mainRunLoop addTimer:choose forMode:NSModalPanelRunLoopMode];
+    [NSRunLoop.mainRunLoop addTimer:cancel forMode:NSModalPanelRunLoopMode];
     [NSApp activateIgnoringOtherApps:YES];
     [(NSButton *)button performClick:nil];
+    [choose invalidate];
+    [cancel invalidate];
     bool selected = [picker.URLs containsObject:expected];
     [picker release];
     return selected;
