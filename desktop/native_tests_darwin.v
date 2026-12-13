@@ -95,6 +95,7 @@ $if desktop_ui_test ? {
 		assert app.mode == .preview
 		assert app.preview.doc.text.contains('Footnote detail')
 		assert app.preview.doc.text.contains('Table cell')
+		println('Native edit regression: opening rendered Edit.')
 
 		// Enter rendered Edit at the end of a paragraph that contains Chinese
 		// and a non-BMP rune. This also exercises the source caret conversion.
@@ -115,19 +116,21 @@ $if desktop_ui_test ? {
 		handle := ui.native_window_handle()
 		window := unsafe { desktop }
 		app := window.current()
-		editor := native_text_view(app.visual_id()) or {
-			assert retries > 0, 'Rendered editor did not mount within five seconds. Window: ${ui.bounds()}'
+		editor := native_text_view(app.visual_id())
+		selection := desktop_text_selection(app.visual_id(), app.visual_text())
+		if editor == none || selection.caret != app.visual_text().runes().len {
+			assert retries > 0, 'Rendered editor did not restore the caret. Window: ${ui.bounds()}; editor mounted: ${editor != none}; caret: ${selection.caret}'
 			ui.after(0.1, fn [path, original, caret, retries] () {
 				check_native_rendered_edit(path, original, caret, retries - 1)
 			})
 			return
 		}
-		assert desktop_text_selection(app.visual_id(), app.visual_text()).caret == app.visual_text().runes().len
-		assert C.vmd_test_insert_text(handle, editor, c'已修改')
+		assert C.vmd_test_insert_text(handle, editor or { panic('missing rendered editor') }, c'已修改')
 		after := original[..caret] + '已修改' + original[caret..]
 		assert app.source == after
 		assert app.dirty()
 		assert os.read_file(path) or { panic(err) } == original
+		println('Native edit regression: checking Source and undo.')
 
 		assert C.vmd_test_click_mode(handle, c'source')
 		ui.after(0.1, fn [path, original, after, caret] () {
@@ -141,15 +144,16 @@ $if desktop_ui_test ? {
 		app := window.current()
 		assert app.mode == .source
 		assert app.source_caret() == caret + '已修改'.len
-		editor := native_text_view(app.editor_text_id()) or {
-			assert retries > 0, 'Source editor did not mount within five seconds. Window: ${ui.bounds()}'
+		editor := native_text_view(app.editor_text_id())
+		selection := desktop_text_selection(app.editor_text_id(), app.source)
+		if editor == none || selection.caret != app.editor_selection.caret {
+			assert retries > 0, 'Source editor did not restore the caret. Window: ${ui.bounds()}; editor mounted: ${editor != none}; caret: ${selection.caret}'
 			ui.after(0.1, fn [path, original, after, caret, retries] () {
 				check_native_source_save(path, original, after, caret, retries - 1)
 			})
 			return
 		}
-		assert desktop_text_selection(app.editor_text_id(), app.source).caret == app.editor_selection.caret
-		assert C.vmd_test_insert_text(handle, editor, c'A')
+		assert C.vmd_test_insert_text(handle, editor or { panic('missing source editor') }, c'A')
 		assert app.source == original[..caret] + '已修改A' + original[caret..]
 		C.vmd_test_press_command(handle, c'z', 6)
 		assert app.source == after

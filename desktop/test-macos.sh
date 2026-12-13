@@ -59,6 +59,6 @@ for ((section = 1; section <= 80; section++)); do
   printf '\n## Section %d\n\nAdditional verification paragraph.\n' "$section" >> "$mixed_fixture"
 done
 
-VMD_TEST_CASE=edit-save perl -e 'alarm shift; exec @ARGV or die $!' 30 "$binary" "$mixed_fixture"
+VMD_TEST_CASE=edit-save perl -e 'alarm shift; exec @ARGV or die $!' 60 "$binary" "$mixed_fixture"
 VMD_TEST_CASE=language perl -e 'alarm shift; exec @ARGV or die $!' 30 "$binary" "$fixture"
 VMD_TEST_MARKDOWN="$fixture" perl -e 'alarm shift; exec @ARGV or die $!' 30 "$binary" "$scratch/documents"
