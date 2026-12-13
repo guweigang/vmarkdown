@@ -33,5 +33,7 @@ shift_fixture="$test_tmp/shift.md"
   printf '[^note]: Shift note destination.\n'
 } > "$shift_fixture"
 
-expect "$(dirname "$0")/preview_editor_pty.exp" "$binary" "$fixture" "$shift_fixture"
+# The palette assertions need an ANSI-capable terminal even in headless CI.
+unset NO_COLOR
+TERM=xterm-256color expect "$(dirname "$0")/preview_editor_pty.exp" "$binary" "$fixture" "$shift_fixture"
 cmp "$original" "$fixture"
