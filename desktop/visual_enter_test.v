@@ -465,3 +465,24 @@ fn test_new_code_block_double_return_exits_and_preserves_line_endings() {
 		assert app.source_caret() == app.source.len
 	}
 }
+
+fn test_indented_code_return_exits_before_following_prose() {
+	for newline in ['\n', '\r\n'] {
+		code := '# 标题' + newline.repeat(2) + '\tfirst' + newline + '\t  second'
+		following := newline.repeat(2) + 'Next paragraph'
+		mut app := Desktop{ source: code + following, mode: .edit }
+		app.update_preview()!
+		app.visual.active = 1
+		block := app.preview.visual_blocks[1]
+		assert block.kind == .code_block && !block.fenced_code
+		committed := app.visual_text()
+		assert !app.enter_visual_code(block, committed, committed.len)
+		draft := committed + '\n  '
+		assert app.enter_visual_code(block, draft, draft.len)
+		blank := app.current_blank()?
+		assert blank.kind == .paragraph
+		app.type_in_visual_blank(blank, '正文', 2)
+		assert app.source == code + newline.repeat(2) + '正文' + following
+		assert app.source_caret() == code.len + newline.len * 2 + '正文'.len
+	}
+}

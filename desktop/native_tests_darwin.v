@@ -63,6 +63,10 @@ $if desktop_ui_test ? {
 			after_native_test(check_native_move_list)
 			return
 		}
+		if os.getenv('VMD_TEST_CASE') in ['heading-tab', 'indented-code'] {
+			after_native_test(check_native_block_keys)
+			return
+		}
 		if os.getenv('VMD_TEST_CASE') == 'file-tree' {
 			after_native_test(check_native_workspace_tree)
 			return
@@ -363,6 +367,54 @@ $if desktop_ui_test ? {
 		}
 		after_native_test(fn () {
 			move_native_list(true, 50)
+		})
+	}
+
+	fn check_native_block_keys() {
+		mut app := unsafe { desktop }.current()
+		app.set_source_caret(app.source.len)
+		assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
+		steps := if os.getenv('VMD_TEST_CASE') == 'heading-tab' {
+			['# Heading\n\n', '# Heading\n\n', '# Heading\n\nBody']
+		} else {
+			['# Heading\n\n\tfirst', '# Heading\n\n\tfirst\n\tBody', '# Heading\n\n\tfirst\n\tBody',
+				'# Heading\n\n\tfirst\n\tBody\n\n', '# Heading\n\n\tfirst\n\tBody\n\nBody']
+		}
+		after_native_test(fn [steps] () {
+			advance_native_block_keys(steps, 0, 50)
+		})
+	}
+
+	fn advance_native_block_keys(steps []string, step int, retries int) {
+		app := unsafe { desktop }.current()
+		id := app.visual_id()
+		if ui.focused_text_area_id() != id {
+			assert retries > 0, 'The rendered editor did not receive keyboard focus.'
+			after_native_test(fn [steps, step, retries] () {
+				advance_native_block_keys(steps, step, retries - 1)
+			})
+			return
+		}
+		handle := ui.native_window_handle()
+		heading := steps.len == 3
+		if step == steps.len - 1 || (!heading && step == 1) {
+			editor := native_text_view(id) or { panic('missing rendered text editor') }
+			assert C.vmd_test_insert_text(handle, editor, c'Body')
+		} else if heading && step == 1 {
+			C.vmd_test_press_text_key(handle, c'\t', 48, false)
+			assert ui.text(id) == ''
+		} else {
+			C.vmd_test_press_text_key(handle, c'\r', 36, false)
+		}
+		assert app.source == steps[step]
+		if step == steps.len - 1 {
+			assert app.preview.visual_blocks.last().kind == .paragraph
+			assert app.source_caret() == app.source.len
+			println('PASS: Native rendered block keys (${os.getenv('VMD_TEST_CASE')}).')
+			exit(0)
+		}
+		after_native_test(fn [steps, step] () {
+			advance_native_block_keys(steps, step + 1, 50)
 		})
 	}
 }

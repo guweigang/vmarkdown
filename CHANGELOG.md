@@ -4,6 +4,15 @@ All notable changes to vmarkdown are documented here. The project follows
 [Semantic Versioning](https://semver.org/); before `1.0.0`, minor releases may
 still refine public APIs with migration notes in this file.
 
+## [Unreleased]
+
+### Desktop
+
+- Fixed `Tab` after pressing `Enter` at the end of a heading in Edit mode.
+  The caret stays in the new paragraph without creating an indented code block.
+- Pressing `Enter` twice at the end of an indented code block in Edit mode
+  returns the caret to a new paragraph after the block.
+
 ## [0.3.1] - 2026-12-13
 
 ### Desktop
@@ -135,6 +144,7 @@ source-aware Markdown engine. It contains all changes made after `v0.0.6`.
   validated documents. Checked variants are intended for application-built
   ASTs.
 
+[Unreleased]: https://github.com/guweigang/vmarkdown/compare/v0.3.1...master
 [0.3.1]: https://github.com/guweigang/vmarkdown/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/guweigang/vmarkdown/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/guweigang/vmarkdown/compare/v0.1.0...v0.2.0

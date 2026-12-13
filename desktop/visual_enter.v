@@ -210,13 +210,25 @@ fn (mut app Desktop) enter_visual_block() bool {
 }
 
 fn (mut app Desktop) enter_visual_code(block VisualBlock, text string, caret int) bool {
-	if text != app.visual_text() {
+	committed := app.visual_text()
+	index := byte_offset(text, caret)
+	if text != committed {
+		// Markdown discards trailing empty lines in indented code. The text
+		// field holds the first Return until the user types or exits with Return.
+		if !block.fenced_code && index == text.len && text.starts_with(committed + '\n')
+			&& text[committed.len + 1..].trim(' \t') == '' {
+			end := block.spans.last().source_end
+			return app.open_paragraph_after_code(app.source[..end], app.source[end..])
+		}
 		return false
 	}
-	index := byte_offset(text, caret)
+	if !block.fenced_code && index == text.len {
+		// Let the native field insert the draft newline and report the edit.
+		return false
+	}
 	line := text[markdown_line_start(text, index)..index]
 	indent := line[..line.len - line.trim_left(' \t').len]
-	if index == text.len && line == indent
+	if block.fenced_code && index == text.len && line == indent
 		&& app.leave_visual_fence(block.spans[0].source_start, block.spans.last().source_end) {
 		return true
 	}

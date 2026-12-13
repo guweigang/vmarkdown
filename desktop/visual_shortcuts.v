@@ -129,8 +129,11 @@ fn (mut app Desktop) leave_visual_fence(first int, last int) bool {
 	} else {
 		closing
 	}
-	head := app.source[..body_end] + app.source[closing..end]
-	following := app.source[end..]
+	return app.open_paragraph_after_code(app.source[..body_end] + app.source[closing..end],
+		app.source[end..])
+}
+
+fn (mut app Desktop) open_paragraph_after_code(head string, following string) bool {
 	newline := if app.source.contains('\r\n') { '\r\n' } else { '\n' }
 	separator := if following.starts_with(newline) && !following.starts_with(newline.repeat(2)) {
 		newline
