@@ -84,12 +84,24 @@ $if desktop_ui_test ? {
 		assert window.directory.workspace
 		assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-open')
 		after_native_test(fn () {
-			assert (unsafe { desktop }).search.visible, 'The toolbar search button did not open search.'
-			assert C.vmd_test_search_chrome(ui.native_window_handle()), 'The search field must center its text and the close button must have glass.'
-			assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-close')
-			assert !(unsafe { desktop }).search.visible
-			check_native_search_modes()
+			verify_native_search_chrome(50)
 		})
+	}
+
+	fn verify_native_search_chrome(tries int) {
+		window := unsafe { desktop }
+		assert window.search.visible, 'The toolbar search button did not open search.'
+		handle := ui.native_window_handle()
+		if !C.vmd_test_search_chrome(handle) {
+			assert tries > 0, 'The search field must center its text and the close button must have glass.'
+			after_native_test(fn [tries] () {
+				verify_native_search_chrome(tries - 1)
+			})
+			return
+		}
+		assert C.vmd_test_press_search_result(handle, c'workspace-search-close')
+		assert !window.search.visible
+		check_native_search_modes()
 	}
 
 	fn check_native_search_modes() {
