@@ -412,7 +412,27 @@ $if desktop_ui_test ? {
 			return
 		}
 		assert C.vmd_test_insert_text(handle, editor or { panic('missing rendered editor') },
-			&char(native_saved_text.str))
+			c'字')
+		assert app.source == original[..caret] + '字' + original[caret..]
+		assert app.source_caret() == caret + '字'.len
+		after_native_test(fn [path, original, caret] () {
+			check_native_paragraph_undo(path, original, caret)
+		})
+	}
+
+	fn check_native_paragraph_undo(path string, original string, caret int) {
+		handle := ui.native_window_handle()
+		app := (unsafe { desktop }).current()
+		editor := native_text_view(app.visual_id()) or { panic('missing rendered editor before undo') }
+		manager := macos.msg_id(editor, 'undoManager')
+		assert macos.msg_bool(manager, 'canUndo'), 'Rendered editor has no native undo action.'
+		assert macos.msg_id(macos.Id(handle), 'firstResponder') == editor
+		C.vmd_test_press_command(handle, c'z', 6)
+		assert app.source == original, 'Undo left the paragraph as ${app.visual_text()}. Native text is ${ui.text(app.visual_id())}.'
+		assert app.source_caret() == caret, 'Undo put the caret at ${app.source_caret()} instead of ${caret}.'
+		assert app.visual_text() == '中文写作🙂'
+		field := native_text_view(app.visual_id()) or { panic('missing rendered editor') }
+		assert C.vmd_test_insert_text(handle, field, &char(native_saved_text.str))
 		after := original[..caret] + native_saved_text + original[caret..]
 		assert app.source == after
 		assert app.dirty()

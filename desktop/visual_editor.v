@@ -160,13 +160,17 @@ fn (mut app Desktop) apply_visual_change(patch VisualChange, change VisualChange
 		''
 	}
 	mut source := app.source[..patch.start] + insert + separator + suffix
+	after := left + change.text + right
+	if kind == .paragraph && !html_text && !splits_paragraph
+		&& app.try_paragraph_update(source, range, after, position) {
+		return
+	}
 	mut preview := build_preview(source) or {
 		app.reject_visual_change(before)
 		return
 	}
 	document_left := rendered[..range.start]
 	document_right := rendered[range.end..]
-	after := left + change.text + right
 	mut projected := if splits_paragraph { visual_prose_projection(after) } else { after }
 	if !code && !html_text && preview.doc.text != document_left + projected + document_right {
 		protected, protected_caret := escape_visual_ordered_periods(source, patch.start,
@@ -504,7 +508,13 @@ fn (mut app Desktop) visual_field(block VisualBlock, lay ui.TextViewLayout, inse
 		gaps:         gaps
 	}
 	style := visual_text_style(first, colors)
-	if syntax.source_spans.len > 0 {
+	if block.kind == .paragraph && first.role == .foreground && !style.bold && !style.italic
+		&& !style.underline && !style.strikethrough && !first.mono && runs.all(it.style == style) {
+		// The native field already has the right base style. Declaring its
+		// live text again as rich runs would replace storage on every edit and
+		// interfere with the native undo history.
+		runs.clear()
+	} else if syntax.source_spans.len > 0 {
 		// Highlight the original code bytes, independently of visual soft wraps
 		// or the tab expansion TextView applies to its labels.
 		runs.clear()

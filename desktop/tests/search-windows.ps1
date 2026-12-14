@@ -216,6 +216,17 @@ try {
                 if (($selection -band 65535) -eq 3 -and ($selection -shr 16) -eq 5) { $h }
             }
         } 'Searching from Edit switched modes or failed to highlight the rendered match.')
+        $visual = [SearchProbe]::Focus($root)
+        [void][SearchProbe]::Message($visual, 0x00B1, [IntPtr]5, [IntPtr]5)
+        [void][SearchProbe]::PutText($visual, 0x00C2, [IntPtr]1, '字')
+        [void](Wait-Until {
+            [SearchProbe]::Text([SearchProbe]::Focus($root)) -eq '未保存匹配字'
+        } 'The rendered paragraph did not accept the edit.')
+        [Windows.Forms.SendKeys]::SendWait('^z')
+        [void](Wait-Until {
+            [SearchProbe]::Text([SearchProbe]::Focus($root)) -eq '未保存匹配'
+        } 'Undo did not restore the rendered paragraph.')
+        Write-Host 'PASS: A literal Chinese paragraph edit and undo work in rendered Edit.'
         [Windows.Forms.SendKeys]::SendWait('^2')
         [Windows.Forms.SendKeys]::SendWait('^+f')
         [void](Wait-Until { [SearchProbe]::Find($root, 'UI2Container', '磁盘匹配') } 'The cross-file match was unavailable in Read.')

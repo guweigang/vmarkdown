@@ -32,6 +32,7 @@ struct DesktopPreview {
 	code_syntax    map[int]CodeSyntax
 	code_layout    CodeLayoutProjection
 	empty_items    EmptyEditLayout
+	empty_targets  map[int]EmptyEditTarget
 	task_marks     []int
 }
 
@@ -131,6 +132,7 @@ fn build_preview(source string) !DesktopPreview {
 		code_syntax:    document_code_syntax(doc)
 		code_layout:    code_layout
 		empty_items:    empty_layout
+		empty_targets:  empty_items
 		task_marks:     preview_task_marks(doc.root, html, preview, source)
 		source_outline: source_outline.filter(it.label.len > 0 && it.source_offset >= 0)
 		doc:            doc
@@ -333,6 +335,14 @@ fn (mut app Desktop) update_preview() ! {
 }
 
 fn (mut app Desktop) replace_preview(preview DesktopPreview) {
+	app.install_preview(preview)
+	app.mermaid_images.clear()
+	app.mermaid_doc = ui.TextViewDocument{}
+	app.image_layout_doc = ui.TextViewDocument{}
+	app.reader_layout = none
+}
+
+fn (mut app Desktop) install_preview(preview DesktopPreview) {
 	app.table_menu = none
 	app.visual.vertical_goal = none
 	app.source_vertical = none
@@ -340,13 +350,9 @@ fn (mut app Desktop) replace_preview(preview DesktopPreview) {
 	app.search_highlight = none
 	app.preview = preview
 	app.visual.blank = none
-	app.mermaid_images.clear()
-	app.mermaid_doc = ui.TextViewDocument{}
-	app.image_layout_doc = ui.TextViewDocument{}
 	app.preview_source = app.source
 	app.source_outline = preview.source_outline
-	app.preview_characters = app.source.runes().len
-	app.reader_layout = none
+	app.preview_characters = app.source.len_utf8()
 	app.selected = -1
 	app.returns.clear()
 }
