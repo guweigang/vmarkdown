@@ -1,5 +1,35 @@
 module main
 
+import ui
+
+fn test_workspace_search_excerpt_highlights_literal_matches_in_both_themes() {
+	style := ui.TextStyle{ size: 13 }
+	hits := workspace_buffer_hits(SearchBuffer{ source: '前缀队列🙂队列' }, '队列', 4)
+	caption, matches := workspace_hit_excerpt(hits[1], '队列', 500, style)
+	assert caption == '1   前缀队列🙂队列'
+	assert matches.map(caption[it.start..it.end]) == ['队列', '队列']
+	for dark in [false, true] {
+		color := workspace_match_background(dark)
+		marks := workspace_hit_labels(caption, matches, style, color).filter(it.kind == .view)
+		assert marks.len == 2
+		assert marks.all(it.box.bg == color && it.children[0].text == '队列')
+	}
+	numeric, numbers := workspace_hit_excerpt(WorkspaceHit{ line: 42, text: '42' }, '42', 500, style)
+	assert numeric == '42   42'
+	assert numbers == [ui.TextViewRange{ start: 5, end: 7 }]
+}
+
+fn test_workspace_search_excerpt_keeps_a_late_match_in_a_narrow_row() {
+	style := ui.TextStyle{ size: 13 }
+	hit := workspace_buffer_hits(SearchBuffer{
+		source: '前'.repeat(150) + '队列' + '后'.repeat(150)
+	}, '队列', 1)[0]
+	caption, matches := workspace_hit_excerpt(hit, '队列', 125, style)
+	assert caption.starts_with('1   …') && caption.ends_with('…')
+	assert ui.measure_text_width(caption, style) <= 125
+	assert matches.map(caption[it.start..it.end]) == ['队列']
+}
+
 fn test_workspace_search_uses_exact_live_byte_positions_for_repeated_chinese_hits() {
 	source := '# 名称\r\n\r\n前缀匹配🙂匹配\r\n'
 	hits := workspace_buffer_hits(SearchBuffer{ source: source }, '匹配', 3)

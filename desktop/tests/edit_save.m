@@ -69,3 +69,22 @@ static bool vmd_test_search_chrome(void *handle) {
     return !field.isBezeled && field.font.pointSize >= 16 &&
         fabs(NSMidY(text) - NSMidY(field.bounds)) <= 1.5;
 }
+
+static bool vmd_test_search_highlights(void *handle, unsigned int rgb) {
+    NSWindow *window = handle;
+    NSView *row = vmd_test_view(window.contentView, @"workspace-search-hit:0");
+    CGColorRef expected = [NSColor colorWithSRGBRed:((rgb >> 16) & 0xff) / 255.0
+        green:((rgb >> 8) & 0xff) / 255.0 blue:(rgb & 0xff) / 255.0 alpha:1.0].CGColor;
+    NSUInteger matches = 0;
+    for (NSView *chip in row.subviews) {
+        CGColorRef fill = chip.layer.backgroundColor;
+        if (!fill || !CGColorEqualToColor(fill, expected)) continue;
+        for (NSView *child in chip.subviews) {
+            if ([child isKindOfClass:[NSTextField class]] &&
+                [[(NSTextField *)child stringValue] isEqualToString:@"匹配"]) {
+                matches++;
+            }
+        }
+    }
+    return matches == 2;
+}

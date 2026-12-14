@@ -180,7 +180,7 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 			review_marks << ui.TextViewHighlight{
 				start: hit.start
 				end:   hit.end
-				color: if dark { u32(0x665020) } else { u32(0xffe391) }
+				color: workspace_match_background(dark)
 			}
 		}
 	}

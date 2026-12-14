@@ -9,6 +9,10 @@ const workspace_group_height = 27.0
 const workspace_hit_step = 30.0
 const workspace_hit_height = 28.0
 
+fn workspace_match_background(dark bool) u32 {
+	return if dark { u32(0x665020) } else { u32(0xffe391) }
+}
+
 struct WorkspaceSearchPane {
 mut:
 	visible    bool
@@ -219,14 +223,82 @@ fn (mut window DesktopWindow) open_workspace_hit(hit WorkspaceHit) {
 	}
 }
 
-fn workspace_hit_caption(hit WorkspaceHit) string {
+fn workspace_hit_excerpt(hit WorkspaceHit, query string, width f64, style ui.TextStyle) (string, []ui.TextViewRange) {
 	text := hit.text.runes()
-	before := int(math.min(hit.column, hit.text.len))
-	start := int(math.max(0, hit.text[..before].runes().len - 24))
-	end := int(math.min(text.len, start + 96))
-	left := if start > 0 { '…' } else { '' }
-	right := if end < text.len { '…' } else { '' }
-	return '${hit.line}   ' + left + text[start..end].string().trim_space() + right
+	column := int(math.max(0, math.min(hit.column, hit.text.len)))
+	first := hit.text[..column].runes().len
+	match_end := int(math.min(text.len, first + query.runes().len))
+	line := '${hit.line}   '
+	mut start := int(math.max(0, first - 24))
+	for start < first {
+		// Keep the hit in view when a narrow pane cannot show all its context.
+		prefix := line + if start > 0 { '…' } else { '' }
+		if ui.measure_text_width(prefix + text[start..match_end].string() + '…', style) <= width {
+			break
+		}
+		start++
+	}
+	prefix := line + if start > 0 { '…' } else { '' }
+	mut end := int(math.min(text.len, start + 96))
+	mut caption := prefix + text[start..end].string() + if end < text.len { '…' } else { '' }
+	if ui.measure_text_width(caption, style) > width {
+		mut low := start
+		mut high := end
+		for low < high {
+			mid := (low + high + 1) / 2
+			if ui.measure_text_width(prefix + text[start..mid].string() + '…', style) <= width {
+				low = mid
+			} else {
+				high = mid - 1
+			}
+		}
+		end = low
+		caption = prefix + text[start..end].string() + '…'
+	}
+	mut matches := []ui.TextViewRange{}
+	if query != '' {
+		from := text[..start].string().len
+		to := from + text[start..end].string().len
+		mut offset := 0
+		for offset < to {
+			match_start := hit.text.index_after(query, offset) or { break }
+			offset = match_start + query.len
+			lo := math.max(from, match_start)
+			hi := math.min(to, offset)
+			if lo < hi {
+				matches << ui.TextViewRange{ start: prefix.len + lo - from, end: prefix.len + hi - from }
+			}
+		}
+	}
+	return caption, matches
+}
+
+fn workspace_hit_labels(caption string, matches []ui.TextViewRange, style ui.TextStyle, background u32) []ui.Element {
+	mut labels := []ui.Element{}
+	mut cursor := 0
+	mut x := 9.0
+	reference := ui.measure_text_width('nn', style)
+	for i in 0 .. matches.len + 1 {
+		match_ := matches[i] or { ui.TextViewRange{ start: caption.len, end: caption.len } }
+		if cursor < match_.start {
+			plain := caption[cursor..match_.start]
+			labels << ui.label('', plain, ui.rect(x, 0, ui.measure_text_width(plain, style) + 2,
+				workspace_hit_height), style)
+			x += ui.measure_text_width('n' + plain + 'n', style) - reference
+		}
+		if match_.start < match_.end {
+			keyword := caption[match_.start..match_.end]
+			advance := ui.measure_text_width('n' + keyword + 'n', style) - reference
+			label_width := ui.measure_text_width(keyword, style) + 2
+			labels << ui.view('', ui.rect(x, 4, label_width, workspace_hit_height - 8), ui.BoxStyle{
+				bg:     background
+				radius: 3
+			}, [ui.label('', keyword, ui.rect(0, 0, label_width, workspace_hit_height - 8), style)])
+			x += advance
+		}
+		cursor = match_.end
+	}
+	return labels
 }
 
 fn workspace_hit_starts_group(hits []WorkspaceHit, index int) bool {
@@ -261,15 +333,17 @@ fn (pane &WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.Comp
 	mut rows := []ui.Element{}
 	mut y := 0.0
 	hits := pane.result.hits
+	match_background := workspace_match_background(desktop_is_dark())
 	for i, hit in hits {
 		if workspace_hit_starts_group(hits, i) {
 			rows << ui.with_tooltip(ui.label('', hit.label, ui.rect(10, y, width - 62, 26),
 				ui.TextStyle{ ...style, bold: true }), hit.label)
 			y += workspace_group_height
 		}
-		caption := workspace_hit_caption(hit)
 		selected := pane.selected == i
 		border := if selected { 1.0 } else { 0.0 }
+		row_style := ui.TextStyle{ ...style, bold: selected }
+		caption, matches := workspace_hit_excerpt(hit, pane.query, width - 66, row_style)
 		button := ui.button_view('workspace-search-hit:' + i.str(),
 			ui.rect(6, y, width - 44, workspace_hit_height), ui.BoxStyle{
 				bg:            theme.background
@@ -279,10 +353,7 @@ fn (pane &WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.Comp
 				border_bottom: border
 				border_left:   border
 				border_color:  theme.primary
-			}, [ui.label('', caption, ui.rect(9, 0, width - 66, workspace_hit_height), ui.TextStyle{
-				...style
-				bold: selected
-			})])
+			}, workspace_hit_labels(caption, matches, row_style, match_background))
 		rows << ui.with_tooltip(ui.Element{ ...button, accessibility_label: caption }, hit.text)
 		y += workspace_hit_step
 	}

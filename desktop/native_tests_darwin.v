@@ -24,6 +24,7 @@ $if desktop_ui_test ? {
 	fn C.vmd_test_type_search(voidptr, &char) bool
 	fn C.vmd_test_press_search_result(voidptr, &char) bool
 	fn C.vmd_test_search_chrome(voidptr) bool
+	fn C.vmd_test_search_highlights(voidptr, u32) bool
 	fn C.vmd_test_after(f64, fn ())
 
 	struct NativeTestTimer {
@@ -113,7 +114,7 @@ $if desktop_ui_test ? {
 	}
 
 	fn verify_native_search_hits(tries int) {
-		window := unsafe { desktop }
+		mut window := unsafe { desktop }
 		if window.search.running || window.search.query == '' {
 			assert tries > 0, 'The search results did not arrive.'
 			after_native_test(fn [tries] () {
@@ -127,6 +128,19 @@ $if desktop_ui_test ? {
 		assert hits[0].label == 'Draft.md' && hits[1].label == 'Draft.md'
 		assert hits[0].text == '未保存匹配，匹配'
 		assert hits[2].label == 'Saved 中文.md' && hits[2].text == '磁盘匹配'
+		window.handle_preferences('appearance:light')
+		after_native_test(fn () {
+			assert C.vmd_test_search_highlights(ui.native_window_handle(), 0xffe391)
+			mut window := unsafe { desktop }
+			window.handle_preferences('appearance:dark')
+			after_native_test(check_native_dark_search_highlights)
+		})
+	}
+
+	fn check_native_dark_search_highlights() {
+		assert C.vmd_test_search_highlights(ui.native_window_handle(), 0x665020)
+		println('PASS: Search results highlight both UTF-8 matches in the native light and dark palettes.')
+		window := unsafe { desktop }
 		C.vmd_test_press_text_key(ui.native_window_handle(), c'\x1b', 53, false)
 		assert !window.search.visible && window.current().mode == .source
 		C.vmd_test_search_shortcut(ui.native_window_handle())
