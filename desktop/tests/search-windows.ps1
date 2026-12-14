@@ -1,6 +1,10 @@
-param([Parameter(Mandatory)][string]$Archive)
+param(
+    [Parameter(Mandatory)][string]$Archive,
+    [string]$CaptureDirectory
+)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System;
 using System.Text;
@@ -17,6 +21,31 @@ public static class SearchProbe {
     [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet=CharSet.Unicode)] public static extern IntPtr PutText(IntPtr window, uint message, IntPtr wparam, string text);
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref ThreadInfo info);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
+    [DllImport("user32.dll")] static extern IntPtr GetMenu(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetSubMenu(IntPtr menu, int position);
+    [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll")] static extern uint GetMenuItemID(IntPtr menu, int position);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetMenuString(IntPtr menu, uint item, StringBuilder text, int capacity, uint flags);
+    static int MenuPosition(IntPtr menu, string title) {
+        for (var i = 0; i < GetMenuItemCount(menu); i++) {
+            var caption = new StringBuilder(128);
+            GetMenuString(menu, (uint)i, caption, caption.Capacity, 0x400);
+            if (caption.ToString().Replace("&", "").Split('\t')[0] == title) return i;
+        }
+        return -1;
+    }
+    public static bool SetAppearance(IntPtr window, string title) {
+        var bar = GetMenu(window);
+        var appearance = GetSubMenu(bar, MenuPosition(bar, "Appearance"));
+        var position = MenuPosition(appearance, title);
+        if (position < 0) return false;
+        Message(window, 0x0111, (IntPtr)GetMenuItemID(appearance, position), IntPtr.Zero);
+        return true;
+    }
     [StructLayout(LayoutKind.Sequential)]
     struct ThreadInfo {
         public uint size, flags;
@@ -63,6 +92,70 @@ function Wait-Until([scriptblock]$Condition, [string]$Failure) {
     throw $Failure
 }
 
+function Get-SearchBounds([IntPtr]$Handle) {
+    $rect = New-Object SearchProbe+Rect
+    if (![SearchProbe]::GetWindowRect($Handle, [ref]$rect)) { throw 'Could not locate a search control.' }
+    return $rect
+}
+
+function Assert-ResultPixels($Bitmap, $Window, $Row, $Theme, $Selected) {
+    $matchColor = if ($Theme -eq 'Light') { 0xffe391 } else { 0x665020 }
+    $selectedColor = if ($Theme -eq 'Light') { 0x005fb8 } else { 0x60cdff }
+    $left = $Row.Left - $Window.Left
+    $top = $Row.Top - $Window.Top
+    $right = $Row.Right - $Window.Left
+    $bottom = $Row.Bottom - $Window.Top
+    $matchPixels = $borderPixels = 0
+    $matchLeft = $right
+    $matchRight = $left
+    $matchTop = $bottom
+    $matchBottom = $top
+    for ($y = $top; $y -lt $bottom; $y++) {
+        for ($x = $left; $x -lt $right; $x++) {
+            $p = $Bitmap.GetPixel($x, $y)
+            $rgb = $p.ToArgb() -band 0xffffff
+            if ($rgb -eq $selectedColor) { $borderPixels++ }
+            if ($rgb -eq $matchColor) {
+                $matchPixels++
+                $matchLeft = [Math]::Min($matchLeft, $x)
+                $matchRight = [Math]::Max($matchRight, $x)
+                $matchTop = [Math]::Min($matchTop, $y)
+                $matchBottom = [Math]::Max($matchBottom, $y)
+            }
+        }
+    }
+    if ($matchPixels -lt 25) { throw "$Theme result has no visible keyword background." }
+    if (($Selected -and $borderPixels -lt 25) -or (!$Selected -and $borderPixels -ge 25)) {
+        throw "$Theme row has the wrong selection border (selected = $Selected, pixels = $borderPixels)."
+    }
+    $ink = 0
+    for ($y = $matchTop + 2; $y -le $matchBottom - 2; $y++) {
+        for ($x = $matchLeft + 2; $x -le $matchRight - 2; $x++) {
+            $p = $Bitmap.GetPixel($x, $y)
+            $brightness = (3 * $p.R + 6 * $p.G + $p.B) / 10
+            if (($Theme -eq 'Light' -and $brightness -lt 95) -or ($Theme -eq 'Dark' -and $brightness -gt 160)) { $ink++ }
+        }
+    }
+    if ($ink -lt 12) { throw "$Theme keyword background does not contain readable text." }
+}
+
+function Test-SearchPaint($Root, $Theme, $SecondSelected, $Path) {
+    $window = Get-SearchBounds $Root
+    $first = Get-SearchBounds ([SearchProbe]::Find($Root, 'UI2Container', '第一条队列任务'))
+    $second = Get-SearchBounds ([SearchProbe]::Find($Root, 'UI2Container', '第二条队列任务'))
+    $bitmap = [Drawing.Bitmap]::new($window.Right - $window.Left, $window.Bottom - $window.Top)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.CopyFromScreen($window.Left, $window.Top, 0, 0, $bitmap.Size)
+        if ($Path) { $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png) }
+        Assert-ResultPixels $bitmap $window $first $Theme (!$SecondSelected)
+        Assert-ResultPixels $bitmap $window $second $Theme $SecondSelected
+    } finally {
+        $graphics.Dispose()
+        $bitmap.Dispose()
+    }
+}
+
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmd-search-" + [guid]::NewGuid())
 New-Item -ItemType Directory $scratch | Out-Null
 try {
@@ -74,6 +167,7 @@ try {
     $saved = Join-Path $folder 'Saved 中文.md'
     "# Draft`n`n磁盘匹配" | Set-Content -LiteralPath $dirty -Encoding utf8NoBOM
     "# Saved`n`n磁盘匹配" | Set-Content -LiteralPath $saved -Encoding utf8NoBOM
+    "# Runtime notes`n`n第一条队列任务`n第二条队列任务" | Set-Content -LiteralPath (Join-Path $folder 'Runtime notes.md') -Encoding utf8NoBOM
     $arguments = '"' + $folder + '" "' + $dirty + '"'
     $proc = Start-Process $exe -ArgumentList $arguments -Environment @{APPDATA=$profile} -PassThru
     try {
@@ -129,6 +223,36 @@ try {
             if ($proc.MainWindowTitle.StartsWith('Saved 中文.md')) { [SearchProbe]::Find($root, 'STATIC', '磁盘匹配') }
         } 'Read search did not open a new tab with the rendered result.')
         Write-Host 'PASS: Workspace search accepts arrows, Enter and Escape, preserves Source, Edit and Read, and selects the matching text.'
+        if ($CaptureDirectory) {
+            $out = (New-Item -ItemType Directory -Force $CaptureDirectory).FullName
+            $screen = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+            if (![SearchProbe]::MoveWindow($root, $screen.X + 8, $screen.Y + 8,
+                    [Math]::Min(1080, $screen.Width - 16), [Math]::Min(760, $screen.Height - 16), $true)) {
+                throw 'Could not position the window for search captures.'
+            }
+            [Windows.Forms.SendKeys]::SendWait('^+f')
+            $search = Wait-Until {
+                $h = [SearchProbe]::Focus($root)
+                if ([SearchProbe]::Text($h) -eq '匹配') { $h }
+            } 'The search query did not receive focus.'
+            [void][SearchProbe]::Message($search, 0x00B1, [IntPtr]::Zero, [IntPtr](-1))
+            [void][SearchProbe]::PutText($search, 0x00C2, [IntPtr]1, '队列')
+            [void](Wait-Until { [SearchProbe]::Find($root, 'UI2Container', '第二条队列任务') } 'The 队列 results were not shown.')
+            foreach ($theme in @('Light', 'Dark')) {
+                if (![SearchProbe]::SetAppearance($root, $theme)) { throw "Appearance > $theme was unavailable." }
+                [void][SearchProbe]::SetForegroundWindow($root)
+                $name = $theme.ToLowerInvariant()
+                Start-Sleep -Milliseconds 400
+                Test-SearchPaint $root $theme $false "$out/search-$name-first.png"
+                [Windows.Forms.SendKeys]::SendWait('{DOWN}')
+                Start-Sleep -Milliseconds 350
+                Test-SearchPaint $root $theme $true "$out/search-$name-second.png"
+                [Windows.Forms.SendKeys]::SendWait('{UP}')
+                Start-Sleep -Milliseconds 350
+                Test-SearchPaint $root $theme $false $null
+                Write-Host "PASS: $theme search renders readable 队列 highlights and a distinct selection border moved by Down and Up."
+            }
+        }
     } finally {
         if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
             Stop-Process -InputObject $proc -Force

@@ -41,8 +41,15 @@ jobs:
         shell: pwsh
         run: ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui -OutputDirectory dist
       - name: Verify native workspace search
+        id: search
         shell: pwsh
-        run: ./desktop/tests/search-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip
+        run: ./desktop/tests/search-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip -CaptureDirectory dist/windows-search-captures
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.search.outcome != 'skipped' }}
+        with:
+          name: VMarkdown-Desktop-windows-search-captures
+          path: dist/windows-search-captures/*.png
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: VMarkdown-Desktop-windows-x64
