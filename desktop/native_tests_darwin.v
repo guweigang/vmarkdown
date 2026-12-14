@@ -373,7 +373,7 @@ $if desktop_ui_test ? {
 			start := app.source.index(text) or { panic('Missing fixture text') }
 			caret := if right { text.len } else { 0 }
 			assert app.source_caret() == start + caret
-			assert desktop_text_selection(app.visual_id(), text) == ui.TextSelection{ caret, caret }
+			assert desktop_text_selection(app.visual_id(), text) == ui.TextSelection{caret, caret}
 			if right {
 				click_native_edit_row('Third', false)
 				return
@@ -629,14 +629,15 @@ $if desktop_ui_test ? {
 
 	fn open_native_source_search_hit(tries int) {
 		window := unsafe { desktop }
-		if window.search.running || window.search.result.hits.len < 3 {
-			assert tries > 0, 'The search did not return after reopening with the keyboard.'
+		// Results can arrive before the native overlay mounts its clickable rows.
+		if window.search.running || window.search.result.hits.len < 3
+			|| !C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-hit:1') {
+			assert tries > 0, 'The second search result was not clickable after reopening with the keyboard.'
 			after_native_test(fn [tries] () {
 				open_native_source_search_hit(tries - 1)
 			})
 			return
 		}
-		assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-hit:1')
 		after_native_test(fn () {
 			window := unsafe { desktop }
 			app := window.current()
