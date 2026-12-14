@@ -181,3 +181,25 @@ fn test_directory_selection_has_a_neutral_rounded_background() {
 		assert row.box.radius == 8
 	}
 }
+
+fn test_standalone_tree_keeps_its_root_when_following_a_descendant() {
+	base := os.join_path(os.temp_dir(), 'vmd-directory-descendant-test-${os.getpid()}')
+	nested := os.join_path(base, 'Notes', 'Subfolder')
+	os.mkdir_all(nested)!
+	defer { os.rmdir_all(base) or {} }
+	root := os.real_path(base)
+	first := os.join_path(root, 'Root.md')
+	child := os.join_path(root, 'Notes', 'Subfolder', 'Nested.md')
+	os.write_file(first, '# Root')!
+	os.write_file(child, '# Nested')!
+
+	mut pane := DirectoryPane{}
+	pane.follow_file(first)
+	pane.follow_file(child)
+	assert pane.root == root && !pane.workspace
+	assert ui.tree_view_selected_ids(pane.nodes) == [child]
+	assert ui.tree_view_find(pane.nodes, os.dir(child))?.expanded
+	pane.follow_file(first)
+	assert pane.root == root
+	assert ui.tree_view_selected_ids(pane.nodes) == [first]
+}

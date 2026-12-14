@@ -21,24 +21,27 @@ enum TabCloseScope {
 @[heap]
 struct DesktopWindow {
 mut:
-	documents         []&Desktop
-	active            int = -1
-	next_id           int
-	untitled          int
-	preferences       DesktopPreferences
-	empty             &Desktop = &Desktop{}
-	remote_images     RemoteImages
-	mermaid_renderer  MermaidRenderer
-	highlight_loaded  bool
-	highlight_context voidptr
-	code_highlights   map[string][]CodeColorSpan
-	directory         DirectoryPane
-	review_store      ReviewStore = JsonReviewStore{}
-	review_author     string
-	recent_files      []string
-	pending_selection ?DesktopTextSelection
-	table_pointer     ?TableMenuPointer
-	search            WorkspaceSearchPane
+	documents           []&Desktop
+	active              int = -1
+	next_id             int
+	untitled            int
+	preferences         DesktopPreferences
+	about_open          bool
+	empty               &Desktop = &Desktop{}
+	remote_images       RemoteImages
+	mermaid_renderer    MermaidRenderer
+	highlight_loaded    bool
+	highlight_context   voidptr
+	code_highlights     map[string][]CodeColorSpan
+	directory           DirectoryPane
+	review_store        ReviewStore = JsonReviewStore{}
+	review_author       string
+	recent_files        []string
+	pending_selection   ?DesktopTextSelection
+	table_pointer       ?TableMenuPointer
+	search              WorkspaceSearchPane
+	edit_chrome_pending bool
+	edit_chrome         EditChromeChanges
 }
 
 fn (mut window DesktopWindow) new_tab() {
@@ -210,9 +213,15 @@ fn (mut window DesktopWindow) save_untitled(mut app Desktop) ! {
 }
 
 fn (mut window DesktopWindow) restore_active() {
+	for mut document in window.documents {
+		if document.id != window.current().id {
+			document.reader_pages.evict(-1, -1, 0)
+			document.reader_scroll = none
+		}
+	}
 	mut app := window.current()
 	previous_root := window.directory.root
-	window.directory.follow_file(app.path)
+	window.directory.follow_file(window.directory.file_location(app))
 	if previous_root != window.directory.root && window.directory.shown {
 		window.make_room_for_directory(mut app, ui.bounds().width)
 	}
@@ -224,7 +233,6 @@ fn (mut window DesktopWindow) restore_active() {
 	if app.mode == .edit && app.visual.selection.range() == none && app.search_highlight == none {
 		app.prepare_visual_editor()
 	}
-	preview_offset := app.preview_y
 	ui.refresh()
 	if previous_root != window.directory.root && window.directory.shown {
 		ui.scroll_to_offset(ui.tree_view_scroll_id(directory_tree_id), 0)
@@ -238,7 +246,7 @@ fn (mut window DesktopWindow) restore_active() {
 	if app.mode == .source {
 		app.restore_editor()
 	} else {
-		ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), preview_offset)
+		ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), app.preview_y)
 		if app.mode == .edit {
 			app.restore_visual_selection()
 		}

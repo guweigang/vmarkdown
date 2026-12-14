@@ -60,10 +60,22 @@ fn observe_native_selection() {
 		macos.Id(unsafe { nil }))
 }
 
-fn native_selection_changed(_ voidptr, _ voidptr, _ voidptr) {
-	window := unsafe { desktop }
-	app := window.current()
-	if app.mode == .edit && ui.focused_text_area_id() == app.visual_id() {
+fn native_selection_changed(_ voidptr, _ voidptr, notification voidptr) {
+	mut app := (unsafe { desktop }).current()
+	if app.mode != .edit || ui.focused_text_area_id() != app.visual_id() {
+		return
+	}
+	view := macos.msg_id(macos.Id(notification), 'object')
+	window := macos.Id(ui.native_window_handle())
+	if view != macos.msg_id(window, 'firstResponder') {
+		return
+	}
+	// AppKit already draws a collapsed caret. Only a selection that can
+	// open, move or dismiss the formatting menu needs a window refresh.
+	selected := macos.msg_range(view, 'selectedRange').length > 0
+	needs_refresh := selected || app.visual.native_selection_active
+	app.visual.native_selection_active = selected
+	if needs_refresh {
 		ui.request_refresh()
 	}
 }
@@ -193,7 +205,11 @@ fn apply_visual_line_metrics(view macos.Id, metrics VisualFieldMetrics) {
 			macos.msg_void(storage, 'endEditing')
 			macos.release(wrapped_style)
 		}
-		top := math.max(0, metrics.baseline - C.vmd_first_glyph_baseline(manager))
+		// AppKit floors the text container origin to a whole point. Align in
+		// document coordinates so the field's rounded frame and inset don't
+		// independently shift the glyph above the reader baseline.
+		frame_top := macos.msg_rect(view, 'frame').y
+		top := math.max(0, math.round(metrics.baseline - frame_top - C.vmd_first_glyph_baseline(manager)))
 		if inset.y != top {
 			macos.msg_void_point(view, 'setTextContainerInset:', macos.point(5, top))
 		}

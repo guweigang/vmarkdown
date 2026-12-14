@@ -7,13 +7,16 @@ import ui
 
 struct VisualEditor {
 mut:
-	initialized   bool
-	active        int = -1
-	pending_lines int
-	selection     VisualSelection
-	metrics       VisualFieldMetrics
-	blank         ?VisualBlank
-	vertical_goal ?VisualVerticalTarget
+	native_selection_active bool
+	native_line_stable      bool
+	initialized             bool
+	active                  int = -1
+	pending_lines           int
+	selection               VisualSelection
+	metrics                 VisualFieldMetrics
+	blank                   ?VisualBlank
+	vertical_goal           ?VisualVerticalTarget
+	history                 VisualEditHistory
 }
 
 fn (app &Desktop) visual_id() string {
@@ -52,6 +55,18 @@ fn (app &Desktop) block_for_source() ?int {
 fn (app &Desktop) visual_text() string {
 	block := app.preview.visual_blocks[app.visual.active] or { return '' }
 	return app.preview.doc.text[block.range.start..block.range.end]
+}
+
+fn (app &Desktop) sync_visual_editor_text() {
+	// A restored value can equal the last declared value while the native
+	// control still has newer text. The view diff alone cannot detect this.
+	id := app.visual_id()
+	if ui.focused_text_area_id() == id {
+		text := app.visual_text()
+		if ui.text(id) != text {
+			ui.set_text(id, text)
+		}
+	}
 }
 
 fn (mut app Desktop) use_visual_selection(commit_whitespace bool) {
@@ -126,7 +141,7 @@ fn (mut app Desktop) apply_visual_change(patch VisualChange, change VisualChange
 	replacement := if code {
 		if patch.text.contains('\n') {
 			block := app.preview.visual_blocks[app.visual.active] or { return }
-			newline := if app.source.contains('\r\n') { '\r\n' } else { '\n' }
+			newline := markdown_newline(app.source, patch.start)
 			patch.text.replace('\n', newline + block.code_prefix)
 		} else {
 			patch.text
@@ -161,11 +176,12 @@ fn (mut app Desktop) apply_visual_change(patch VisualChange, change VisualChange
 	}
 	mut source := app.source[..patch.start] + insert + separator + suffix
 	after := left + change.text + right
-	if kind == .paragraph && !html_text && !splits_paragraph
-		&& app.try_paragraph_update(source, range, after, position) {
+	if kind in [.paragraph, .heading] && !html_text && !splits_paragraph
+		&& (app.try_paragraph_update(source, range, after, position)
+			|| app.try_inline_paragraph_update(source, active, patch, change, position)) {
 		return
 	}
-	mut preview := build_preview(source) or {
+	mut preview := app.edit_preview(source) or {
 		app.reject_visual_change(before)
 		return
 	}
@@ -178,7 +194,7 @@ fn (mut app Desktop) apply_visual_change(patch VisualChange, change VisualChange
 		if protected != source {
 			source = protected
 			position = protected_caret
-			preview = build_preview(source) or {
+			preview = app.edit_preview(source) or {
 				app.reject_visual_change(before)
 				return
 			}
@@ -501,15 +517,17 @@ fn (mut app Desktop) visual_field(block VisualBlock, lay ui.TextViewLayout, inse
 		} else {
 			0.0
 		}
-		baseline:     line.baseline - first.frame.y
+		baseline:     line.baseline
 		indent:       indent
 		wrap_start:   wrap_start
 		wrap_width:   wrap_width
 		gaps:         gaps
 	}
 	style := visual_text_style(first, colors)
+	deleted := marks.any(it.deletion && it.range.start < block.range.end
+		&& it.range.end > block.range.start)
 	if block.kind == .paragraph && first.role == .foreground && !style.bold && !style.italic
-		&& !style.underline && !style.strikethrough && !first.mono && runs.all(it.style == style) {
+		&& !style.underline && !style.strikethrough && !first.mono && !deleted && runs.all(it.style == style) {
 		// The native field already has the right base style. Declaring its
 		// live text again as rich runs would replace storage on every edit and
 		// interfere with the native undo history.
@@ -525,6 +543,9 @@ fn (mut app Desktop) visual_field(block VisualBlock, lay ui.TextViewLayout, inse
 					color: syntax_theme.token_style(span.kind, style).color
 				}, underlines)
 		}
+	}
+	if deleted {
+		runs = review_deleted_text_runs(runs, block.range.start, marks, desktop_is_dark())
 	}
 	return ui.Element{
 		...ui.rich_text_area_without_scroll(app.visual_id(), text, runs,
@@ -554,7 +575,7 @@ struct VisualFieldMetrics {
 	caret_rows   []VisualCaretRow
 	line_height  f64
 	tab_interval f64
-	baseline     f64
+	baseline     f64 // In document coordinates, like the native field's frame.
 	indent       f64
 	wrap_start   int
 	wrap_width   f64
@@ -563,6 +584,20 @@ struct VisualFieldMetrics {
 
 fn (mut app Desktop) reveal_visual_caret() {
 	frame := app.content_frame(ui.bounds())
+	if app.uses_reader_pages() {
+		if caret := app.rendered_caret() {
+			range := ui.TextViewRange{ start: caret, end: caret }
+			layout := app.reader_layout_for_range(frame, range)
+			scroll := ui.text_view_scroll_id(preview_id)
+			if offset := ui.text_view_reveal_offset(layout, caret, caret, 0, frame.height, app.preview_y) {
+				app.preview_y = offset
+				app.reader_scroll = none
+				ui.refresh()
+				ui.scroll_to_offset(scroll, app.preview_y)
+			}
+		}
+		return
+	}
 	lay := app.preview_layout(frame.width)
 	scroll := ui.text_view_scroll_id(preview_id)
 	if app.current_blank() != none {

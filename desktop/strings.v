@@ -4,6 +4,10 @@ enum UiText {
 	none
 	file
 	quit
+	help
+	about
+	about_back
+	about_version
 	view
 	appearance
 	language
@@ -165,6 +169,10 @@ fn translated(key UiText, chinese bool) string {
 		.none { Translation{'', ''} }
 		.file { Translation{'File', '文件'} }
 		.quit { Translation{'Quit ${app_name}', '退出 ${app_name}'} }
+		.help { Translation{'Help', '帮助'} }
+		.about { Translation{'About ${app_name}', '关于 ${app_name}'} }
+		.about_back { Translation{'Back', '返回'} }
+		.about_version { Translation{'Version', '版本'} }
 		.view { Translation{'View', '视图'} }
 		.appearance { Translation{'Appearance', '外观'} }
 		.language { Translation{'Language', '语言'} }

@@ -5,39 +5,35 @@ import strings
 import ui
 
 struct VisualListContext {
-	item     ui.TextViewNode
-	previous ?ui.TextViewNode
-	parent   ?ui.TextViewNode
+	item         EditNode
+	previous     ?EditNode
+	parent       ?EditNode
+	parent_index int = -1
 }
 
-// Match actual list items so a marker inside a code block or literal prose
-// cannot become a parent just because it looks like one in source.
-fn visual_list_context(source string, node ui.TextViewNode, offset int, parent ?ui.TextViewNode) ?VisualListContext {
-	for i, child in node.children {
-		if offset < markdown_line_start(source, child.source_start) || offset > child.source_end {
-			continue
-		}
-		container := if child.kind == .list_item { ?ui.TextViewNode(child) } else { parent }
-		if context := visual_list_context(source, child, offset, container) {
-			return context
-		}
-		if child.kind == .list_item {
-			return VisualListContext{
-				item:     child
-				previous: if i > 0 { ?ui.TextViewNode(node.children[i - 1]) } else { none }
-				parent:   parent
-			}
-		}
+fn (structure &EditStructure) list_context(index int) ?VisualListContext {
+	item := structure.ancestor(index, [.list_item])?
+	node := structure.nodes[item]
+	parent := structure.ancestor(node.parent, [.list_item])
+	return VisualListContext{
+		item:         node
+		previous:     if node.previous >= 0 { structure.nodes[node.previous] } else { none }
+		parent:       if i := parent { structure.nodes[i] } else { none }
+		parent_index: parent or { -1 }
 	}
-	return none
 }
 
-fn (app &Desktop) blank_list_context(blank VisualBlank) ?VisualListContext {
+fn blank_list_context(blank VisualBlank) ?VisualListContext {
 	if blank.kind != .paragraph || blank.exit_at < 0 {
 		return none
 	}
-	root := ui.text_view_parse_markdown(app.source, html: false).root
-	return visual_list_context(app.source, root, blank.offset, none)
+	structure := blank.preview.structure
+	index := structure.at(blank.offset + blank.padding.len)?
+	scope := structure.container(index)?
+	if structure.nodes[scope].kind != .list_item {
+		return none
+	}
+	return structure.list_context(scope)
 }
 
 fn shift_visual_list_item(outdent bool) bool {
@@ -67,19 +63,22 @@ fn shift_visual_list_item(outdent bool) bool {
 }
 
 fn (mut app Desktop) indent_blank_list_item(blank VisualBlank) bool {
-	context := app.blank_list_context(blank) or { return false }
+	context := blank_list_context(blank) or { return false }
 	line := app.source[blank.exit_at..blank.offset]
 	prefix := markdown_line_prefix(line)
-	marker := app.indented_list_marker(context, prefix) or { return false }
+	marker := app.indented_list_marker(context, prefix, blank.preview.structure) or { return false }
 	return app.replace_blank_list_prefix(blank, marker + ' ' + prefix.task)
 }
 
-fn (app &Desktop) indented_list_marker(context VisualListContext, prefix MarkdownLinePrefix) ?string {
+fn (app &Desktop) indented_list_marker(context VisualListContext, prefix MarkdownLinePrefix, structure EditStructure) ?string {
 	previous := context.previous?
+	if !previous.span.is_valid() {
+		return none
+	}
 	if prefix.marker == '' {
 		return none
 	}
-	previous_line := app.list_item_source_line(previous)
+	previous_line := app.edit_node_line(previous)
 	previous_prefix := markdown_line_prefix(previous_line)
 	if previous_prefix.marker == '' {
 		return none
@@ -97,10 +96,9 @@ fn (app &Desktop) indented_list_marker(context VisualListContext, prefix Markdow
 	} else {
 		prefix.marker
 	}
-	if previous.children.len > 0 {
-		list := previous.children.last()
-		if list.kind == .list && list.children.len > 0 {
-			sibling := app.list_item_source_line(list.children.last())
+	if list := structure.nodes[previous.last_child] {
+		if list.kind == .list && list.last_child >= 0 && structure.nodes[list.last_child].span.is_valid() {
+			sibling := app.edit_node_line(structure.nodes[list.last_child])
 			sibling_prefix := markdown_line_prefix(sibling)
 			if sibling_prefix.marker.ends_with(marker[marker.len - 1..]) {
 				return sibling[..sibling_prefix.marker_start] + sibling_prefix.next_marker
@@ -111,19 +109,16 @@ fn (app &Desktop) indented_list_marker(context VisualListContext, prefix Markdow
 }
 
 fn (mut app Desktop) outdent_blank_list_item(blank VisualBlank) ?bool {
-	context := app.blank_list_context(blank)?
+	context := blank_list_context(blank)?
 	parent := context.parent?
-	line := app.list_item_source_line(parent)
+	if !parent.span.is_valid() {
+		return none
+	}
+	line := app.edit_node_line(parent)
 	prefix := markdown_line_prefix(line)
 	replacement := line[..prefix.marker_start] + prefix.next_marker + ' ' +
 		if prefix.task == '' { '' } else { '[ ] ' }
 	return app.replace_blank_list_prefix(blank, replacement)
-}
-
-fn (app &Desktop) list_item_source_line(item ui.TextViewNode) string {
-	start := markdown_line_start(app.source, item.source_start)
-	end := app.source.index_after('\n', start) or { app.source.len }
-	return app.source[start..end].trim_right('\r')
 }
 
 fn (mut app Desktop) replace_blank_list_prefix(blank VisualBlank, replacement string) bool {
@@ -137,14 +132,14 @@ fn (mut app Desktop) shift_rendered_list_item(text string, selection ui.TextSele
 	if block.kind !in [.paragraph, .heading] || block.html_text || text != app.visual_text() {
 		return false
 	}
-	root := ui.text_view_parse_markdown(app.source, html: false).root
-	context := visual_list_context(app.source, root, block.spans[0].source_start, none) or { return false }
-	start := markdown_line_start(app.source, context.item.source_start)
-	line := app.list_item_source_line(context.item)
+	structure := app.preview.structure
+	index := structure.at(block.spans[0].source_start) or { return false }
+	context := structure.list_context(index) or { return false }
+	start := markdown_line_start(app.source, context.item.span.start)
+	line := app.edit_node_line(context.item)
 	prefix := markdown_line_prefix(line)
 	old_marker_end := prefix.marker_start + prefix.marker.len
-	if prefix.marker == '' || context.item.source_start > start + prefix.marker_start
-		|| line[prefix.marker_start..old_marker_end] != prefix.marker {
+	if prefix.marker == '' || line[prefix.marker_start..old_marker_end] != prefix.marker {
 		return false
 	}
 	end := app.list_item_source_end(context.item)
@@ -152,12 +147,12 @@ fn (mut app Desktop) shift_rendered_list_item(text string, selection ui.TextSele
 	mut destination := end
 	marker := if outdent {
 		parent := context.parent or { return false }
-		parent_header := app.list_item_source_line(parent)
+		parent_header := app.edit_node_line(parent)
 		parent_prefix := markdown_line_prefix(parent_header)
 		if parent_prefix.marker == '' {
 			return false
 		}
-		parent_context := visual_list_context(app.source, root, parent.source_start, none) or { return false }
+		parent_context := structure.list_context(context.parent_index) or { return false }
 		parent_line = visual_list_parent_line(app.source, parent_context.parent)
 		// Lift the item after its former parent's remaining children. They
 		// retain their original parent even when the lifted item was in the middle.
@@ -165,7 +160,7 @@ fn (mut app Desktop) shift_rendered_list_item(text string, selection ui.TextSele
 		parent_header[..parent_prefix.marker_start] + parent_prefix.next_marker
 	} else {
 		parent_line = visual_list_parent_line(app.source, context.previous)
-		app.indented_list_marker(context, prefix) or { return false }
+		app.indented_list_marker(context, prefix, structure) or { return false }
 	}
 	new_prefix := markdown_line_prefix(marker)
 	quote_depth := prefix.quote.count('>')
@@ -190,27 +185,27 @@ fn (mut app Desktop) shift_rendered_list_item(text string, selection ui.TextSele
 		insertion = start + remaining.len + newline.len
 		source = app.source[..start] + remaining + newline + moved + app.source[destination..]
 	}
-	new_root := ui.text_view_parse_markdown(source, html: false).root
-	placed := visual_list_context(source, new_root, insertion + new_prefix.marker_start, none) or { return false }
-	if markdown_line_start(source, placed.item.source_start) != insertion
+	preview := app.edit_preview(source) or { return false }
+	placed_at := preview.structure.at(insertion + new_caret) or { return false }
+	placed := preview.structure.list_context(placed_at) or { return false }
+	if markdown_line_start(source, placed.item.span.start) != insertion
 		|| visual_list_parent_line(source, placed.parent) != parent_line {
 		return false
 	}
-	preview := build_preview(source) or { return false }
 	app.accept_visual_source(source, preview, insertion + new_caret)
 	app.set_source_selection(insertion + new_anchor, insertion + new_caret)
 	return true
 }
 
-fn visual_list_parent_line(source string, item ?ui.TextViewNode) int {
+fn visual_list_parent_line(source string, item ?EditNode) int {
 	parent := item or { return -1 }
-	return markdown_line_start(source, parent.source_start)
+	return markdown_line_start(source, parent.span.start)
 }
 
-fn (app &Desktop) list_item_source_end(item ui.TextViewNode) int {
+fn (app &Desktop) list_item_source_end(item EditNode) int {
 	// The parser can include adjacent blank lines in an item's span. Leave
 	// those separators in place and retain the last content line's spacing.
-	last := app.source[..item.source_end].trim_right(' \t\r\n').len
+	last := app.source[..item.span.end].trim_right(' \t\r\n').len
 	end := app.source.index_after('\n', last) or { app.source.len }
 	return if end > last && app.source[end - 1] == `\r` { end - 1 } else { end }
 }

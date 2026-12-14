@@ -53,12 +53,94 @@ static void vmd_configure_document_window(void *object, double minWidth, double 
     }
 }
 
+typedef bool (*VMDEditHistory)(bool);
+typedef int (*VMDEditHistoryState)(bool);
+static VMDEditHistory VMDRunEditHistory;
+static VMDEditHistoryState VMDGetEditHistoryState;
+
+static NSUndoManager *vmd_text_history(NSResponder *responder) {
+    return [responder isKindOfClass:[NSTextView class]] ? responder.undoManager : nil;
+}
+
+static bool vmd_run_text_history(NSResponder *responder, bool redo) {
+    NSUndoManager *history = vmd_text_history(responder);
+    if (redo ? history.canRedo : history.canUndo) {
+        if (redo) {
+            [history redo];
+        } else {
+            [history undo];
+        }
+        return true;
+    }
+    return false;
+}
+
+@interface VMDEditHistoryMenu : NSObject <NSMenuItemValidation>
+@end
+
+@implementation VMDEditHistoryMenu
+- (void)undo:(id)sender {
+    if ((!VMDRunEditHistory || !VMDRunEditHistory(false))
+        && !vmd_run_text_history(NSApp.keyWindow.firstResponder, false)) {
+        [NSApp sendAction:@selector(undo:) to:nil from:sender];
+    }
+}
+- (void)redo:(id)sender {
+    if ((!VMDRunEditHistory || !VMDRunEditHistory(true))
+        && !vmd_run_text_history(NSApp.keyWindow.firstResponder, true)) {
+        [NSApp sendAction:@selector(redo:) to:nil from:sender];
+    }
+}
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    int state = VMDGetEditHistoryState ? VMDGetEditHistoryState(item.action == @selector(redo:)) : -1;
+    if (state >= 0) {
+        return state == 1;
+    }
+    NSUndoManager *history = vmd_text_history(NSApp.keyWindow.firstResponder);
+    if (history) {
+        return item.action == @selector(redo:) ? history.canRedo : history.canUndo;
+    }
+    id target = [NSApp targetForAction:item.action to:nil from:item];
+    return [target respondsToSelector:@selector(validateMenuItem:)] ? [target validateMenuItem:item] : target != nil;
+}
+@end
+
 static void vmd_insert_edit_menu(void *object) {
     NSMenu *menu = object;
+    static VMDEditHistoryMenu *historyMenu;
+    if (!historyMenu) {
+        historyMenu = [[VMDEditHistoryMenu alloc] init];
+    }
+    for (NSMenuItem *action in menu.itemArray) {
+        if (action.action == @selector(undo:) || action.action == @selector(redo:)) {
+            action.target = historyMenu;
+        }
+    }
     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:menu.title action:NULL keyEquivalent:@""];
     [NSApp.mainMenu insertItem:item atIndex:MIN(2, NSApp.mainMenu.numberOfItems)];
     item.submenu = menu;
     [item release];
+}
+
+static void vmd_localize_app_menu(const char *helpTitle, const char *aboutTitle, const char *quitTitle) {
+    NSMenu *bar = NSApp.mainMenu;
+    if (bar.numberOfItems == 0) return;
+    NSMenu *application = [bar itemAtIndex:0].submenu;
+    for (NSMenuItem *item in application.itemArray) {
+        if (item.action == @selector(terminate:)) {
+            item.title = [NSString stringWithUTF8String:quitTitle];
+        }
+    }
+    NSMenuItem *help = [bar itemWithTitle:[NSString stringWithUTF8String:helpTitle]];
+    NSMenuItem *about = [help.submenu itemWithTitle:[NSString stringWithUTF8String:aboutTitle]];
+    if (!about) return;
+    // Keep the vlang/ui menu item so its target still dispatches the action.
+    [about retain];
+    [help.submenu removeItem:about];
+    [application insertItem:about atIndex:0];
+    [about release];
+    [application insertItem:[NSMenuItem separatorItem] atIndex:1];
+    if (help.submenu.numberOfItems == 0) [bar removeItem:help];
 }
 
 // vlang/ui claims Command key equivalents when a string key handler is
@@ -131,7 +213,7 @@ typedef bool (*VMDWorkspaceSearchKey)(int);
 
 static void vmd_observe_document_keys(void *object, void *handler, void *reviewHandler,
     void *slashHandler, void *formatHandler, void *tabHandler,
-    void *previewHistory, void *canPreviewHistory, void *searchHandler) {
+    void *previewHistory, void *canPreviewHistory, void *searchHandler, void *editHistory, void *editHistoryState) {
     VMDRunPreviewHistory = (VMDPreviewHistory)previewHistory;
     VMDCanRunPreviewHistory = (VMDPreviewHistory)canPreviewHistory;
     NSWindow *window = object;
@@ -141,6 +223,8 @@ static void vmd_observe_document_keys(void *object, void *handler, void *reviewH
     VMDSlashKey format = (VMDSlashKey)formatHandler;
     VMDTabCycleKey cycleTab = (VMDTabCycleKey)tabHandler;
     VMDWorkspaceSearchKey search = (VMDWorkspaceSearchKey)searchHandler;
+    VMDRunEditHistory = (VMDEditHistory)editHistory;
+    VMDGetEditHistoryState = (VMDEditHistoryState)editHistoryState;
     NSEventModifierFlags modifiers = NSEventModifierFlagControl | NSEventModifierFlagOption
         | NSEventModifierFlagCommand;
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
@@ -156,7 +240,9 @@ static void vmd_observe_document_keys(void *object, void *handler, void *reviewH
         NSEventModifierFlags held = event.modifierFlags & modifiers;
         if (held) {
             if (held == NSEventModifierFlagCommand && (key == 'z' || key == 'Z')
-                && ![responder isKindOfClass:[NSTextView class]] && VMDRunPreviewHistory(shift)) {
+                && !composing && (VMDRunEditHistory(shift)
+                    || vmd_run_text_history(responder, shift)
+                    || (![responder isKindOfClass:[NSTextView class]] && VMDRunPreviewHistory(shift)))) {
                 return nil;
             }
             if (held == NSEventModifierFlagControl && event.keyCode == 48 && !composing && cycleTab(shift)) {

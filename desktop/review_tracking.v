@@ -9,6 +9,7 @@ struct ProjectedRevision {
 	entry    ReviewEntry
 	accepted ui.TextViewRange
 	working  ui.TextViewRange
+	retained bool
 }
 
 struct ReviewProjection {
@@ -16,7 +17,22 @@ struct ReviewProjection {
 	patches []ProjectedRevision
 }
 
-fn project_review_edits(source string, entries []ReviewEntry, author string) ReviewProjection {
+struct ReviewEditStep {
+	start        int
+	removed      string
+	inserted     string
+	before_caret int
+	after_caret  int
+}
+
+struct ReviewEditHistory {
+mut:
+	undo []ReviewEditStep
+	redo []ReviewEditStep
+}
+
+fn project_review_edits(source string, entries []ReviewEntry, author string, retain_deletions ...bool) ReviewProjection {
+	show_deleted := retain_deletions.len > 0 && retain_deletions[0]
 	mut revisions := []ProjectedRevision{}
 	for entry in entries {
 		if entry.author != author || entry.kind != .replacement || entry.state != .pending {
@@ -36,10 +52,12 @@ fn project_review_edits(source string, entries []ReviewEntry, author string) Rev
 		}
 		working.write_string(source[cursor..range.start])
 		start := working.len
-		working.write_string(revision.entry.replacement)
+		retained := show_deleted && revision.entry.replacement == '' && range.start < range.end
+		working.write_string(if retained { source[range.start..range.end] } else { revision.entry.replacement })
 		patches << ProjectedRevision{
 			...revision
 			working: ui.TextViewRange{ start: start, end: working.len }
+			retained: retained
 		}
 		cursor = range.end
 	}
@@ -58,6 +76,9 @@ fn (projection ReviewProjection) map_offset(offset int, to_accepted bool, after 
 			break
 		}
 		if offset <= from.end {
+			if patch.retained {
+				return to.start + offset - from.start
+			}
 			if offset == from.start && from.start < from.end {
 				return to.start
 			}
@@ -113,12 +134,19 @@ fn revise_projected_edits(base string, projection ReviewProjection, edited strin
 		}
 	}
 	if replacement != anchor.exact {
+		// Keep only changed bytes after merging. Undoing part of a deletion
+		// can restore an edge of the old range and leave a smaller deletion.
+		trimmed := visual_change(anchor.exact, replacement, replacement.runes().len)
+		narrow := make_review_anchor(base, ui.TextViewRange{
+			start: range.start + trimmed.start
+			end:   range.start + trimmed.end
+		})!
 		entries.insert(index, ReviewEntry{
 			id:          if id == '' { rand.uuid_v4() } else { id }
 			author:      author
 			kind:        .replacement
-			anchor:      anchor
-			replacement: replacement
+			anchor:      narrow
+			replacement: trimmed.text
 			replies:     replies
 		})
 	} else if previous := original {
@@ -126,6 +154,28 @@ fn revise_projected_edits(base string, projection ReviewProjection, edited strin
 			entries.insert(index, ReviewEntry{ ...previous, state: .rejected, replies: replies })
 		}
 	}
+}
+
+// Retained deletion ranges occupy space in the editor but are absent from
+// the proposed Markdown. Convert between the two without diffing their text.
+fn (projection ReviewProjection) working_offset(offset int) int {
+	mut removed := 0
+	for patch in projection.patches {
+		if patch.retained && offset > patch.working.start {
+			removed += math.min(offset, patch.working.end) - patch.working.start
+		}
+	}
+	return offset - removed
+}
+
+fn (projection ReviewProjection) display_offset(offset int, after bool) int {
+	mut position := offset
+	for patch in projection.patches {
+		if patch.retained && (patch.working.start < position || (after && patch.working.start == position)) {
+			position += patch.working.end - patch.working.start
+		}
+	}
+	return position
 }
 
 fn (window &DesktopWindow) record_revision(mut app Desktop) ! {
@@ -137,8 +187,67 @@ fn (window &DesktopWindow) record_revision(mut app Desktop) ! {
 	if app.source == projection.source {
 		return
 	}
-	app.review.projection = window.save_revision(mut app, projection, app.source,
-		app.editor_selection.caret)!
+	working := project_review_edits(base, app.review.entries, app.review.author)
+	change := visual_change(projection.source, app.source, app.editor_selection.caret)
+	start := projection.working_offset(change.start)
+	end := projection.working_offset(change.end)
+	source := working.source[..start] + change.text + working.source[end..]
+	caret := start + change.text.len
+	if source != working.source {
+		window.save_revision(mut app, working, source, source[..caret].runes().len)!
+		app.review.edit_history.redo.clear()
+		app.review.edit_history.undo << ReviewEditStep{
+			start: start
+			removed: working.source[start..end].clone()
+			inserted: change.text
+			before_caret: end
+			after_caret: caret
+		}
+		if app.review.edit_history.undo.len > 100 {
+			app.review.edit_history.undo.delete(0)
+		}
+	}
+	next := project_review_edits(base, app.review.entries, app.review.author, true)
+	// A key pressed inside a retained deletion can move past it without
+	// creating a second deletion or leaving the caret stuck in the range.
+	after := source == working.source && projection.patches.any(it.retained
+		&& it.working.start == change.start && change.end < it.working.end)
+	app.install_revision_display(next, caret, after)!
+}
+
+fn (window &DesktopWindow) undo_review_edit(mut app Desktop, redo bool) ! {
+	stack := if redo { app.review.edit_history.redo } else { app.review.edit_history.undo }
+	step := stack[stack.len - 1] or { return }
+	expected := if redo { step.removed } else { step.inserted }
+	insert := if redo { step.inserted } else { step.removed }
+	caret := if redo { step.after_caret } else { step.before_caret }
+	base := app.original.text
+	working := project_review_edits(base, app.review.entries, app.review.author)
+	end := step.start + expected.len
+	if end > working.source.len || working.source[step.start..end] != expected {
+		app.review.edit_history = ReviewEditHistory{}
+		return error(tr(.review_changed))
+	}
+	source := working.source[..step.start] + insert + working.source[end..]
+	window.save_revision(mut app, working, source, source[..caret].runes().len)!
+	display := project_review_edits(base, app.review.entries, app.review.author, true)
+	app.install_revision_display(display, caret, false)!
+	app.set_source_caret(display.display_offset(caret, false))
+	app.prepare_visual_editor()
+	if redo {
+		app.review.edit_history.undo << app.review.edit_history.redo.pop()
+	} else {
+		app.review.edit_history.redo << app.review.edit_history.undo.pop()
+	}
+}
+
+fn (mut app Desktop) install_revision_display(display ReviewProjection, working_caret int, after bool) ! {
+	if display.source != app.source {
+		preview := build_preview(display.source)!
+		app.visual.blank = none
+		app.install_visual_source(display.source, preview, display.display_offset(working_caret, after))
+	}
+	app.review.projection = display
 }
 
 fn (window &DesktopWindow) save_revision(mut app Desktop, projection ReviewProjection, source string, caret int) !ReviewProjection {
@@ -191,7 +300,7 @@ fn (mut app Desktop) refresh_revision_projection() {
 	mut projection := ?ReviewProjection(none)
 	mut next := selection
 	if app.mode == .edit && app.review.tracking {
-		working := project_review_edits(base, app.review.entries, app.review.author)
+		working := project_review_edits(base, app.review.entries, app.review.author, true)
 		source = working.source
 		projection = working
 		next = ui.TextSelection{
@@ -204,7 +313,7 @@ fn (mut app Desktop) refresh_revision_projection() {
 			app.set_status(.preview_failed, err.msg())
 			return
 		}
-		app.accept_visual_source(source, preview, byte_offset(source, next.caret))
+		app.install_visual_source(source, preview, byte_offset(source, next.caret))
 		app.editor_selection = next
 		if app.mode == .edit {
 			app.prepare_visual_editor()

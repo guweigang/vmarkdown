@@ -1,5 +1,6 @@
 module main
 
+import math
 import ui
 
 const desktop_uses_appkit = $if macos { true } $else { false }
@@ -63,6 +64,7 @@ fn (mut app Desktop) read_editor() {
 	id := app.editor_text_id()
 	source := if app.review.tracking { app.original.text } else { ui.text(id) }
 	if source != app.source {
+		app.visual.history = VisualEditHistory{}
 		app.source_vertical = none
 		app.search_highlight = none
 		app.source = source
@@ -104,6 +106,9 @@ fn (mut app Desktop) select_heading(index int) {
 }
 
 fn (mut app Desktop) capture_view() {
+	if (unsafe { desktop }).about_open {
+		return
+	}
 	app.capture_sidebar_scroll()
 	if app.mode == .source {
 		app.read_editor()
@@ -180,6 +185,16 @@ fn (mut app Desktop) restore_document_mode(mode DesktopMode) {
 			return
 		}
 	}
+	frame := app.content_frame(ui.bounds())
+	// Translate between paged and complete layouts using a rendered line.
+	anchor := if app.mode != .source && mode != .source && !app.visual.initialized
+		&& app.preview_y > 0 {
+		layout := app.reader_display_layout(frame)
+		reader_top_line(layout, app.preview_y)
+	} else {
+		none
+	}
+	app.reader_scroll = none
 	app.visual.selection = VisualSelection{}
 	app.search_highlight = none
 	app.visual.vertical_goal = none
@@ -197,11 +212,23 @@ fn (mut app Desktop) restore_document_mode(mode DesktopMode) {
 		return
 	}
 	if mode == .edit {
+		if previous := anchor {
+			if block := block_at_rendered(app.preview.visual_blocks, previous.rendered_start,
+				previous.rendered_start) {
+				app.set_source_caret(app.preview.visual_blocks[block].source_position_after_boundary(previous.rendered_start))
+			}
+		}
 		app.prepare_visual_editor()
 	}
-	offset := app.preview_y
+	if previous := anchor {
+		range := ui.TextViewRange{ start: previous.rendered_start, end: previous.rendered_start }
+		layout := app.reader_layout_for_range(frame, range)
+		if line := layout.range_rect(range.start, range.end) {
+			app.preview_y = math.max(0, line.y + app.preview_y - previous.frame.y)
+		}
+	}
 	ui.refresh()
-	ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), offset)
+	ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), app.preview_y)
 	if app.visual.initialized {
 		app.reveal_visual_caret()
 	}

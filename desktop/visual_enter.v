@@ -7,6 +7,7 @@ struct MarkdownLinePrefix {
 	marker_start  int
 	content_start int
 	quote         string
+	quote_end     int
 	indent        string
 	marker        string
 	next_marker   string
@@ -37,7 +38,7 @@ fn markdown_line_prefix(line string) MarkdownLinePrefix {
 		}
 	}
 	indent := line[indent_start..cursor]
-	fallback := MarkdownLinePrefix{ body: cursor, quote: quote, indent: indent }
+	fallback := MarkdownLinePrefix{ body: cursor, quote: quote, quote_end: indent_start, indent: indent }
 	mut marker := ''
 	mut next_marker := ''
 	mut mark := cursor
@@ -99,6 +100,7 @@ fn markdown_line_prefix(line string) MarkdownLinePrefix {
 		marker_start:  indent_start + indent.len
 		content_start: content_start
 		quote:         quote
+		quote_end:     indent_start
 		indent:        indent
 		marker:        marker
 		next_marker:   next_marker
@@ -119,6 +121,13 @@ fn (prefix MarkdownLinePrefix) continuation() string {
 
 fn markdown_line_start(source string, position int) int {
 	return (source[..position].last_index('\n') or { -1 }) + 1
+}
+
+// Prefer the line being split, falling back to the document's first newline
+// for an unterminated last line.
+fn markdown_newline(source string, offset int) string {
+	end := source.index_after('\n', offset) or { source.index('\n') or { return '\n' } }
+	return if end > 0 && source[end - 1] == `\r` { '\r\n' } else { '\n' }
 }
 
 fn (mut app Desktop) erase_visual_block(block VisualBlock) bool {
@@ -184,29 +193,32 @@ fn (mut app Desktop) enter_visual_block() bool {
 	if ui.text_area_selection_length(id) > 0 {
 		return false
 	}
+	caret := ui.code_editor_selection_from_native(native, ui.text_area_caret(id), 0).caret
+	was_blank := app.current_blank() != none
+	handled := app.apply_visual_enter(native, caret)
+	// Both blank rows declare empty text. Clear transient spaces before
+	// reusing the same native field.
+	if was_blank && handled && native != '' {
+		ui.set_text(id, '')
+	}
+	return handled
+}
+
+fn (mut app Desktop) apply_visual_enter(native string, caret int) bool {
 	if blank := app.current_blank() {
 		if native != '' && (blank.kind != .paragraph || native.trim(' \t') != '') {
 			return false
 		}
-		if !app.enter_visual_blank(blank) {
-			return false
-		}
-		// Both blank rows declare empty text, so the view diff can retain
-		// uncommitted spaces in the reused field.
-		if native != '' {
-			ui.set_text(id, '')
-		}
-		return true
+		return app.enter_visual_blank(blank)
 	}
 	block := app.preview.visual_blocks[app.visual.active] or { return false }
 	if block.html_text {
 		return false
 	}
-	native_caret := ui.code_editor_selection_from_native(native, ui.text_area_caret(id), 0).caret
 	if block.kind == .code_block {
-		return app.enter_visual_code(block, native, native_caret)
+		return app.enter_visual_code(block, native, caret)
 	}
-	return app.enter_visual_text(block, native, native_caret)
+	return app.enter_visual_text(block, native, caret)
 }
 
 fn (mut app Desktop) enter_visual_code(block VisualBlock, text string, caret int) bool {
@@ -217,7 +229,7 @@ fn (mut app Desktop) enter_visual_code(block VisualBlock, text string, caret int
 	line := text[markdown_line_start(text, index)..index]
 	indent := line[..line.len - line.trim_left(' \t').len]
 	if index == text.len && line == indent
-		&& app.leave_visual_fence(block.spans[0].source_start, block.spans.last().source_end) {
+		&& app.leave_visual_fence(block.fence_end) {
 		return true
 	}
 	newline := '\n' + indent
@@ -251,7 +263,7 @@ fn (mut app Desktop) enter_visual_blank(blank VisualBlank) bool {
 	if blank.kind == .table_cell {
 		return app.enter_blank_table_cell(blank)
 	}
-	if blank.kind == .code_block && app.leave_visual_fence(blank.offset, blank.offset) {
+	if blank.kind == .code_block && app.leave_visual_fence(blank.fence_end) {
 		return true
 	}
 	if blank.exit_at >= 0 {
@@ -261,29 +273,45 @@ fn (mut app Desktop) enter_visual_blank(blank VisualBlank) bool {
 		return app.leave_visual_container(blank)
 	}
 	head := app.source[..blank.offset]
-	if blank.kind == .paragraph && head.ends_with('\n\n') {
-		return app.open_visual_blank(head + '\n' + app.source[blank.offset..],
-			blank.offset + 1, -1)
+	newline := markdown_newline(app.source, blank.offset)
+	if blank.kind == .paragraph && head.ends_with(newline.repeat(2)) {
+		return app.open_visual_blank(head + newline + app.source[blank.offset..],
+			blank.offset + newline.len, -1)
 	}
 	return false
 }
 
 fn (mut app Desktop) leave_visual_container(blank VisualBlank) bool {
 	prefix := markdown_line_prefix(app.source[blank.exit_at..blank.offset])
-	quote := if prefix.marker != '' { prefix.quote } else { '' }
+	structure := blank.preview.structure
+	scope := structure.blank_container(blank)
+	leaf := structure.at(blank.offset + blank.padding.len)
+	quote := if (scope or { EditNode{} }).kind == .list_item
+		|| (structure.nodes[leaf or { -1 }] or { EditNode{} }).kind == .heading {
+		prefix.quote
+	} else if scope != none && prefix.quote.ends_with('> ') {
+		prefix.quote[..prefix.quote.len - 2].trim_right(' ') + if prefix.quote.count('>') > 1 {
+			' '
+		} else {
+			''
+		}
+	} else {
+		''
+	}
+	newline := markdown_newline(app.source, blank.offset)
 	// A blank line closes the preceding item before an unprefixed paragraph.
-	replacement := if quote == '' { '\n' } else { quote.trim_right(' ') + '\n' + quote }
+	replacement := if quote == '' { newline } else { quote.trim_right(' ') + newline + quote }
 	offset := blank.exit_at + replacement.len
 	following := app.source[blank.offset..]
-	separator := if following == '' || following.starts_with('\n\n') {
+	separator := if following == '' || following.starts_with(newline.repeat(2)) {
 		''
-	} else if following.starts_with('\n') {
-		'\n'
+	} else if following.starts_with(newline) {
+		newline
 	} else {
-		'\n\n'
+		newline.repeat(2)
 	}
 	return app.open_visual_blank(app.source[..blank.exit_at] + replacement + separator + following,
-		offset, -1)
+		offset, if quote == '' { -1 } else { offset - quote.len })
 }
 
 fn (mut app Desktop) continue_visual_block(block VisualBlock) bool {
@@ -291,26 +319,28 @@ fn (mut app Desktop) continue_visual_block(block VisualBlock) bool {
 	last := block.spans.last().source_end
 	start := markdown_line_start(app.source, first)
 	end := visual_paragraph_end(app.source, last, block.kind)
-	prefix := markdown_line_prefix(app.source[start..end])
+	line := markdown_line_prefix(app.source[start..end])
+	prefix := app.block_prefix(start, end, first)
+	newline := markdown_newline(app.source, end)
 	structured := prefix.marker != '' || prefix.quote != ''
-	raw := app.source[start..start + prefix.body]
+	raw := app.source[start..start + line.body]
 	left := if structured && raw.contains('\\') {
-		app.source[..start] + prefix.current() + app.source[start + prefix.body..end]
+		app.source[..start] + line.current() + app.source[start + line.body..end]
 	} else {
 		app.source[..end]
 	}
 	next := if !structured {
-		'\n\n'
+		newline.repeat(2)
 	} else if prefix.marker != '' {
-		'\n' + prefix.continuation()
+		newline + prefix.continuation()
 	} else {
-		'\n' + prefix.quote.trim_right(' ') + '\n' + prefix.continuation()
+		newline + prefix.quote.trim_right(' ') + newline + prefix.continuation()
 	}
 	position := left.len + next.len
 	suffix := app.source[end..]
 	// An empty paragraph before another block needs its own separator.
-	separator := if !structured && suffix.starts_with('\n') && !suffix.starts_with('\n\n') {
-		'\n'
+	separator := if !structured && suffix.starts_with(newline) && !suffix.starts_with(newline.repeat(2)) {
+		newline
 	} else {
 		''
 	}
@@ -323,38 +353,40 @@ fn (mut app Desktop) split_structured_visual_block(block VisualBlock, index int)
 	last := block.spans.last().source_end
 	start := markdown_line_start(app.source, first)
 	end := visual_paragraph_end(app.source, last, block.kind)
-	prefix := markdown_line_prefix(app.source[start..end])
+	line := markdown_line_prefix(app.source[start..end])
+	prefix := app.block_prefix(start, end, first)
+	newline := markdown_newline(app.source, end)
 	if prefix.marker == '' && prefix.quote == '' {
 		return false
 	}
-	if index == 0 && prefix.marker != '' {
+	if index == 0 && prefix.marker != '' && line.marker != '' {
 		// An empty item contributes no rendered bytes. Open an insertion
 		// field for it instead of treating it as a normal split of the text.
 		task := if prefix.task == '' { '' } else { '[ ] ' }
 		empty := prefix.quote + prefix.indent + prefix.marker + ' ' + task
 		original := prefix.quote + prefix.indent + prefix.next_marker + ' ' + prefix.task
-		body := start + prefix.body
+		body := start + line.body
 		head := app.source[..start] + empty
-		return app.open_visual_blank(head + '\n' + original + app.source[body..], head.len, start)
+		return app.open_visual_blank(head + newline + original + app.source[body..], head.len, start)
 	}
 	rendered := app.preview.doc.text
 	text := rendered[block.range.start..block.range.end]
 	position := block.source_position_after_boundary(block.range.start + index)
-	body := start + prefix.body
+	body := start + line.body
 	if position < body {
 		return false
 	}
 	next := if prefix.marker != '' {
-		'\n' + prefix.continuation()
+		newline + prefix.continuation()
 	} else {
-		'\n' + prefix.quote.trim_right(' ') + '\n' + prefix.continuation()
+		newline + prefix.quote.trim_right(' ') + newline + prefix.continuation()
 	}
 	raw := app.source[start..body]
-	marker := if raw.contains('\\') { prefix.current() } else { raw }
+	marker := if raw.contains('\\') { line.current() } else { raw }
 	left := app.source[..start] + marker + app.source[body..position].trim_right(' \t')
 	offset := left.len + next.len
 	source := left + next + app.source[position..].trim_left(' \t')
-	preview := build_preview(source) or { return false }
+	preview := app.edit_preview(source) or { return false }
 	head := rendered[..block.range.start]
 	tail := rendered[block.range.end..]
 	before := text[..index].trim_right(' \t')

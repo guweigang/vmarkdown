@@ -45,9 +45,15 @@ fn (mut app Desktop) promote_visual_prefix(before string, after string, selectio
 		}
 		replacement = marker + after
 	} else {
-		if !is_visual_block_prefix(after) || raw != literal {
+		prefix := markdown_line_prefix(raw)
+		if !is_visual_block_prefix(after) || !raw.ends_with(literal) {
 			return false
 		}
+		parent := raw[..raw.len - literal.len]
+		if parent != '' && (prefix.quote == '' || markdown_line_prefix(parent).quote_end != parent.len) {
+			return false
+		}
+		replacement = parent + after
 	}
 	source := app.source[..start] + replacement + app.source[end..]
 	return app.open_visual_blank(source, start + replacement.len, start)
@@ -74,69 +80,65 @@ fn (mut app Desktop) enter_visual_fence(block VisualBlock, text string) bool {
 	marker := visual_fence_marker(text) or { return false }
 	start := markdown_line_start(app.source, block.spans[0].source_start)
 	end := visual_paragraph_end(app.source, block.spans.last().source_end, block.kind)
-	if app.source[start..end] != visual_prose_source(text) {
+	prefix := markdown_line_prefix(app.source[start..end])
+	if app.source[start + prefix.body..end] != visual_prose_source(text) {
 		return false
 	}
-	newline := if app.source.contains('\r\n') { '\r\n' } else { '\n' }
-	opening := app.source[..start] + text + newline
-	return app.open_visual_blank(opening + newline + marker + app.source[end..], opening.len, -1)
+	newline := markdown_newline(app.source, end)
+	continuation := prefix.quote + ' '.repeat(prefix.indent.len + if prefix.marker == '' {
+		0
+	} else {
+		prefix.body - prefix.marker_start
+	})
+	opening := app.source[..start + prefix.body] + text + newline + continuation
+	return app.open_visual_blank(opening + newline + continuation + marker + app.source[end..],
+		opening.len, -1)
 }
 
-fn closed_visual_fence_end(source string, first int, last int) ?int {
-	opener := markdown_line_start(source, first)
-	if opener == 0 {
-		return none
+fn visual_closed_fence(source string, node ui.TextViewNode) int {
+	if !node.fenced || node.source_end <= node.source_start || node.source_end > source.len {
+		return -1
 	}
-	mut before := opener - 1
-	mut marker := ''
-	for {
-		start := markdown_line_start(source, before)
-		line := source[start..before].trim_right('\r')
-		if line.len > 0 {
-			marker = visual_fence_marker(line)?
-			break
-		}
-		if start == 0 {
-			return none
-		}
-		before = start - 1
+	start := node.source_start
+	end := node.source_end
+	open_end := source.index_after('\n', start) or { return -1 }
+	if open_end >= end {
+		return -1
 	}
-	mut position := markdown_line_start(source, last)
-	first_candidate := position
-	for position < source.len {
-		end := source.index_after('\n', position) or { source.len }
-		line := source[position..end].trim(' \t\r')
-		if line.starts_with(marker) && line.trim(marker[..1]) == '' {
-			return position + source[position..end].trim_right('\r').len
-		}
-		if end == source.len || (position != first_candidate && line != '') {
-			break
-		}
-		position = end + 1
-	}
-	return none
+	marker := visual_fence_marker(source[start..open_end].trim_space()) or { return -1 }
+	last := source[markdown_line_start(source, end)..end].trim(' \t\r')
+	last_prefix := markdown_line_prefix(last)
+	close := last[last_prefix.body..]
+	return if close.starts_with(marker) && close.trim(marker[..1]) == '' { end } else { -1 }
 }
 
-fn (mut app Desktop) leave_visual_fence(first int, last int) bool {
-	end := closed_visual_fence_end(app.source, first, last) or { return false }
+fn (mut app Desktop) leave_visual_fence(end int) bool {
+	if end < 0 {
+		return false
+	}
 	closing := markdown_line_start(app.source, end)
+	if closing == 0 {
+		return false
+	}
 	previous_end := closing - 1
 	previous_start := markdown_line_start(app.source, previous_end)
-	// The empty line used to exit is a continuation prompt. Keep any
-	// earlier blank code lines and drop only this final empty line.
-	body_end := if app.source[previous_start..previous_end].trim_space() == '' {
+	previous := app.source[previous_start..previous_end].trim_right('\r')
+	prefix := markdown_line_prefix(app.source[closing..end])
+	// Discard only the last empty code row used to exit.
+	body_end := if previous[markdown_line_prefix(previous).quote_end..].trim_space() == '' {
 		previous_start
 	} else {
 		closing
 	}
 	head := app.source[..body_end] + app.source[closing..end]
 	following := app.source[end..]
-	newline := if app.source.contains('\r\n') { '\r\n' } else { '\n' }
+	newline := markdown_newline(app.source, end)
 	separator := if following.starts_with(newline) && !following.starts_with(newline.repeat(2)) {
 		newline
 	} else {
 		''
 	}
-	body := head + newline.repeat(2)
-	return app.open_visual_blank(body + separator + following, body.len, -1)
+	body := head + newline + prefix.quote.trim_right(' ') + newline + prefix.quote
+	exit_at := if prefix.quote == '' { -1 } else { body.len - prefix.quote.len }
+	return app.open_visual_blank(body + separator + following, body.len, exit_at)
 }

@@ -74,7 +74,7 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 				ui.MenuItem{
 					id:      'show-file-in-tree'
 					title:   tr(.show_file_in_tree)
-					enabled: window.can_show_file_in_tree(window.current().path)
+					enabled: window.can_show_file_in_tree(window.current())
 				},
 				ui.MenuItem{ id: 'toggle-sidebar', title: tr(.toggle_sidebar), enabled: has_document },
 				ui.MenuItem{ id: 'show-outline', title: tr(.show_outline), enabled: has_document },
@@ -112,6 +112,7 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 				ui.MenuItem{ id: 'language:chinese', title: '简体中文', checked: prefs.language == .chinese },
 			]
 		},
+		ui.Menu{ title: tr(.help), items: [ui.MenuItem{ id: 'about', title: tr(.about) }] },
 	]
 }
 
@@ -142,6 +143,11 @@ fn (mut window DesktopWindow) handle_preferences(action string) bool {
 		C.vmd_windows_title_bar(ui.native_window_handle(), window.preferences.dark())
 	}
 	window.preferences.follow_appearance()
+	if window.about_open {
+		window.install_menus()
+		ui.refresh()
+		return true
+	}
 	window.restore_active()
 	return true
 }

@@ -14,13 +14,14 @@ const markdown_extensions = ['md', 'markdown', 'mdown', 'mkd', 'txt']
 
 struct DirectoryPane {
 mut:
-	root      string
-	workspace bool
-	shown     bool
-	nodes     []ui.TreeViewNode
-	state     ui.TreeViewState
-	offset    f64
-	resize    SidebarResize
+	root         string
+	workspace    bool
+	shown        bool
+	nodes        []ui.TreeViewNode
+	state        ui.TreeViewState
+	offset       f64
+	pending_file string
+	resize       SidebarResize
 }
 
 fn directory_entries(path string) ![]ui.TreeViewNode {
@@ -77,6 +78,7 @@ fn (mut pane DirectoryPane) set_root(path string) ! {
 	pane.nodes = nodes
 	pane.state = ui.TreeViewState{}
 	pane.offset = 0
+	pane.pending_file = ''
 	pane.resize.phase = .idle
 	pane.resize.last_click = ui.TitleBarClick{}
 }
@@ -93,7 +95,7 @@ fn (pane &DirectoryPane) relative_file(path string) ?string {
 }
 
 fn (mut pane DirectoryPane) follow_file(path string) {
-	if !pane.workspace && path != '' && os.dir(path) != pane.root {
+	if !pane.workspace && path != '' && pane.relative_file(path) == none {
 		first := pane.root == ''
 		pane.set_root(os.dir(path)) or {
 			pane.select_file(path)
@@ -283,7 +285,7 @@ fn (mut window DesktopWindow) reveal_directory_selection() {
 		return
 	}
 	config := window.directory.tree_config(width, bounds.height - header_height, desktop_theme())
-	offset := ui.tree_view_reveal_offset(config, window.current().path) or { window.directory.offset }
+	offset := ui.tree_view_reveal_offset(config, window.directory.file_location(window.current())) or { window.directory.offset }
 	if offset != window.directory.offset {
 		window.directory.offset = offset
 		ui.refresh()
@@ -341,19 +343,20 @@ fn (mut window DesktopWindow) show_directory(path string) ! {
 	before := app.document_width(window.workspace_width(width))
 	window.directory.open(path)!
 	window.make_room_for_directory(mut app, width)
-	window.directory.select_file(app.path)
+	window.directory.select_file(window.directory.file_location(app))
 	window.install_menus()
 	app.reflow_document(before, app.document_width(window.workspace_width(width)))
 	ui.scroll_to_offset(ui.tree_view_scroll_id(directory_tree_id), 0)
 	window.reveal_directory_selection()
 }
 
-fn (window &DesktopWindow) can_show_file_in_tree(path string) bool {
+fn (window &DesktopWindow) can_show_file_in_tree(app &Desktop) bool {
+	path := window.directory.file_location(app)
 	return path != '' && (window.directory.relative_file(path) == none || !window.directory.shown)
 }
 
 fn (mut window DesktopWindow) show_file_in_tree() {
-	path := window.current().path
+	path := window.directory.file_location(window.current())
 	if path == '' {
 		return
 	}
@@ -383,7 +386,7 @@ fn (mut window DesktopWindow) toggle_directory() {
 	window.directory.resize.last_click = ui.TitleBarClick{}
 	if window.directory.shown {
 		window.make_room_for_directory(mut app, width)
-		window.directory.select_file(app.path)
+		window.directory.select_file(window.directory.file_location(app))
 	}
 	window.install_menus()
 	app.reflow_document(before, app.document_width(window.workspace_width(width)))
@@ -409,22 +412,59 @@ fn (mut window DesktopWindow) handle_directory_action(action string) bool {
 	step := ui.tree_view_update(config, action, ui.ListModifiers{}) or { return true }
 	window.directory.apply(step) or {
 		ui.alert(tr(.directory_failed), err.msg())
-		ui.refresh()
+		ui.request_refresh()
 		return true
 	}
 	if step.confirmed && !ui.tree_view_is_folder(step.node) && os.is_file(step.node.id) {
-		mut app := window.current()
-		app.capture_view()
-		window.open_tab(step.node.id) or {
-			ui.alert(tr(.open_failed), err.msg())
-			ui.refresh()
-			return true
+		// Leave native mouse tracking before changing tabs or reconciling
+		// the tree view that delivered the click.
+		if window.directory.pending_file == '' {
+			$if macos {
+				C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, fn (_ voidptr) {
+					open_pending_directory_file()
+				})
+			} $else {
+				ui.after(0, open_pending_directory_file)
+			}
 		}
-		window.restore_active()
+		window.directory.pending_file = step.node.id
 	} else {
-		ui.refresh()
+		ui.request_refresh()
 	}
 	return true
+}
+
+fn open_pending_directory_file() {
+	mut window := unsafe { desktop }
+	path := window.directory.pending_file
+	window.directory.pending_file = ''
+	if path == '' || !window.directory.shown || window.directory.relative_file(path) == none {
+		return
+	}
+	absolute := os.real_path(path)
+	mut current := window.current()
+	if current.path == absolute {
+		current.directory_entry = if path == absolute { '' } else { path }
+		window.directory.select_file(path)
+		ui.request_refresh()
+		return
+	}
+	current.capture_view()
+	window.open_tab(absolute) or {
+		ui.alert(tr(.open_failed), err.msg())
+		ui.request_refresh()
+		return
+	}
+	mut opened := window.current()
+	opened.directory_entry = if path == absolute { '' } else { path }
+	window.restore_active()
+}
+
+fn (pane &DirectoryPane) file_location(app &Desktop) string {
+	if app.directory_entry != '' && pane.relative_file(app.directory_entry) != none {
+		return app.directory_entry
+	}
+	return app.path
 }
 
 fn handle_directory_scroll(id string) {

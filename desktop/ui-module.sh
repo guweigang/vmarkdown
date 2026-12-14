@@ -10,7 +10,7 @@ prepare_ui_module() {
   # Apply fixes to the staging copy while the checkout still needs them.
   local patch_dir ui_patch
   patch_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  for ui_patch in "$patch_dir/ui-html-scan.patch" "$patch_dir/ui-appkit-undo.patch"; do
+  for ui_patch in "$patch_dir/ui-html-scan.patch" "$patch_dir/ui-appkit-undo.patch" "$patch_dir/ui-appkit-subtree-edit.patch" "$patch_dir/ui-textview-baseline.patch"; do
     if (cd "$module_dir" && git apply --unidiff-zero --check "$ui_patch" 2>/dev/null); then
       (cd "$module_dir" && git apply --unidiff-zero "$ui_patch")
     fi

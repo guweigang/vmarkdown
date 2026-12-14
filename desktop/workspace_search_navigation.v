@@ -76,7 +76,7 @@ fn (mut app Desktop) prepare_workspace_hit(hit WorkspaceHit, query string, mode 
 	}
 	app.search_highlight = rendered
 	frame := app.content_frame(ui.bounds())
-	lay := app.preview_layout(frame.width)
+	lay := app.reader_layout_for_range(frame, rendered)
 	if mode == .edit && rendered.start < rendered.end {
 		if index := app.block_for_source() {
 			block := app.preview.visual_blocks[index]
@@ -96,7 +96,7 @@ fn (mut app Desktop) prepare_workspace_hit(hit WorkspaceHit, query string, mode 
 fn (mut app Desktop) reveal_workspace_hit_horizontally() {
 	range := app.search_highlight or { return }
 	frame := app.content_frame(ui.bounds())
-	lay := app.preview_layout(frame.width)
+	lay := app.reader_display_layout(frame)
 	for item in lay.items {
 		if item.kind != .text || item.container < 0
 			|| range.start < item.rendered_start || range.start >= item.rendered_end {

@@ -129,7 +129,7 @@ END
     foreach ($license in @('COPYING', 'LICENSE-MIT', 'UNLICENSE')) {
         Copy-Item -LiteralPath "$scratch/rg/$rgName/$license" -Destination "$stage/licenses/ripgrep"
     }
-    Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, CHANGELOG.md -Destination $stage
+    Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, CHANGELOG.md, assets/vmarkdown_logo.png -Destination $stage
     @"
 VMarkdown Desktop $version for Windows x64
 

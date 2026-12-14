@@ -206,15 +206,13 @@ fn table_edit_source(source string, position int, cell VisualTableCell, action T
 
 fn (mut app Desktop) apply_table_edit(position int, cell VisualTableCell, action TableEditAction) bool {
 	result := table_edit_source(app.source, position, cell, action) or { return false }
-	preview := build_preview(result.source) or { return false }
+	preview := app.edit_preview(result.source) or { return false }
 	if result.blank {
-		blank := new_visual_blank(result.source, preview.doc, result.caret, -1) or { return false }
+		blank := new_visual_blank_with_padding(result.source, preview.doc, result.caret, -1, '', preview) or { return false }
 		if blank.kind != .table_cell {
 			return false
 		}
-		app.accept_visual_source(result.source, preview, result.caret)
-		app.visual.active = -1
-		app.visual.blank = blank
+		app.accept_visual_source(result.source, preview, result.caret, blank)
 		return true
 	}
 	for block in preview.visual_blocks {

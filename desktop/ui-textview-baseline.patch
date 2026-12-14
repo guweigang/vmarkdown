@@ -1,0 +1,164 @@
+diff --git a/core/ui.v b/core/ui.v
+--- a/core/ui.v
++++ b/core/ui.v
+@@ -310,6 +310,9 @@
+ 
+ pub struct TextStyle {
+ pub:
++	// Explicit single-line baseline, in logical points from the label top.
++	line_baseline f64 = -1
++	line_inset f64
+ 	color              u32 = 0x111111
+ 	background_color   u32
+ 	size               f64 = 15.0
+diff --git a/core/component_textview.v b/core/component_textview.v
+--- a/core/component_textview.v
++++ b/core/component_textview.v
+@@ -242,4 +242,6 @@ pub struct TextViewConfig {
+ 	fill   bool // paint the colors' background behind the content
+ 	radius f64  // corner radius of that background
++	// Match the baselines of an editor layered over the rendered text.
++	align_line_baselines bool
+ 	// scrollable scrolls the content inside frame (text_view_scroll_id).
+ 	scrollable bool
+@@ -624,7 +624,7 @@
+ 				tv_fade_animation(from, color, b.config.fade_duration).start(id)
+ 			}
+ 		}
+-		labels << label(id, tv_display(core), frame, TextStyle{
++		mut label_style := TextStyle{
+ 			color:       color
+ 			size:        item.size
+ 			bold:        item.bold
+@@ -632,7 +632,21 @@
+ 			underline:   item.underline
+ 			font_family: style.font_family
+ 			valign:      .middle
+-		})
++		}
++		$if macos && !ui_custom_rendering ? {
++			if item.line >= 0 && ((item.mono && item.role in [.code, .link]) || (b.config.align_line_baselines && item.rendered_start >= 0)) {
++				if line := b.lay.lines[item.line] {
++					label_style = TextStyle{
++						...label_style
++						line_baseline: (if b.config.align_line_baselines { math.round(line.baseline) } else { line.baseline }) - item.frame.y
++						line_inset:    inset / 2
++						lines:         1
++						valign:        .top
++					}
++				}
++			}
++		}
++		labels << label(id, tv_display(core), frame, label_style)
+ 	}
+ 	if item.link < 0 || labels.len == 0 {
+ 		return labels
+diff --git a/appkit/embedded_text_font_darwin.v b/appkit/embedded_text_font_darwin.v
+--- a/appkit/embedded_text_font_darwin.v
++++ b/appkit/embedded_text_font_darwin.v
+@@ -2,21 +2,30 @@
+ 
+ $if !ui_custom_rendering ? {
+ 	import macos
++
++	#flag -framework CoreText
++	#include "@VMODROOT/appkit/text_label_baseline.h"
++
++	fn C.ui2_set_line_baseline(macos.Id, f64, f64)
+ 
+ 	// AppKit labels and buttons otherwise always use the system face. A declared
+ 	// family lets an element name the face CoreText would pick for a symbol the
+ 	// system font lacks; measuring that symbol in the system face first builds
+ 	// CoreText's entire fallback cascade.
+ 	fn apply_embedded_text_font(native NativeView, el Element) {
+-		family := el.text_style.font_family
+-		if family == '' || native_is_nil(native) { return }
++		if native_is_nil(native) { return }
+ 		style := el.text_style
++		family := style.font_family
+ 		match el.kind {
+ 			.label {
+ 				target := if label_needs_container(el) { label_text_field(native) } else { native }
+-				macos.msg_void1(target, 'setFont:', native_text_style_font(style))
++				if family != '' {
++					macos.msg_void1(target, 'setFont:', native_text_style_font(style))
++				}
++				C.ui2_set_line_baseline(target, style.line_baseline, style.line_inset)
+ 			}
+ 			.button {
++				if family == '' { return }
+ 				macos.msg_void1(native, 'setFont:', native_text_style_font(style))
+ 				// UI also installs an attributed title whose font is the system face.
+ 				attrs := native_text_attributes(style.color, 0, style.size, family, style.bold,
+diff --git a/appkit/text_label_baseline.h b/appkit/text_label_baseline.h
+new file mode 100644
+--- /dev/null
++++ b/appkit/text_label_baseline.h
+@@ -0,0 +1,67 @@
++#ifndef UI2_TEXT_LABEL_BASELINE_H
++#define UI2_TEXT_LABEL_BASELINE_H
++#include <CoreText/CoreText.h>
++#include <objc/message.h>
++#include <objc/runtime.h>
++
++static char ui2_line_baseline_key, ui2_line_inset_key;
++
++static id ui2_baseline_object(id view, const char *name) {
++    return ((id (*)(id, SEL))objc_msgSend)(view, sel_registerName(name));
++}
++
++static double ui2_baseline_double(id view, const char *name) {
++    return ((double (*)(id, SEL))objc_msgSend)(view, sel_registerName(name));
++}
++
++static void ui2_draw_baseline_label(id view, SEL command, CGRect dirty) {
++    id value = objc_getAssociatedObject(view, &ui2_line_baseline_key);
++    if (!value) {
++        struct objc_super parent = {view, class_getSuperclass(objc_getClass("UI2PointerLabel"))};
++        ((void (*)(struct objc_super *, SEL, CGRect))objc_msgSendSuper)(&parent, command, dirty);
++        return;
++    }
++
++    id context = ui2_baseline_object((id)objc_getClass("NSGraphicsContext"), "currentContext");
++    CGContextRef cg = (CGContextRef)ui2_baseline_object(context, "CGContext");
++    CFAttributedStringRef original = (CFAttributedStringRef)ui2_baseline_object(view, "attributedStringValue");
++    if (!cg || !original || CFAttributedStringGetLength(original) == 0) return;
++    CFMutableAttributedStringRef text = CFAttributedStringCreateMutableCopy(NULL, 0, original);
++    CFRange range = CFRangeMake(0, CFAttributedStringGetLength(original));
++    id color = ui2_baseline_object(view, "textColor");
++    CGColorRef foreground = (CGColorRef)ui2_baseline_object(color, "CGColor");
++    if (foreground) CFAttributedStringSetAttribute(text, range, kCTForegroundColorAttributeName, foreground);
++    CTLineRef line = CTLineCreateWithAttributedString(text);
++    CFRelease(text);
++
++    double y = ui2_baseline_double(value, "doubleValue");
++    double x = ui2_baseline_double(objc_getAssociatedObject(view, &ui2_line_inset_key), "doubleValue");
++    CGContextSaveGState(cg);
++    CGContextSetTextMatrix(cg, CGAffineTransformMakeScale(1, -1));
++    CGContextSetTextPosition(cg, x, y);
++    CTLineDraw(line, cg);
++    CGContextRestoreGState(cg);
++    CFRelease(line);
++}
++
++static void ui2_set_line_baseline(id view, double baseline, double inset) {
++    id previous = objc_getAssociatedObject(view, &ui2_line_baseline_key);
++    if (baseline < 0 && !previous) return;
++    if (baseline >= 0) {
++        Class type = objc_getClass("UI2PointerLabel");
++        SEL draw = sel_registerName("drawRect:");
++        Method inherited = class_getInstanceMethod(type, draw);
++        class_addMethod(type, draw, (IMP)ui2_draw_baseline_label, method_getTypeEncoding(inherited));
++        if (previous && ui2_baseline_double(previous, "doubleValue") == baseline
++            && ui2_baseline_double(objc_getAssociatedObject(view, &ui2_line_inset_key), "doubleValue") == inset) return;
++    }
++    Class number = objc_getClass("NSNumber");
++    SEL make = sel_registerName("numberWithDouble:");
++    id y = baseline < 0 ? nil : ((id (*)(Class, SEL, double))objc_msgSend)(number, make, baseline);
++    id x = baseline < 0 ? nil : ((id (*)(Class, SEL, double))objc_msgSend)(number, make, inset);
++    objc_setAssociatedObject(view, &ui2_line_baseline_key, y, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++    objc_setAssociatedObject(view, &ui2_line_inset_key, x, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++    ((void (*)(id, SEL, bool))objc_msgSend)(view, sel_registerName("setNeedsDisplay:"), true);
++}
++
++#endif

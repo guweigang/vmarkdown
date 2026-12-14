@@ -1,8 +1,37 @@
 module main
 
+import strings
 import ui
 
 const preview_task_action = 'preview-task:'
+const task_offset_attribute = '<li class="task-list-item" data-task-mark-offset="'
+// Keep the private HTML source coordinates stable when a task offset crosses
+// a decimal digit boundary during an incremental edit.
+const task_offset_width = 10
+
+fn normalize_task_offsets(html string) string {
+	if !html.contains(task_offset_attribute) {
+		return html
+	}
+	mut output := strings.new_builder(html.len)
+	mut at := 0
+	for {
+		open := html.index_after(task_offset_attribute, at) or { break }
+		start := open + task_offset_attribute.len
+		end := html.index_after('"', start) or { return html }
+		output.write_string(html[at..start])
+		value := html[start..end]
+		output.write_string('0'.repeat(if value.len < task_offset_width {
+			task_offset_width - value.len
+		} else {
+			0
+		}))
+		output.write_string(value)
+		at = end
+	}
+	output.write_string(html[at..])
+	return output.str()
+}
 
 struct PreviewTaskChange {
 	offset int
@@ -78,7 +107,11 @@ fn (projection ReviewProjection) task_offset(accepted_offset int) ?int {
 }
 
 fn (app &Desktop) preview_task_layout(layout ui.TextViewLayout) ui.TextViewLayout {
-	if app.preview.task_marks.len == 0 {
+	return app.preview_task_slice(layout, app.preview.task_marks)
+}
+
+fn (app &Desktop) preview_task_slice(layout ui.TextViewLayout, marks []int) ui.TextViewLayout {
+	if marks.len == 0 {
 		return layout
 	}
 	projection := app.preview_task_projection()
@@ -88,7 +121,7 @@ fn (app &Desktop) preview_task_layout(layout ui.TextViewLayout) ui.TextViewLayou
 		if item.kind != .check {
 			continue
 		}
-		accepted_offset := app.preview.task_marks[index] or { return layout }
+		accepted_offset := marks[index] or { return layout }
 		index++
 		if item.container != -1 || accepted_offset < 0 {
 			continue
@@ -100,7 +133,7 @@ fn (app &Desktop) preview_task_layout(layout ui.TextViewLayout) ui.TextViewLayou
 			alt:     preview_task_action + accepted_offset.str()
 		}
 	}
-	return if index == app.preview.task_marks.len {
+	return if index == marks.len {
 		ui.TextViewLayout{ ...layout, items: items }
 	} else {
 		layout
@@ -153,6 +186,7 @@ fn (window &DesktopWindow) commit_preview_task(mut app Desktop, projection Revie
 	} else {
 		preview := build_preview(source)!
 		references := app.returns.clone()
+		app.visual.history = VisualEditHistory{}
 		app.source = source
 		app.replace_preview(preview)
 		app.returns = references

@@ -28,6 +28,8 @@ module_path="$scratch/modules|@vlib|@vmodules"
 mkdir -p "$scratch/DesktopUITest.app/Contents/MacOS" "$scratch/documents"
 app="$scratch/DesktopUITest.app"
 cp desktop/Info.plist "$app/Contents/Info.plist"
+mkdir -p "$app/Contents/Resources"
+cp assets/vmarkdown_logo.png "$app/Contents/Resources/"
 executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
 binary="$app/Contents/MacOS/$executable"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier org.vmarkdown.welcome-open-test' "$app/Contents/Info.plist"
@@ -87,6 +89,53 @@ run_native_test() {
 }
 
 VMD_TEST_CASE=edit-save run_native_test 60 "$mixed_fixture"
+about_fixture="$scratch/documents/About Check.md"
+printf 'Original\n' > "$about_fixture"
+VMD_TEST_CASE=about run_native_test 45 "$about_fixture"
+chrome_fixture="$scratch/documents/Deferred Edit Chrome.md"
+printf '# Heading\n\nBody.\n' > "$chrome_fixture"
+VMD_TEST_CASE=edit-chrome run_native_test 45 "$chrome_fixture"
+review_fixture="$scratch/documents/Tracked Deletion.md"
+printf 'Keep x.\n' > "$review_fixture"
+VMD_TEST_CASE=tracked-deletion run_native_test 45 "$review_fixture"
+history_fixture="$scratch/documents/Edit History.md"
+printf '%s' '- First' > "$history_fixture"
+VMD_TEST_CASE=edit-history run_native_test 45 "$history_fixture"
+row_fixture="$scratch/documents/Edit Row Hit.md"
+printf 'First\n\nSecond\n\nThird\n' > "$row_fixture"
+VMD_TEST_CASE=edit-row-hit run_native_test 45 "$row_fixture"
+activation_fixture="$scratch/documents/Edit Activation Alignment.md"
+cat > "$activation_fixture" <<'MARKDOWN'
+First
+
+Plain row
+
+Mixed `app.php` after.
+
+## Heading freeze
+
+Ordinary prose with several words, a stable insertion point, and enough material to wrap onto another visual line. The paragraph keeps going so it wraps even in a wider window. More text for the wrapped part of the layout, ending with **Wrap target**.
+MARKDOWN
+VMD_TEST_CASE=edit-activation-paint run_native_test 45 "$activation_fixture"
+code_fixture="$scratch/documents/Code Header and Baseline.md"
+printf '## Writing your own `app.php`\n\n```v\nfirst()\n```\n\n' > "$code_fixture"
+for ((section = 1; section <= 30; section++)); do
+  printf 'Section %d has more text.\n\n' "$section" >> "$code_fixture"
+done
+printf '## Second snippet\n\n```v\nif ready {\n\tsecond()\n}\n```\n' >> "$code_fixture"
+VMD_TEST_CASE=inline-code-baseline run_native_test 45 "$code_fixture"
+VMD_TEST_CASE=copy-code run_native_test 45 "$code_fixture"
+
+reader_fixture="$scratch/documents/Progressive Reader Check.md"
+printf 'See the footnote[^reader].\n\n' > "$reader_fixture"
+for ((section = 1; section <= 400; section++)); do
+  printf '## Section %d\n\nLong document windowing and scrolling check.\n\n' "$section" >> "$reader_fixture"
+done
+printf '[^reader]: Reader footnote.\n' >> "$reader_fixture"
+VMD_TEST_CASE=reader-scroll run_native_test 45 "$reader_fixture"
+block_fixture="$scratch/documents/Block Edit Check.md"
+: > "$block_fixture"
+VMD_TEST_CASE=block-edit run_native_test 45 "$block_fixture"
 VMD_TEST_CASE=language run_native_test 30 "$fixture"
 VMD_TEST_MARKDOWN="$fixture" run_native_test 30
 nested_fixture="$scratch/documents/Nested List Check.md"
@@ -108,6 +157,14 @@ printf '# Design\n' > "$nested"
 printf '# Readme\n' > "$inside"
 printf '# Outside\n' > "$outside"
 VMD_TEST_CASE=file-tree run_native_test 45 "$workspace" "$nested" "$inside" "$outside"
+
+tree_click_root="$scratch/tree-click"
+mkdir -p "$tree_click_root/Notes"
+printf '# Root document\n' > "$tree_click_root/Root.md"
+for ((section = 1; section <= 80; section++)); do
+  printf '## Nested section %d\n\nNested content.\n\n' "$section" >> "$tree_click_root/Notes/Nested.md"
+done
+VMD_TEST_CASE=tree-double-click run_native_test 30 "$tree_click_root/Root.md"
 
 search_root="$scratch/search"
 mkdir "$search_root"

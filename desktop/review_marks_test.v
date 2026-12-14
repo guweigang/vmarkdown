@@ -71,7 +71,7 @@ fn test_comment_and_pending_replacement_mark_the_same_rendered_text() {
 	anchor := mark_fixture_anchor(source, '中文🙂')!
 	app.review.entries = [
 		ReviewEntry{ kind: .comment, anchor: anchor },
-		ReviewEntry{ kind: .replacement, anchor: anchor },
+		ReviewEntry{ kind: .replacement, anchor: anchor, replacement: 'New text' },
 		ReviewEntry{ kind: .replacement, state: .accepted, anchor: anchor },
 	]
 	marks := app.review_decorations()

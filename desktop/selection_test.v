@@ -48,6 +48,25 @@ fn test_rendered_hit_testing_chooses_the_nearest_line_and_utf8_boundary() {
 	assert lay.document.text[a..b] == '中文🙂\nSecond line.'
 }
 
+fn test_edit_hit_targets_span_each_wrapped_row_without_changing_read_targets() {
+	$if windows {
+		return // The Win32 document parent receives bubbled pointer events.
+	}
+	layout := ui.text_view_layout(ui.text_view_html('<p>First line with <b>formatted text</b> and enough words to wrap.</p>'), width: 180)
+	assert layout.lines.len > 1
+	edit := selection_targets(layout, 12, true)
+	assert edit.len == layout.lines.len
+	for i, row in edit {
+		line := layout.lines[i]
+		assert row.frame == ui.rect(0, line.frame.y, layout.width + 24, line.frame.height)
+		item := visual_pointer_item(layout, layout.width, line.frame.y + line.frame.height / 2, true)?
+		assert item.line == i
+		assert visual_pointer_offset(layout, item, layout.width, ui.text_view_colors(desktop_theme())) == line.rendered_end
+	}
+	read := selection_targets(layout, 12, false)
+	assert read.all(it.frame.width < layout.width)
+}
+
 fn test_visual_editor_preserves_the_native_selection_in_source() {
 	source := '# Heading\n\nText **中文🙂word** after formatting.'
 	mut app := Desktop{ source: source, mode: .edit }

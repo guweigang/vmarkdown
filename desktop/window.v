@@ -74,13 +74,31 @@ fn (mut app Desktop) preview_layout(width f64) ui.TextViewLayout {
 	blank_source := if blank != none { active_preview.doc.source } else { '' }
 	content_width := math.max(100.0, width - 2 * reader_inset(width))
 	exact := ui.text_measurement_exact()
-	if cached := app.reader_layout {
-		if cached.width == content_width && cached.exact == exact && cached.blank == (blank != none)
-			&& cached.blank_source == blank_source {
+	recent := if blank != none { app.blank_reader_layout } else { app.reader_layout }
+	if cached := recent {
+		if cached.width == content_width && cached.exact == exact && cached.blank_source == blank_source {
 			return cached.layout
 		}
 	}
-	images := app.images
+	if current := blank {
+		if cached := app.reader_layout {
+			if cached.width == content_width && cached.exact == exact {
+				if patch := active_preview.layout_patch {
+					if layout := patch.apply(cached.layout, active_preview.doc) {
+						projected := current.project_layout(layout, app.preview.doc)
+						app.blank_reader_layout = ReaderLayout{
+							width:        content_width
+							exact:        exact
+							blank:        true
+							blank_source: blank_source
+							layout:       projected
+						}
+						return projected
+					}
+				}
+			}
+		}
+	}
 	mut doc := if blank != none {
 		root := mermaid_display_node(active_preview.empty_items.root, app.mermaid_images)
 		ui.TextViewDocument{ ...active_preview.doc, root: root }
@@ -89,23 +107,47 @@ fn (mut app Desktop) preview_layout(width f64) ui.TextViewLayout {
 	} else {
 		ui.TextViewDocument{ ...app.preview.doc, root: app.preview.empty_items.root }
 	}
-	if images.len > 0 {
+	if app.images.len > 0 {
 		if app.image_layout_doc.source != doc.source {
-			app.image_layout_doc = ui.TextViewDocument{ ...doc, root: size_preview_images(doc.root, images) }
+			app.image_layout_doc = ui.TextViewDocument{ ...doc, root: size_preview_images(doc.root, app.images) }
 		}
 		doc = app.image_layout_doc
 	}
-	plugins := if app.mermaid_images.len > 0 {
-		[mermaid_plugin(app.mermaid_images)]
+	layout := ui.text_view_layout(doc, app.reader_layout_config(content_width))
+	restored := active_preview.code_layout.restore(layout, active_preview.doc)
+	placed := center_block_images(active_preview.empty_items.restore(restored), active_preview.center_images)
+	projected := if current := blank {
+		current.project_layout(placed, app.preview.doc)
 	} else {
-		[]ui.TextViewBlockPlugin{}
+		placed
 	}
-	layout := ui.text_view_layout(doc,
-		plugins: plugins
+	cached := ReaderLayout{
+		width:        content_width
+		exact:        exact
+		blank:        blank != none
+		blank_source: blank_source
+		layout:       projected
+	}
+	if blank != none {
+		app.blank_reader_layout = cached
+	} else {
+		app.reader_layout = cached
+	}
+	return projected
+}
+
+fn (app &Desktop) reader_layout_config(width f64) ui.TextViewLayoutConfig {
+	images := app.images
+	return ui.TextViewLayoutConfig{
+		plugins: if app.mermaid_images.len > 0 {
+			[mermaid_plugin(app.mermaid_images)]
+		} else {
+			[]ui.TextViewBlockPlugin{}
+		}
 		images:  fn [images] (url string, _ string) ui.TextViewImage {
 			return ui.TextViewImage{ path: (images[url] or { ui.TextViewImage{} }).path }
 		}
-		width:   content_width
+		width:   width
 		style:   ui.TextViewStyle{
 			font_size:      16
 			line_height:    1.73
@@ -114,28 +156,18 @@ fn (mut app Desktop) preview_layout(width f64) ui.TextViewLayout {
 			padding:        reader_padding
 			wrap_code:      true
 		}
-	)
-	restored := active_preview.code_layout.restore(layout, active_preview.doc)
-	placed := center_block_images(active_preview.empty_items.restore(restored), active_preview.center_images)
-	projected := if current := blank {
-		current.project_layout(placed, app.preview.doc)
-	} else {
-		placed
 	}
-	app.reader_layout = ReaderLayout{
-		width:        content_width
-		exact:        exact
-		blank:        blank != none
-		blank_source: blank_source
-		layout:       projected
-	}
-	return projected
 }
 
 fn (mut app Desktop) jump(range ui.TextViewRange) {
-	lay := app.preview_layout(app.content_frame(ui.bounds()).width)
+	lay := app.reader_layout_for_range(app.content_frame(ui.bounds()), range)
 	if line := lay.range_rect(range.start, range.end) {
-		ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), math.max(0.0, line.y - reader_padding))
+		app.preview_y = math.max(0.0, line.y - reader_padding)
+		if app.uses_reader_pages() {
+			app.reader_scroll = none
+			ui.refresh()
+		}
+		ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), app.preview_y)
 	}
 }
 
@@ -155,6 +187,12 @@ fn (mut app Desktop) reflow_document(before_width f64, after_width f64) {
 		return
 	}
 	scroll_id := ui.text_view_scroll_id(preview_id)
+	if app.uses_reader_pages() {
+		app.prepare_reader_pages(after_width)
+		ui.refresh()
+		ui.scroll_to_offset(scroll_id, app.preview_y)
+		return
+	}
 	before := app.preview_layout(before_width)
 	offset := ui.scroll_offset(scroll_id)
 	after := app.preview_layout(after_width)
@@ -191,7 +229,7 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 			ui.label('', diagnostic(.editor_failed, err.msg()), frame, ui.TextStyle{ color: theme.foreground })
 		}
 	}
-	lay := app.preview_layout(frame.width)
+	lay := app.reader_display_layout(frame)
 	inset := reader_inset(frame.width)
 	colors := ui.TextViewColors{
 		...ui.text_view_colors(theme)
@@ -231,8 +269,7 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 			color: if desktop_is_dark() { u32(0x304967) } else { u32(0xc9dfff) }
 		}
 	}
-	// Keep the complete layout for offsets and caret mapping, and mount a
-	// buffered slice of the native controls around the scroll position.
+	// Mount the native controls around the scroll position.
 	app.preview_mount_y = app.preview_y
 	editor := app.visual_controls(lay, inset, frame, colors, decorations)
 	native_edit := app.mode == .edit && editor.any(it.id == app.visual_id())
@@ -242,24 +279,36 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 			active = block.range
 		}
 	}
-	task_layout := if app.mode == .preview { app.preview_task_layout(lay) } else { lay }
+	task_layout := if app.mode == .preview && !app.uses_reader_pages() {
+		app.preview_task_layout(lay)
+	} else {
+		lay
+	}
 	viewport := reader_viewport(task_layout, app.preview_mount_y, frame.height)
 	if app.mode == .edit {
 		app.table_regions = table_menu_regions(viewport, app.preview.visual_blocks, app.current_blank())
 	}
 	visible := underline_preview_layout(viewport, app.preview.underlines, active, colors)
-	mut content := ui.rich_text_view(
-		id:         preview_id
-		frame:      ui.rect(inset, 0, lay.width, math.max(1.0, lay.height))
-		layout:     visible
-		plugins:    if app.mermaid_images.len > 0 {
+	copied_blocks := if copied := app.copied_code_block { [copied] } else { []int{} }
+	mut text_config := ui.TextViewConfig{
+		id:            preview_id
+		frame:         ui.rect(inset, 0, lay.width, math.max(1.0, lay.height))
+		layout:        visible
+		plugins:       if app.mermaid_images.len > 0 {
 			[mermaid_plugin(app.mermaid_images)]
 		} else {
 			[]ui.TextViewBlockPlugin{}
 		}
-		colors:     colors
-		highlights: review_marks
-	) or { return ui.label('', diagnostic(.preview_failed, err.msg()), frame, ui.TextStyle{ color: theme.foreground }) }
+		colors:        colors
+		highlights:    review_marks
+		copied_blocks: copied_blocks
+	}
+	$if macos {
+		text_config = ui.TextViewConfig{ ...text_config, align_line_baselines: app.mode == .edit }
+	}
+	mut content := ui.rich_text_view(text_config) or {
+		return ui.label('', diagnostic(.preview_failed, err.msg()), frame, ui.TextStyle{ color: theme.foreground })
+	}
 	if app.mode == .preview {
 		content = wire_preview_task_boxes(content, visible)
 	}
@@ -294,7 +343,15 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 	}
 	layers << highlight_code_view(content, lay, app.preview.code_syntax, app.preview_mount_y, frame.height,
 		ui.code_editor_theme(desktop_is_dark()))
-	layers << draw_review_marks(decorations, visible, inset, colors, dark)
+	if range := active {
+		$if macos {
+			layers << draw_review_marks(decorations, visible, inset, colors, dark, range)
+		} $else {
+			layers << draw_review_marks(decorations.filter(!it.deletion), visible, inset, colors, dark)
+		}
+	} else {
+		layers << draw_review_marks(decorations, visible, inset, colors, dark)
+	}
 	layers << selection_targets(visible, inset, app.mode == .edit)
 	$if windows {
 		// A Win32 hit-test HWND paints its ancestor's background over
@@ -304,6 +361,11 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 			math.max(frame.height, lay.height)), ui.BoxStyle{ transparent: true }, layers)]
 	}
 	layers << editor
+	$if !macos {
+		if active != none {
+			layers << draw_review_marks(decorations.filter(it.deletion), visible, inset, colors, dark)
+		}
+	}
 	return ui.scroll(ui.text_view_scroll_id(preview_id), frame, theme.background, layers)
 }
 
@@ -463,14 +525,18 @@ fn (app &Desktop) review_track_control(x f64, width f64, theme ui.ComponentTheme
 	}, if enabled { label } else { tr(.review_save_first) })
 }
 
-fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.Element {
-	status := if app.status != .none {
+fn (app &Desktop) footer_status() string {
+	return if app.status != .none {
 		app.status_text()
 	} else if app.dirty() {
 		tr(.unsaved)
 	} else {
-		tr(.character_count).replace('{count}', app.preview_characters.str())
+		tr(.character_count).replace('{count}', app.source.len_utf8().str())
 	}
+}
+
+fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.Element {
+	status := app.footer_status()
 	has_return := app.returns.len > 0 && app.mode == .preview
 	back_width := if width >= 520 { 91.0 } else { 29.0 }
 	actions_x := width - 142
@@ -596,11 +662,15 @@ fn build() ui.Element {
 	mut window_model := unsafe { desktop }
 	mut app := window_model.current()
 	$if macos {
+		window_model.edit_chrome = EditChromeChanges{}
 		C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, update_toolbar_glass)
 		update_window_edited(app.id != '' && app.dirty())
 	}
 	window := ui.bounds()
 	theme := desktop_theme()
+	if window_model.about_open {
+		return ui.view('desktop', window, ui.BoxStyle{ bg: theme.background }, [window_model.about_view(window, theme)])
+	}
 	left := window_model.directory_width(window.width)
 	workspace := window_model.workspace_width(window.width)
 	mut elements := [window_model.tab_header(window.width, theme)]

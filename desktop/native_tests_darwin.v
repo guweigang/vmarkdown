@@ -4,6 +4,7 @@ $if desktop_ui_test ? {
 	import macos
 	import os
 	import ui
+	import vmarkdown
 
 	#flag -framework ApplicationServices
 
@@ -14,18 +15,28 @@ $if desktop_ui_test ? {
 	fn C.vmd_test_open_welcome(voidptr, &char, &char) bool
 	fn C.vmd_test_has_document_tab(voidptr, &char, &char) bool
 	fn C.vmd_test_select_language(bool) bool
+	fn C.vmd_test_open_about(bool) bool
+	fn C.vmd_test_about_contents(voidptr, &char, &char) bool
 	fn C.vmd_test_mode_labels(voidptr, bool) bool
 	fn C.vmd_test_view_command(&char, &char) bool
 	fn C.vmd_test_click_mode(voidptr, &char) bool
 	fn C.vmd_test_press_command(voidptr, &char, u16)
+	fn C.vmd_test_press_command_key(voidptr, &char, u16, bool)
 	fn C.vmd_test_insert_text(voidptr, macos.Id, &char) bool
+	fn C.vmd_test_mark_text(macos.Id, &char) bool
+	fn C.vmd_test_baseline_delta(voidptr, &char, &char) f64
+	fn C.vmd_test_copy_code(voidptr, &char, &char) bool
 	fn C.vmd_test_press_text_key(voidptr, &char, u16, bool)
+	fn C.vmd_test_has_struck_text(macos.Id, &char, u32) bool
 	fn C.vmd_test_search_shortcut(voidptr)
 	fn C.vmd_test_type_search(voidptr, &char) bool
 	fn C.vmd_test_press_search_result(voidptr, &char) bool
 	fn C.vmd_test_search_chrome(voidptr) bool
 	fn C.vmd_test_search_highlights(voidptr, u32) bool
 	fn C.vmd_test_after(f64, fn ())
+	fn C.vmd_test_double_click_tree_row(voidptr, &char) bool
+	fn C.vmd_test_click_document_point(voidptr, f64, f64)
+	fn C.vmd_test_activation_delta(voidptr, &char, bool) f64
 
 	struct NativeTestTimer {
 	mut:
@@ -47,6 +58,10 @@ $if desktop_ui_test ? {
 	}
 
 	fn run_macos_ui_test() {
+		if os.getenv('VMD_TEST_CASE') == 'about' {
+			after_native_test(check_native_about)
+			return
+		}
 		if os.getenv('VMD_TEST_CASE') == 'language' {
 			after_native_test(fn () {
 				assert C.vmd_test_select_language(false), 'Could not set the initial language to Simplified Chinese.'
@@ -60,12 +75,71 @@ $if desktop_ui_test ? {
 			after_native_test(check_native_edit_save)
 			return
 		}
+		if os.getenv('VMD_TEST_CASE') == 'edit-chrome' {
+			after_native_test(check_native_edit_chrome)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'tracked-deletion' {
+			after_native_test(check_native_tracked_deletion)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'edit-history' {
+			after_native_test(check_native_edit_history)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'edit-row-hit' {
+			after_native_test(fn () {
+				assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
+				after_native_test(fn () { click_native_edit_row('Second', true) })
+			})
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'edit-activation-paint' {
+			after_native_test(fn () {
+				assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
+				after_native_test(fn () { check_native_activation_paint('Plain row') })
+			})
+			return
+		}
+
+		if os.getenv('VMD_TEST_CASE') == 'inline-code-baseline' {
+			after_native_test(fn () {
+				mut app := (unsafe { desktop }).current()
+				heading := app.preview.headings.filter(it.label == 'Writing your own app.php')[0] or {
+					panic('Missing code heading')
+				}
+				app.jump(heading.range)
+				after_native_test(check_native_inline_code_baseline)
+			})
+			return
+		}
+
+		if os.getenv('VMD_TEST_CASE') == 'copy-code' {
+			after_native_test(check_native_copy_code)
+			return
+		}
+
+		if os.getenv('VMD_TEST_CASE') == 'reader-scroll' {
+			after_native_test(check_native_reader_scroll)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'block-edit' {
+			after_native_test(fn () {
+				assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
+				after_native_test(fn () { advance_native_block_edit(0, 50) })
+			})
+			return
+		}
 		if os.getenv('VMD_TEST_CASE') == 'nested-list' {
 			after_native_test(check_native_nested_list)
 			return
 		}
 		if os.getenv('VMD_TEST_CASE') == 'move-list' {
 			after_native_test(check_native_move_list)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'tree-double-click' {
+			after_native_test(check_native_tree_double_click)
 			return
 		}
 		if os.getenv('VMD_TEST_CASE') == 'file-tree' {
@@ -77,6 +151,398 @@ $if desktop_ui_test ? {
 			return
 		}
 		run_welcome_open_test()
+	}
+
+	fn check_native_about() {
+		handle := ui.native_window_handle()
+		assert C.vmd_test_select_language(true)
+		assert C.vmd_test_click_mode(handle, c'source')
+		after_native_test(fn () {
+			app := (unsafe { desktop }).current()
+			editor := native_text_view(app.editor_text_id()) or { panic('missing Source editor') }
+			ui.text_area_set_caret(app.editor_text_id(), 0)
+			assert C.vmd_test_insert_text(ui.native_window_handle(), editor, c'Draft ')
+			assert app.dirty()
+			assert C.vmd_test_open_about(true)
+			after_native_test(fn () {
+				window := unsafe { desktop }
+				assert window.about_open
+				handle := ui.native_window_handle()
+				version := 'Version ${vmarkdown.version}'
+				date := about_release_date(false)
+				assert C.vmd_test_about_contents(handle, version.str, date.str), 'Expected About with ${version} and ${date}.'
+				assert C.vmd_test_select_language(false)
+				after_native_test(fn () {
+					window := unsafe { desktop }
+					assert window.about_open && C.vmd_test_open_about(false)
+					handle := ui.native_window_handle()
+					version := '版本 ${vmarkdown.version}'
+					date := about_release_date(true)
+					assert C.vmd_test_about_contents(handle, version.str, date.str), 'Expected About with ${version} and ${date}.'
+					C.vmd_test_press_text_key(handle, c'\x1b', 53, false)
+					after_native_test(fn () {
+						window := unsafe { desktop }
+						app := window.current()
+						assert !window.about_open && app.mode == .source && app.dirty()
+						assert app.source == 'Draft Original\n'
+						assert ui.text(app.editor_text_id()) == app.source
+						println('PASS: Native About menu, branding and copyright in both languages, with unsaved Source restored.')
+						exit(0)
+					})
+				})
+			})
+		})
+	}
+
+	fn check_native_inline_code_baseline() {
+		handle := ui.native_window_handle()
+		delta := C.vmd_test_baseline_delta(handle, c'Writing your own', c'app.php')
+		assert delta <= 1.5, 'Inline code and heading text must share the visible baseline.'
+		println('PASS: Native inline code and heading baseline.')
+		exit(0)
+	}
+
+	fn check_native_copy_code() {
+		handle := ui.native_window_handle()
+		mut app := (unsafe { desktop }).current()
+		assert app.uses_reader_pages()
+		assert C.vmd_test_copy_code(handle, c'document:component:code:0:copy', c'first()')
+		assert (app.copied_code_block or { -1 }) == 0
+		title := app.preview.headings.filter(it.label == 'Second snippet')[0] or { panic('Missing snippet heading') }
+		app.jump(title.range)
+		after_native_test(fn () {
+			handle := ui.native_window_handle()
+			mut app := (unsafe { desktop }).current()
+			assert app.uses_reader_pages()
+			assert C.vmd_test_copy_code(handle, c'document:component:code:1:copy', c'if ready {\n\tsecond()\n}')
+			assert (app.copied_code_block or { -1 }) == 1
+			assert C.vmd_test_click_mode(handle, c'edit')
+			title := app.preview.headings.filter(it.label == 'Second snippet')[0] or { panic('Missing snippet heading in Edit') }
+			app.jump(title.range)
+			after_native_test(fn () {
+				handle := ui.native_window_handle()
+				app := (unsafe { desktop }).current()
+				assert app.mode == .edit
+				assert C.vmd_test_copy_code(handle, c'document:component:code:1:copy', c'if ready {\n\tsecond()\n}')
+				assert (app.copied_code_block or { -1 }) == 1
+				println('PASS: Native code copy clicks in Read and Edit, including a later page and tab indentation.')
+				exit(0)
+			})
+		})
+	}
+
+	fn check_native_tracked_deletion() {
+		mut window := unsafe { desktop }
+		assert window.review_action('review:track')
+		mut app := window.current()
+		assert app.review.tracking && app.mode == .edit
+		app.set_source_caret('Keep x'.len)
+		app.prepare_visual_editor()
+		ui.refresh()
+		after_native_test(fn () {
+			mut app := (unsafe { desktop }).current()
+			app.restore_visual_selection()
+			assert ui.focused_text_area_id() == app.visual_id()
+			C.vmd_test_press_text_key(ui.native_window_handle(), c'\x7f', 51, false)
+			after_native_test(fn () {
+				mut app := (unsafe { desktop }).current()
+				assert app.review.tracking && app.mode == .edit
+				assert app.source == 'Keep x.\n'
+				assert os.read_file(app.path) or { panic(err) } == 'Keep x.\n'
+				entry := app.review.entries[0]
+				assert entry.anchor.exact == 'x' && entry.replacement == '' && entry.state == .pending
+				assert app.source_caret() == 'Keep '.len
+				editor := native_text_view(app.visual_id()) or { panic('missing tracked editor') }
+				assert C.vmd_test_has_struck_text(editor, c'x', review_deletion_accent(desktop_is_dark()))
+				C.vmd_test_press_text_key(ui.native_window_handle(), c'\x7f', 51, false)
+				after_native_test(fn () {
+					app := (unsafe { desktop }).current()
+					assert app.review.entries[0].anchor.exact == ' x'
+					assert app.source == 'Keep x.\n' && app.source_caret() == 'Keep'.len
+					editor := native_text_view(app.visual_id()) or { panic('missing tracked editor') }
+					assert C.vmd_test_has_struck_text(editor, c'x', review_deletion_accent(desktop_is_dark()))
+					C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
+					after_native_test(check_native_tracked_deletion_shortcuts)
+				})
+			})
+		})
+	}
+
+	fn check_native_tracked_deletion_shortcuts() {
+		app := (unsafe { desktop }).current()
+		assert app.review.entries[0].anchor.exact == 'x'
+		C.vmd_test_press_command_key(ui.native_window_handle(), c'Z', 6, true)
+		after_native_test(fn () {
+			app := (unsafe { desktop }).current()
+			assert app.review.entries[0].anchor.exact == ' x', 'Command-Shift-Z should redo the tracked deletion.'
+			C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
+			after_native_test(fn () {
+				app := (unsafe { desktop }).current()
+				assert app.review.entries[0].anchor.exact == 'x'
+				C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
+				after_native_test(fn () {
+					app := (unsafe { desktop }).current()
+					assert app.review.entries.len == 0, 'Undoing the last tracked deletion should clear the pending revision.'
+					assert app.source == 'Keep x.\n'
+					C.vmd_test_press_command_key(ui.native_window_handle(), c'Z', 6, true)
+					after_native_test(check_native_tracked_deletion_undo)
+				})
+			})
+		})
+	}
+
+	fn check_native_tracked_deletion_undo() {
+		mut window := unsafe { desktop }
+		mut app := window.current()
+		assert app.review.entries[0].anchor.exact == 'x'
+		app.set_source_caret('Keep x.'.len)
+		app.restore_visual_selection()
+		editor := native_text_view(app.visual_id()) or { panic('missing tracked editor') }
+		assert C.vmd_test_insert_text(ui.native_window_handle(), editor, c' New')
+		after_native_test(fn () {
+			mut window := unsafe { desktop }
+			mut app := window.current()
+			assert app.review.tracking && app.source == 'Keep x. New\n'
+			assert app.source_caret() == 'Keep x. New'.len
+			editor := native_text_view(app.visual_id()) or { panic('missing tracked editor') }
+			assert C.vmd_test_has_struck_text(editor, c'x', review_deletion_accent(desktop_is_dark()))
+			assert !C.vmd_test_has_struck_text(editor, c'New', review_deletion_accent(desktop_is_dark()))
+			assert os.read_file(app.path) or { panic(err) } == 'Keep x.\n'
+			id := app.review.entries[0].id
+			window.perform_review_action(mut app, 'review:accept:${id}') or { panic(err) }
+			assert os.read_file(app.path) or { panic(err) } == 'Keep .\n'
+			assert app.source == 'Keep . New\n'
+			println('PASS: Native tracked deletion stays struck through across Backspace, undo and continued typing until accepted.')
+			exit(0)
+		})
+	}
+
+	fn check_native_activation_paint(text string) {
+		mut app := (unsafe { desktop }).current()
+		frame := app.content_frame(ui.bounds())
+		layout := app.preview_layout(frame.width)
+		item := layout.items.filter(it.kind == .text && it.text.trim_space() == text)[0] or {
+			panic('Missing fixture run ${text}')
+		}
+		if text == 'Wrap target' {
+			index := visual_navigation_block(app.preview.visual_blocks, item) or { panic('Missing wrapped block') }
+			assert layout.lines[item.line].rendered_start > app.preview.visual_blocks[index].range.start
+		}
+		line := layout.lines[item.line].frame
+		handle := ui.native_window_handle()
+		assert C.vmd_test_activation_delta(handle, &char(text.str), true) == 0
+		scroll := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
+		C.vmd_test_click_document_point(handle, frame.x + frame.width - 30,
+			frame.y + line.y + line.height / 2 - scroll)
+		after_native_test(fn [text, scroll] () {
+			app := (unsafe { desktop }).current()
+			assert app.visual_text().contains(text) && ui.focused_text_area_id() == app.visual_id()
+			assert ui.scroll_offset(ui.text_view_scroll_id(preview_id)) == scroll
+			delta := C.vmd_test_activation_delta(ui.native_window_handle(), &char(text.str), false)
+			assert delta <= 1.0
+			next := match text {
+				'Plain row' { 'app.php' }
+				'app.php' { 'Heading freeze' }
+				'Heading freeze' { 'Wrap target' }
+				else { '' }
+			}
+			if next != '' {
+				check_native_activation_paint(next)
+				return
+			}
+			println('PASS: Plain, inline code, heading and wrapped glyphs stay in place when Edit activates their rows.')
+			exit(0)
+		})
+	}
+
+	fn click_native_edit_row(text string, right bool) {
+		mut app := (unsafe { desktop }).current()
+		frame := app.content_frame(ui.bounds())
+		layout := app.preview_layout(frame.width)
+		item := layout.items.filter(it.kind == .text && it.text == text)[0] or {
+			panic('Missing test row ${text}')
+		}
+		line := layout.lines[item.line].frame
+		x := if right { frame.x + frame.width - 30 } else { frame.x + 12 }
+		y := frame.y + line.y + line.height / 2 - ui.scroll_offset(ui.text_view_scroll_id(preview_id))
+		C.vmd_test_click_document_point(ui.native_window_handle(), x, y)
+		after_native_test(fn [text, right] () {
+			app := (unsafe { desktop }).current()
+			assert app.visual_text() == text, 'Clicking beside the text should activate ${text}.'
+			assert ui.focused_text_area_id() == app.visual_id()
+			start := app.source.index(text) or { panic('Missing fixture text') }
+			caret := if right { text.len } else { 0 }
+			assert app.source_caret() == start + caret
+			assert desktop_text_selection(app.visual_id(), text) == ui.TextSelection{ caret, caret }
+			if right {
+				click_native_edit_row('Third', false)
+				return
+			}
+			println('PASS: Native Edit places the caret at either end when clicking beside text on an inactive row.')
+			exit(0)
+		})
+	}
+
+	fn check_native_edit_history() {
+		handle := ui.native_window_handle()
+		assert C.vmd_test_click_mode(handle, c'edit')
+		mut app := (unsafe { desktop }).current()
+		assert app.mode == .edit && !app.review.tracking && app.source == '- First'
+		app.set_source_caret(app.source.len)
+		app.prepare_visual_editor()
+		ui.refresh()
+		after_native_test(fn () {
+			handle := ui.native_window_handle()
+			app := (unsafe { desktop }).current()
+			app.restore_visual_selection()
+			C.vmd_test_press_text_key(handle, c'\r', 36, false)
+			after_native_test(fn () {
+				handle := ui.native_window_handle()
+				app := (unsafe { desktop }).current()
+				assert app.source == '- First\n- ' && app.current_blank() != none
+				editor := native_text_view(app.visual_id()) or { panic('missing empty list item') }
+				assert C.vmd_test_insert_text(handle, editor, c'中文🙂')
+				after_native_test(check_native_edit_history_shortcuts)
+			})
+		})
+	}
+
+	fn check_native_edit_history_shortcuts() {
+		handle := ui.native_window_handle()
+		app := (unsafe { desktop }).current()
+		assert app.source == '- First\n- 中文🙂'
+		C.vmd_test_press_command(handle, c'z', 6)
+		assert app.source == '- First\n- ' && app.current_blank() != none
+		C.vmd_test_press_command(handle, c'z', 6)
+		assert app.source == '- First' && app.source_caret() == '- First'.len
+		C.vmd_test_press_command_key(handle, c'Z', 6, true)
+		assert app.source == '- First\n- ' && app.current_blank() != none
+		C.vmd_test_press_command_key(handle, c'Z', 6, true)
+		assert app.source == '- First\n- 中文🙂' && app.source_caret() == app.source.len
+		assert os.read_file(app.path) or { panic(err) } == '- First'
+		println('PASS: Native Command-Z and Command-Shift-Z undo and redo ordinary Edit across list continuation and Unicode input.')
+		exit(0)
+	}
+
+	fn check_native_edit_chrome() {
+		handle := ui.native_window_handle()
+		mut app := (unsafe { desktop }).current()
+		assert ui.text('status') == app.footer_status()
+		app.set_source_caret('# Heading'.len)
+		assert C.vmd_test_click_mode(handle, c'edit')
+		after_native_test(fn () {
+			window := unsafe { desktop }
+			app := window.current()
+			id := app.visual_id()
+			editor := native_text_view(id) or { panic('missing heading editor') }
+			assert C.vmd_test_insert_text(ui.native_window_handle(), editor, c'字')
+			assert app.visual_text() == 'Heading字'
+			assert app.source_caret() == '# Heading字'.len
+			assert window.edit_chrome_pending && window.edit_chrome.outline
+			after_native_test(fn () { check_native_edit_chrome_update(20) })
+		})
+	}
+
+	fn check_native_edit_chrome_update(retries int) {
+		handle := ui.native_window_handle()
+		app := (unsafe { desktop }).current()
+		view := macos.msg_id(macos.Id(handle), 'contentView')
+		heading := find_native_view(view, 'heading:0', false) or { panic('missing outline row') }
+		if macos.utf8_string(macos.msg_id(heading, 'accessibilityLabel')) != 'Heading字'
+			|| ui.text('status') != tr(.unsaved) {
+			assert retries > 0, 'The deferred outline or unsaved indicator did not update.'
+			after_native_test(fn [retries] () { check_native_edit_chrome_update(retries - 1) })
+			return
+		}
+		C.vmd_test_press_text_key(handle, c'\r', 36, false)
+		after_native_test(fn () {
+			handle := ui.native_window_handle()
+			app := (unsafe { desktop }).current()
+			editor := native_text_view(app.visual_id()) or { panic('missing paragraph editor') }
+			assert C.vmd_test_insert_text(handle, editor, c'正文')
+			assert app.source.starts_with('# Heading字\n\n正文')
+			assert app.visual_text() == '正文'
+			assert app.source_caret() == '# Heading字\n\n正文'.len
+			assert app.visual.metrics.caret_rows.len == 1
+			after_native_test(check_native_wrapped_paragraph)
+		})
+	}
+
+	fn check_native_wrapped_paragraph() {
+		handle := ui.native_window_handle()
+		app := (unsafe { desktop }).current()
+		editor := native_text_view(app.visual_id()) or { panic('missing paragraph editor after insertion') }
+		tail := ' wrapped prose'.repeat(24)
+		assert C.vmd_test_insert_text(handle, editor, &char(tail.str))
+		assert app.visual_text() == '正文' + tail
+		assert app.visual.metrics.caret_rows.len > 1
+		assert app.source_caret() == '# Heading字\n\n正文'.len + tail.len
+		assert app.source.ends_with('\n\nBody.\n')
+		println('PASS: Native edit updates the heading and footer, then types and wraps in a new paragraph.')
+		exit(0)
+	}
+
+	fn check_native_reader_scroll() {
+		mut app := (unsafe { desktop }).current()
+		assert app.uses_reader_pages()
+		pages := app.reader_pages.pages.len
+		assert pages > 60
+		assert app.reader_pages.cache.len < 10
+		assert app.reader_layout == none
+		advance_native_reader(1)
+	}
+
+	fn advance_native_reader(step int) {
+		mut app := (unsafe { desktop }).current()
+		frame := app.content_frame(ui.bounds())
+		scroll := ui.text_view_scroll_id(preview_id)
+		ui.scroll_to_offset(scroll, frame.height * f64(step) * 0.8)
+		app.track_preview_scroll()
+		after_native_test(fn [step] () {
+			mut app := (unsafe { desktop }).current()
+			frame := app.content_frame(ui.bounds())
+			assert app.preview_mount_y > 0
+			layout := app.reader_display_layout(frame)
+			visible := reader_viewport(layout, app.preview_y, frame.height)
+			assert visible.items.any(it.kind == .text && it.frame.y >= app.preview_y
+				&& it.frame.y < app.preview_y + frame.height)
+			assert app.reader_layout == none
+			assert app.reader_pages.weight <= reader_cache_budget
+			if step < 10 {
+				advance_native_reader(step + 1)
+				return
+			}
+			app.select_heading(app.preview.headings.len - 1)
+			after_native_test(fn () {
+				mut app := (unsafe { desktop }).current()
+				frame := app.content_frame(ui.bounds())
+				last := app.preview.headings.last().range
+				layout := app.reader_display_layout(frame)
+				line := layout.range_rect(last.start, last.end) or { panic('Missing last heading') }
+				assert line.y >= app.preview_y - 1 && line.y < app.preview_y + frame.height
+				assert app.reader_pages.cache.len < app.reader_pages.pages.len / 2
+				app.select_heading(0)
+				ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), 0)
+				app.track_preview_scroll()
+				after_native_test(check_native_reader_footnote)
+			})
+		})
+	}
+
+	fn check_native_reader_footnote() {
+		mut app := (unsafe { desktop }).current()
+		scroll := ui.text_view_scroll_id(preview_id)
+		assert ui.scroll_offset(scroll) < 1
+		app.navigate_anchor('#fn-1')
+		after_native_test(fn [scroll] () {
+			assert ui.scroll_offset(scroll) > 1000
+			on_action('back')
+			after_native_test(fn [scroll] () {
+				assert ui.scroll_offset(scroll) < 1
+				println('Native reader scrolling, prefetch, distant outline jump and footnote return passed.')
+				exit(0)
+			})
+		})
 	}
 
 	fn check_native_workspace_search() {
@@ -312,6 +778,37 @@ $if desktop_ui_test ? {
 		})
 	}
 
+	fn check_native_tree_double_click() {
+		mut window := unsafe { desktop }
+		root := os.dir(os.real_path(os.args[1]))
+		path := os.join_path(root, 'Notes', 'Nested.md')
+		assert window.directory.root == root && !window.directory.workspace
+		assert window.documents.len == 1
+		assert window.handle_directory_action(ui.tree_view_toggle_action(directory_tree_id,
+			os.dir(path)))
+		after_native_test(fn [root, path] () {
+			row := ui.tree_view_row_action(directory_tree_id, path)
+			assert C.vmd_test_double_click_tree_row(ui.native_window_handle(), &char(row.str))
+			after_native_test(fn [root, path] () {
+				window := unsafe { desktop }
+				assert window.current().path == path
+				assert window.directory.root == root
+				assert ui.tree_view_selected_ids(window.directory.nodes) == [path]
+				assert window.documents.len == 2
+				row := ui.tree_view_row_action(directory_tree_id, path)
+				assert C.vmd_test_double_click_tree_row(ui.native_window_handle(), &char(row.str))
+				after_native_test(fn [root, path] () {
+					window := unsafe { desktop }
+					assert window.current().path == path
+					assert window.directory.root == root
+					assert window.documents.len == 2
+					println('PASS: Native tree double-click preserves the root and opens only one tab.')
+					exit(0)
+				})
+			})
+		})
+	}
+
 	fn check_native_workspace_tree() {
 		window := unsafe { desktop }
 		root := os.real_path(os.args[1])
@@ -411,7 +908,6 @@ $if desktop_ui_test ? {
 	}
 
 	fn check_native_rendered_edit(path string, original string, caret int, retries int) {
-		handle := ui.native_window_handle()
 		window := unsafe { desktop }
 		app := window.current()
 		editor := native_text_view(app.visual_id())
@@ -423,8 +919,40 @@ $if desktop_ui_test ? {
 			})
 			return
 		}
-		assert C.vmd_test_insert_text(handle, editor or { panic('missing rendered editor') },
-			c'字')
+		ui.text_area_set_selection(app.visual_id(), 0, 2)
+		after_native_test(fn [path, original, caret, selection] () {
+			app := (unsafe { desktop }).current()
+			view := macos.msg_id(macos.Id(ui.native_window_handle()), 'contentView')
+			assert find_native_view(view, 'selection-actions', false) != none
+			location, _ := ui.code_editor_selection_to_native(app.visual_text(), selection)
+			ui.text_area_set_caret(app.visual_id(), location)
+			after_native_test(fn [path, original, caret] () {
+				check_native_collapsed_selection_and_edit(path, original, caret)
+			})
+		})
+	}
+
+	fn check_native_collapsed_selection_and_edit(path string, original string, caret int) {
+		handle := ui.native_window_handle()
+		app := (unsafe { desktop }).current()
+		view := macos.msg_id(macos.Id(handle), 'contentView')
+		assert find_native_view(view, 'selection-actions', false) == none
+		editor := native_text_view(app.visual_id()) or { panic('missing rendered editor') }
+		assert C.vmd_test_mark_text(editor, c'zi')
+		assert visual_has_marked_text()
+		assert ui.text(app.visual_id()) == '中文写作🙂zi'
+		assert app.source == original
+		after_native_test(fn [path, original, caret] () {
+			check_native_commit_marked_text(path, original, caret)
+		})
+	}
+
+	fn check_native_commit_marked_text(path string, original string, caret int) {
+		handle := ui.native_window_handle()
+		app := (unsafe { desktop }).current()
+		assert visual_has_marked_text() && app.source == original
+		editor := native_text_view(app.visual_id()) or { panic('missing marked-text editor') }
+		assert C.vmd_test_insert_text(handle, editor, c'字')
 		assert app.source == original[..caret] + '字' + original[caret..]
 		assert app.source_caret() == caret + '字'.len
 		after_native_test(fn [path, original, caret] () {
@@ -436,13 +964,13 @@ $if desktop_ui_test ? {
 		handle := ui.native_window_handle()
 		app := (unsafe { desktop }).current()
 		editor := native_text_view(app.visual_id()) or { panic('missing rendered editor before undo') }
-		manager := macos.msg_id(editor, 'undoManager')
-		assert macos.msg_bool(manager, 'canUndo'), 'Rendered editor has no native undo action.'
+		assert app.visual.history.undo.len > 0, 'Rendered editor has no undo action.'
 		assert macos.msg_id(macos.Id(handle), 'firstResponder') == editor
 		C.vmd_test_press_command(handle, c'z', 6)
 		assert app.source == original, 'Undo left the paragraph as ${app.visual_text()}. Native text is ${ui.text(app.visual_id())}.'
 		assert app.source_caret() == caret, 'Undo put the caret at ${app.source_caret()} instead of ${caret}.'
 		assert app.visual_text() == '中文写作🙂'
+		assert ui.text(app.visual_id()) == app.visual_text()
 		field := native_text_view(app.visual_id()) or { panic('missing rendered editor') }
 		assert C.vmd_test_insert_text(handle, field, &char(native_saved_text.str))
 		after := original[..caret] + native_saved_text + original[caret..]
@@ -507,6 +1035,44 @@ $if desktop_ui_test ? {
 		assert !reopened.dirty()
 		println('PASS: Native rendered Edit, Source caret, undo, Read, save and reopen.')
 		exit(0)
+	}
+
+	fn advance_native_block_edit(step int, retries int) {
+		handle := ui.native_window_handle()
+		app := unsafe { desktop }.current()
+		id := app.visual_id()
+		if ui.focused_text_area_id() != id {
+			assert retries > 0, 'The rendered block editor did not receive keyboard focus.'
+			after_native_test(fn [step, retries] () { advance_native_block_edit(step, retries - 1) })
+			return
+		}
+		editor := native_text_view(id) or { panic('missing rendered block editor') }
+		match step {
+			0 {
+				assert C.vmd_test_insert_text(handle, editor, c'```v')
+			}
+			2 {
+				assert C.vmd_test_insert_text(handle, editor, c'x := 1')
+			}
+			5 {
+				assert C.vmd_test_insert_text(handle, editor, c'正文')
+			}
+			else { C.vmd_test_press_text_key(handle, c'\r', 36, false) }
+		}
+		if step == 1 {
+			blank := app.current_blank() or { panic('missing empty code field') }
+			assert blank.kind == .code_block
+		} else if step == 3 {
+			assert app.visual_text() == 'x := 1\n'
+		} else if step == 4 {
+			blank := app.current_blank() or { panic('missing body field after the fence') }
+			assert blank.kind == .paragraph
+		} else if step == 5 {
+			assert app.source == '```v\nx := 1\n```\n\n正文'
+			println('Native fence entry, continuation, exit, and following text passed.')
+			exit(0)
+		}
+		after_native_test(fn [step] () { advance_native_block_edit(step + 1, 50) })
 	}
 
 	fn check_native_nested_list() {

@@ -23,6 +23,44 @@ static bool vmd_test_select_language(bool english) {
     return true;
 }
 
+static bool vmd_test_open_about(bool english) {
+    NSMenu *bar = NSApp.mainMenu;
+    if (bar.numberOfItems == 0) return false;
+    NSMenu *appMenu = [bar itemAtIndex:0].submenu;
+    NSMenuItem *item = [appMenu itemWithTitle:english ? @"About VMarkdown" : @"关于 VMarkdown"];
+    if (!item || !item.enabled || [appMenu indexOfItem:item] != 0) return false;
+    [appMenu performActionForItemAtIndex:0];
+    return true;
+}
+
+static bool vmd_test_about_contents(void *handle, const char *version, const char *date) {
+    NSWindow *window = handle;
+    NSView *page = vmd_test_view(window.contentView, @"about-page");
+    if (!page) {
+        fprintf(stderr, "Missing About page view.\n");
+        return false;
+    }
+    NSImageView *logo = (NSImageView *)vmd_test_view(page, @"about-logo");
+    NSTextField *product = (NSTextField *)vmd_test_view(page, @"about-wordmark");
+    NSTextField *build = (NSTextField *)vmd_test_view(page, @"about-version");
+    NSTextField *release = (NSTextField *)vmd_test_view(page, @"about-release");
+    NSTextField *powered = (NSTextField *)vmd_test_view(page, @"about-powered");
+    NSTextField *copyright = (NSTextField *)vmd_test_view(page, @"about-copyright");
+    BOOL valid = [logo isKindOfClass:NSImageView.class] && logo.image.isValid
+        && [product.stringValue isEqualToString:@"VMarkdown"]
+        && [build.stringValue isEqualToString:[NSString stringWithUTF8String:version]]
+        && (*date ? [release.stringValue isEqualToString:[NSString stringWithUTF8String:date]] : release == nil)
+        && [powered.stringValue isEqualToString:@"Powered by vlang & ui"]
+        && [copyright.stringValue isEqualToString:@"© Bullsoft.org"]
+        && NSMinY(copyright.frame) > NSMaxY(powered.frame);
+    if (!valid) {
+        NSLog(@"About image %@; wordmark %@; version %@; date %@; credits %@; copyright %@ at %.1f (after %.1f)",
+            logo.image, product.stringValue, build.stringValue, release.stringValue, powered.stringValue,
+            copyright.stringValue, NSMinY(copyright.frame), NSMaxY(powered.frame));
+    }
+    return valid;
+}
+
 static bool vmd_test_mode_labels(void *handle, bool english) {
     NSWindow *window = handle;
     NSView *modes = vmd_test_view(window.contentView, @"modes");
@@ -61,13 +99,18 @@ static bool vmd_test_click_mode(void *handle, const char *mode) {
     return true;
 }
 
-static void vmd_test_press_command(void *handle, const char *keyText, unsigned short keyCode) {
+static void vmd_test_press_command_key(void *handle, const char *keyText, unsigned short keyCode, bool shift) {
     NSWindow *window = handle;
     [window makeKeyAndOrderFront:nil];
     NSString *characters = [NSString stringWithUTF8String:keyText];
     NSEvent *key = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
-        modifierFlags:NSEventModifierFlagCommand timestamp:NSProcessInfo.processInfo.systemUptime
+        modifierFlags:(NSEventModifierFlagCommand | (shift ? NSEventModifierFlagShift : 0))
+        timestamp:NSProcessInfo.processInfo.systemUptime
         windowNumber:window.windowNumber context:nil characters:characters
         charactersIgnoringModifiers:characters isARepeat:NO keyCode:keyCode];
     [NSApp sendEvent:key];
+}
+
+static void vmd_test_press_command(void *handle, const char *keyText, unsigned short keyCode) {
+    vmd_test_press_command_key(handle, keyText, keyCode, false);
 }

@@ -1,5 +1,16 @@
 # VMarkdown for macOS
 
+## Download
+
+**VMarkdown-Desktop requires macOS 15.0 or later.** Download the ZIP for your Mac
+from [GitHub Releases](https://github.com/guweigang/vmarkdown/releases), then
+unzip it and open `VMarkdown-Desktop.app`.
+
+- **Apple Silicon (M-series)** — `VMarkdown-Desktop-macos-arm64.zip`
+- **Intel** — `VMarkdown-Desktop-macos-x64.zip`
+
+## Using VMarkdown
+
 The native file picker can open several Markdown documents. Use the glass tabs
 at the top to switch files. On macOS, Command-T creates a blank tab and
 Command-W closes the current tab. Use Ctrl-T and Ctrl-W on Windows and Linux.
@@ -25,6 +36,11 @@ with disabled rows.
   tab. If the file already has a tab, VMarkdown switches to it.
 - **Source** (Command-3) edits the original Markdown with syntax highlighting
   and line numbers. The three views share the document and caret position.
+
+In **Edit**, undo with **Command-Z** on macOS or **Ctrl-Z** on Windows and
+Linux. Redo with **Command-Shift-Z** on macOS or **Ctrl-Y** or **Ctrl-Shift-Z**
+on Windows and Linux. This also works when an edit moves the caret to another
+block, such as pressing Enter to add a list item.
 
 Select text in Edit to show **Bold**, **Italic**, **Underline**,
 **Strikethrough**, **Inline Code**, and **Copy**. Use Command-B, Command-I,
@@ -96,6 +112,7 @@ editable range in Markdown.
   Revisit a suggested passage to refine it. **Accept** applies it to Markdown
   and **Reject** closes it without applying it. Read and Source show the
   accepted text. Source is read-only while tracking is enabled.
+  The same Undo and Redo shortcuts apply to pending changes while editing.
 - Exchange the Markdown and its adjacent `<name>.md.review.json` together.
   **Review → Refresh Document and Review Records** reads the exchanged records
   and refreshes a clean Markdown buffer.

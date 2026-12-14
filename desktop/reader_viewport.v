@@ -22,9 +22,12 @@ fn reader_viewport(layout ui.TextViewLayout, offset f64, height f64) ui.TextView
 }
 
 fn (mut app Desktop) track_preview_scroll() {
+	if app.reader_scroll != none {
+		return
+	}
 	app.preview_y = ui.scroll_offset(ui.text_view_scroll_id(preview_id))
 	height := app.content_frame(ui.bounds()).height
-	if math.abs(app.preview_y - app.preview_mount_y) > height / 2 || app.rendered_selection() != none {
+	if app.uses_reader_pages() || math.abs(app.preview_y - app.preview_mount_y) > height / 2 || app.rendered_selection() != none {
 		ui.request_refresh()
 	}
 }
@@ -34,4 +37,13 @@ fn (mut app Desktop) track_source_scroll(id string) {
 	if math.abs(app.editor_y - app.editor_mount_y) > app.content_frame(ui.bounds()).height / 2 {
 		ui.request_refresh()
 	}
+}
+
+fn reader_top_line(layout ui.TextViewLayout, offset f64) ?ui.TextViewLine {
+	for line in layout.lines {
+		if line.container == -1 && line.rendered_start >= 0 && line.frame.y + line.frame.height > offset {
+			return line
+		}
+	}
+	return none
 }
