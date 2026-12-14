@@ -761,6 +761,12 @@ Available example payloads for the `vmarkdown` diagram schema:
 editing with syntax highlighting, a preview, a heading outline, and footnote
 navigation.
 
+**VMarkdown-Desktop requires macOS 15.0 or later.** Choose the ZIP for your Mac
+from [GitHub Releases](https://github.com/guweigang/vmarkdown/releases).
+
+- **Apple Silicon (M-series)** — `VMarkdown-Desktop-macos-arm64.zip`
+- **Intel** — `VMarkdown-Desktop-macos-x64.zip`
+
 ## Interactive Preview
 
 `preview(markdown)!` and `preview_file(path)!` open a lightweight full-screen `term.ui` viewer.
