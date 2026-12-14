@@ -84,6 +84,7 @@ try {
         [void][SearchProbe]::PutText($query, 0x00C2, [IntPtr]1, '匹配')
         $hit = Wait-Until { [SearchProbe]::Find($root, 'UI2Container', '未保存匹配') } 'Unsaved text did not appear in results.'
         [void](Wait-Until { [SearchProbe]::Find($root, 'STATIC', 'Saved 中文.md') } 'The disk result was not grouped under its file.')
+        [void](Wait-Until { [SearchProbe]::Find($root, 'STATIC', '2 matches') } 'Disk results for the unsaved tab were not replaced.')
         [void][SearchProbe]::Message($hit, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
         [void](Wait-Until {
             $h = [SearchProbe]::Focus($root)

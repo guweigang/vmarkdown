@@ -129,6 +129,9 @@ fn workspace_search_disk_and_buffers(input WorkspaceSearchInput, cancel chan boo
 	process.set_redirect_stdio()
 	process.run()
 	defer {
+		$if windows {
+			close_windows_rg_pipes(process)
+		}
 		process.close()
 	}
 	if process.pid <= 0 {
@@ -145,7 +148,7 @@ fn workspace_search_disk_and_buffers(input WorkspaceSearchInput, cancel chan boo
 			stopped = true
 			break
 		}
-		chunk := process.stdout_read()
+		chunk := $if windows { windows_rg_stdout(process) } $else { process.stdout_read() }
 		if chunk != '' {
 			pending += chunk
 			mut consumed := 0

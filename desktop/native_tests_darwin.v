@@ -123,7 +123,31 @@ $if desktop_ui_test ? {
 			assert app.editor_selection.anchor == '# Draft\n\n未保存匹配，'.runes().len
 			assert app.editor_selection.caret == app.editor_selection.anchor + 2
 			assert os.read_file(app.path) or { panic(err) } == '# Draft\n\n磁盘匹配\n'
-			println('PASS: Command-Shift-F, grouped disk and unsaved matches, and exact Source selection.')
+			C.vmd_test_search_shortcut(ui.native_window_handle())
+			after_native_test(fn () {
+				open_native_disk_search_hit(80)
+			})
+		})
+	}
+
+	fn open_native_disk_search_hit(tries int) {
+		window := unsafe { desktop }
+		if window.search.running || window.search.result.hits.len < 3 {
+			assert tries > 0, 'The retained search did not return the saved document.'
+			after_native_test(fn [tries] () {
+				open_native_disk_search_hit(tries - 1)
+			})
+			return
+		}
+		assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-hit:2')
+		after_native_test(fn () {
+			window := unsafe { desktop }
+			app := window.current()
+			assert app.title() == 'Saved 中文.md' && app.mode == .source
+			assert app.editor_selection.anchor == '# Saved\n\n磁盘'.runes().len
+			assert app.editor_selection.caret == app.editor_selection.anchor + 2
+			assert window.documents.len == 2
+			println('PASS: Command-Shift-F, grouped disk and unsaved matches, opening a new tab, and exact Source selection.')
 			exit(0)
 		})
 	}
