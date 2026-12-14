@@ -101,6 +101,10 @@ fn test_visual_list_tab_nests_the_next_item_and_empty_returns_leave_one_level() 
 		assert app.source == stem + '\n' + sibling
 		assert app.enter_visual_blank(app.current_blank()?)
 		assert app.source == stem + exit
+		if parent.starts_with('>') {
+			assert app.current_blank()?.exit_at >= 0
+			assert app.enter_visual_blank(app.current_blank()?)
+		}
 		assert app.current_blank()?.exit_at == -1
 	}
 }
@@ -304,7 +308,7 @@ fn test_visual_return_opens_and_leaves_fenced_code() {
 	app.type_in_visual_blank(blank, 'x := 1', 6)
 	assert app.source == '```v\nx := 1\n```'
 	block := app.preview.visual_blocks[app.visual.active]
-	assert app.leave_visual_fence(block.spans[0].source_start, block.spans.last().source_end)
+	assert app.leave_visual_fence(block.fence_end)
 	app.type_in_visual_blank(app.current_blank()?, 'after', 5)
 	assert app.source.ends_with('\n```\n\nafter')
 }
@@ -463,5 +467,89 @@ fn test_new_code_block_double_return_exits_and_preserves_line_endings() {
 		app.type_in_visual_blank(blank, '正文', 2)
 		assert app.source == prefix + [opening, line, '```', '', '正文'].join(newline)
 		assert app.source_caret() == app.source.len
+	}
+}
+
+fn test_visual_nested_quote_leaves_one_level_at_a_time_with_crlf() {
+	mut app := Desktop{ mode: .edit, source: '> > 内层\r\n\r\n后文' }
+	app.update_preview()!
+	assert app.continue_visual_block(app.preview.visual_blocks[0])
+	assert app.source.starts_with('> > 内层\r\n> >\r\n> > ')
+	assert app.enter_visual_blank(app.current_blank()?)
+	assert app.current_blank()?.exit_at >= 0
+	app.type_in_visual_blank(app.current_blank()?, '外层', 2)
+	assert app.source.contains('\r\n> 外层\r\n')
+	assert app.continue_visual_block(app.preview.visual_blocks[app.visual.active])
+	assert app.enter_visual_blank(app.current_blank()?)
+	app.type_in_visual_blank(app.current_blank()?, '正文', 2)
+	assert app.source.contains('\r\n正文\r\n\r\n后文')
+	assert !app.source.replace('\r\n', '').contains('\n')
+}
+
+fn test_visual_quoted_fence_returns_to_its_parent_quote() {
+	mut app := Desktop{ mode: .edit, source: '> ' + visual_prose_source('```php') + '\r\n\r\n尾段' }
+	app.update_preview()!
+	app.visual.active = 0
+	assert app.apply_visual_enter('```php', 6)
+	assert app.current_blank()?.kind == .code_block
+	app.type_in_visual_blank(app.current_blank()?, 'echo 1;', 7)
+	assert app.source.starts_with('> ```php\r\n> echo 1;\r\n> ```')
+	assert app.apply_visual_enter('echo 1;', 7)
+	assert app.apply_visual_enter('echo 1;\n', 8)
+	assert app.current_blank()?.exit_at >= 0
+	app.type_in_visual_blank(app.current_blank()?, '仍是引用', 4)
+	assert app.source.contains('\r\n> 仍是引用\r\n')
+	assert !app.source.replace('\r\n', '').contains('\n')
+}
+
+fn test_enter_uses_the_enclosing_list_for_a_second_paragraph_without_a_marker() {
+	source := '- 项目第一段\n\n  项目第二段'
+	mut app := Desktop{ source: source, mode: .edit }
+	app.update_preview()!
+	app.set_source_caret(source.len)
+	app.visual.active = app.block_for_source()?
+	assert app.visual_text() == '项目第二段'
+	assert app.apply_visual_enter('项目第二段', 5)
+	assert app.source == source + '\n- '
+	blank := app.current_blank()?
+	assert blank_list_context(blank) != none
+	app.type_in_visual_blank(blank, '兄弟项', 3)
+	assert app.source == source + '\n- 兄弟项'
+}
+
+fn test_editor_structure_keeps_literal_list_markers_inside_code() {
+	source := '> > 引用\n> >\n> > ```text\n> > - literal\n> > ```'
+	mut app := Desktop{ source: source, mode: .edit }
+	app.update_preview()!
+	start := source.index('- literal')?
+	index := app.preview.structure.at(start)?
+	assert app.preview.structure.nodes[index].kind == .code_block
+	assert app.preview.structure.ancestor(index, [.list_item]) == none
+	inner := app.preview.structure.ancestor(index, [.blockquote])?
+	assert app.preview.structure.ancestor(app.preview.structure.nodes[inner].parent, [.blockquote]) != none
+	app.set_source_caret(start + '- literal'.len)
+	app.visual.active = app.block_for_source()?
+	assert app.apply_visual_enter('- literal', '- literal'.len)
+	assert app.source == source.replace('- literal\n', '- literal\n> > \n')
+}
+
+fn test_indented_code_return_exits_before_following_prose() {
+	for newline in ['\n', '\r\n'] {
+		code := '# 标题' + newline.repeat(2) + '\tfirst' + newline + '\t  second'
+		following := newline.repeat(2) + 'Next paragraph'
+		mut app := Desktop{ source: code + following, mode: .edit }
+		app.update_preview()!
+		app.visual.active = 1
+		block := app.preview.visual_blocks[1]
+		assert block.kind == .code_block && !block.fenced_code
+		committed := app.visual_text()
+		assert !app.enter_visual_code(block, committed, committed.len)
+		draft := committed + '\n  '
+		assert app.enter_visual_code(block, draft, draft.len)
+		blank := app.current_blank()?
+		assert blank.kind == .paragraph
+		app.type_in_visual_blank(blank, '正文', 2)
+		assert app.source == code + newline.repeat(2) + '正文' + following
+		assert app.source_caret() == code.len + newline.len * 2 + '正文'.len
 	}
 }

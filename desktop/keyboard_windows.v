@@ -32,7 +32,8 @@ fn handle_native_text_shortcut(event ui.KeyEvent) {
 	}
 	if !event.ctrl && !event.alt && !event.cmd {
 		control := C.vmd_windows_focused_control()
-		if handle_slash_key(event.code, event.shift) {
+		if (!event.shift && handle_workspace_search_key(event.code))
+			|| handle_slash_key(event.code, event.shift) {
 			character := match event.code {
 				.tab { 9 }
 				.enter, .kp_enter { 13 }

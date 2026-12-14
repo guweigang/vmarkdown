@@ -7,6 +7,9 @@ struct VisualBlock {
 	kind        ui.TextViewNodeKind
 	spans       []ui.TextViewSpan // Markdown source bytes paired with preview bytes
 	code_prefix string
+	fenced_code bool
+	fence_end   int = -1
+	fence_start int = -1
 	html_text   bool
 }
 
@@ -57,6 +60,9 @@ fn pair_visual_blocks(a ui.TextViewNode, b ui.TextViewNode, markdown ui.TextView
 					kind:        .code_block
 					spans:       spans
 					code_prefix: markdown.source[line_start..start]
+					fenced_code: a.fenced
+					fence_end:   visual_closed_fence(markdown.source, a)
+					fence_start: if a.fenced { a.source_start } else { -1 }
 				}
 			}
 			return

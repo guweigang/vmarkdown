@@ -34,7 +34,7 @@ To use or develop the V library from source, check out the desired release tag
 and run the tests and example from the repository root:
 
 ```sh
-git clone --branch v0.3.1 https://github.com/guweigang/vmarkdown.git
+git clone --branch v0.4.0 https://github.com/guweigang/vmarkdown.git
 cd vmarkdown
 v test src
 v run examples/basic.v
@@ -760,6 +760,12 @@ Available example payloads for the `vmarkdown` diagram schema:
 [VMarkdown](desktop/README.md) uses vlang/ui for tabbed Markdown
 editing with syntax highlighting, a preview, a heading outline, and footnote
 navigation.
+
+**VMarkdown-Desktop requires macOS 15.0 or later.** Choose the ZIP for your Mac
+from [GitHub Releases](https://github.com/guweigang/vmarkdown/releases).
+
+- **Apple Silicon (M-series)** — `VMarkdown-Desktop-macos-arm64.zip`
+- **Intel** — `VMarkdown-Desktop-macos-x64.zip`
 
 ## Interactive Preview
 

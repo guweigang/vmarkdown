@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#071018" />
     <meta
       name="description"
-      content="vmarkdown is a fast, typed Markdown parser for V with stable ASTs, terminal rendering, and native diagram support."
+      content="VMarkdown Desktop edits and reviews Markdown on macOS and Windows. vmarkdown also provides a terminal editor and a typed Markdown parser for V."
     />
     <title>vmarkdown — Markdown, structured for V</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -23,11 +23,12 @@
 
     <header class="site-header">
       <a class="wordmark" href="#top" aria-label="vmarkdown home">
-        <span class="brand-mark" aria-hidden="true"><img src="../assets/vmarkdown_brand.png" alt="" /></span>
+        <span class="brand-mark" aria-hidden="true"><img src="../assets/vmarkdown_logo.png" alt="" /></span>
         <span><strong>v</strong>markdown</span>
       </a>
       <nav class="nav" aria-label="Primary navigation">
-        <a href="#editor">Editor</a>
+        <a href="#desktop">Desktop</a>
+        <a href="#editor">Terminal</a>
         <a href="#features">Features</a>
         <a href="#diagrams">Diagrams</a>
       </nav>
@@ -43,12 +44,11 @@
           <div class="eyebrow"><span class="status-dot"></span> V-native Markdown toolkit</div>
           <h1>Markdown,<br /><span>structured for V.</span></h1>
           <p class="hero-lede">
-            Parse Markdown into a typed AST — or open the cross-platform editor binary and work
-            directly in Terminal, Markdown, HTML, and AST views.
+            Edit and review Markdown in VMarkdown Desktop, work in the terminal, or parse a typed AST in V.
           </p>
           <div class="hero-actions">
-            <a class="button button-primary" href="#editor">Meet the editor <span aria-hidden="true">→</span></a>
-            <a class="button button-ghost" href="https://github.com/guweigang/vmarkdown" target="_blank" rel="noreferrer">View source</a>
+            <a class="button button-primary" href="#desktop">Explore Desktop <span aria-hidden="true">→</span></a>
+            <a class="button button-ghost" href="#editor">Terminal editor</a>
           </div>
           <div class="hero-meta" aria-label="Project details">
             <span><b>MIT</b> licensed</span>
@@ -86,7 +86,55 @@ doc := vmarkdown.parse(<span class="c-string">'# Hello\n\nBuild **fast**.'</span
         <div><span>01</span> Typed AST</div>
         <div><span>02</span> Stable IDs</div>
         <div><span>03</span> Multi-format</div>
-        <div><span>04</span> Editor binary</div>
+        <div><span>04</span> Desktop &amp; terminal</div>
+      </section>
+
+      <section class="desktop-section section" id="desktop" aria-labelledby="desktop-title">
+        <div class="desktop-heading">
+          <div>
+            <h2 id="desktop-title">VMarkdown <span>Desktop</span></h2>
+            <p>Write, read, and review Markdown in one workspace. Switch between rendered editing, reading, and syntax-highlighted source with your place in the document preserved.</p>
+          </div>
+          <a class="button button-primary" href="https://github.com/guweigang/vmarkdown/releases">
+            Desktop downloads <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+
+        <figure class="desktop-preview">
+          <a href="../assets/desktop_preview.png" aria-label="View the full-size macOS screenshot">
+            <img src="../assets/desktop_preview.png" width="1811" height="1116" loading="lazy" decoding="async"
+              alt="VMarkdown Desktop on macOS in dark mode, with document tabs, a workspace tree, a rendered Mermaid diagram, and the outline sidebar" />
+          </a>
+          <figcaption>VMarkdown on macOS in Read mode</figcaption>
+        </figure>
+
+        <div class="desktop-capabilities">
+          <article>
+            <h3>Work with long documents</h3>
+            <p>Rendered edits use the Markdown AST to reparse and reflow the affected blocks where possible. Read mode lays out the visible area, prepares nearby pages as you scroll, and keeps the layout cache bounded.</p>
+          </article>
+          <article>
+            <h3>Review changes in context</h3>
+            <p>Track changes, comment on a passage, and reply in the Review panel. Pending deletions stay visible in red with a strikethrough until accepted or rejected. Share the Markdown and its review file to pass feedback between reviewers.</p>
+          </article>
+          <article>
+            <h3>Search the whole workspace</h3>
+            <p>Find exact text with ripgrep, including unsaved edits. Results are grouped by file. Select a match to jump to the highlighted text and keep your current Edit, Read, or Source mode.</p>
+          </article>
+        </div>
+
+        <div class="desktop-platforms">
+          <article>
+            <h3>macOS <span>15.0 or later</span></h3>
+            <p>Glass-style tabs and toolbar controls, a resizable file tree and outline, and light and dark appearances.</p>
+            <p class="desktop-package">Choose <code>macos-arm64</code> for Apple Silicon or <code>macos-x64</code> for Intel.</p>
+          </article>
+          <article>
+            <h3>Windows <span>x64</span></h3>
+            <p>Windows-specific window controls, native file dialogs, and familiar shortcuts such as <kbd>Ctrl+Z</kbd> and <kbd>Ctrl+Shift+F</kbd>.</p>
+            <p class="desktop-package">Look for <code>VMarkdown-Desktop-windows-x64.zip</code> in Releases or the <a href="https://github.com/guweigang/vmarkdown/actions/workflows/windows-desktop.yml">Windows builds</a>.</p>
+          </article>
+        </div>
       </section>
 
       <section class="editor-section section" id="editor">
@@ -291,7 +339,7 @@ doc := vmarkdown.parse(<span class="c-string">'# hello\n\nworld'</span>)!
     </main>
 
     <footer>
-      <a class="wordmark" href="#top" aria-label="vmarkdown home"><span class="brand-mark" aria-hidden="true"><img src="../assets/vmarkdown_brand.png" alt="" /></span><span><strong>v</strong>markdown</span></a>
+      <a class="wordmark" href="#top" aria-label="vmarkdown home"><span class="brand-mark" aria-hidden="true"><img src="../assets/vmarkdown_logo.png" alt="" /></span><span><strong>v</strong>markdown</span></a>
       <p>Typed Markdown infrastructure for the V ecosystem.</p>
       <p>© <span id="year"></span> vmarkdown</p>
     </footer>

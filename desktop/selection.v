@@ -81,6 +81,7 @@ fn (app &Desktop) rendered_selection() ?ui.TextViewRange {
 
 fn selection_targets(lay ui.TextViewLayout, inset f64, editing bool) []ui.Element {
 	mut children := []ui.Element{}
+	mut edit_rows := map[int]bool{}
 	for i, item in lay.items {
 		if editing && item.alt.starts_with(empty_list_hit_prefix) && item.container == -1 {
 			left := math.max(0, item.text_x - 32)
@@ -98,17 +99,32 @@ fn selection_targets(lay ui.TextViewLayout, inset f64, editing bool) []ui.Elemen
 			}
 			continue
 		}
-		if is_visual_navigation_text(item) {
-			target := ui.draggable_view('${selection_hit_id}:${i}',
+		$if windows {
+			continue
+		}
+		if !is_visual_navigation_text(item) {
+			continue
+		}
+		if editing {
+			if item.line in edit_rows {
+				continue
+			}
+			line := lay.lines[item.line] or { continue }
+			edit_rows[item.line] = true
+			children << ui.with_hover(ui.draggable_view('${selection_hit_id}:row:${item.line}',
+				ui.rect(0, line.frame.y, lay.width + 2 * inset, line.frame.height),
+				ui.BoxStyle{ transparent: true }, []))
+		} else {
+			children << ui.draggable_view('${selection_hit_id}:${i}',
 				ui.rect(inset + item.text_x, item.frame.y, math.max(3, item.advance), item.frame.height),
 				ui.BoxStyle{ transparent: true }, [])
-			children << if editing { ui.with_hover(target) } else { target }
 		}
 	}
 	return children
 }
 
-fn visual_pointer_item(lay ui.TextViewLayout, x f64, y f64) ?ui.TextViewItem {
+fn visual_pointer_item(lay ui.TextViewLayout, x f64, y f64, edit_row ...bool) ?ui.TextViewItem {
+	use_row := edit_row.len > 0 && edit_row[0]
 	mut chosen := -1
 	mut dy := math.inf(1)
 	mut dx := math.inf(1)
@@ -116,7 +132,13 @@ fn visual_pointer_item(lay ui.TextViewLayout, x f64, y f64) ?ui.TextViewItem {
 		if !is_visual_navigation_text(item) {
 			continue
 		}
-		vertical := math.max(0, math.max(item.frame.y - y, y - item.frame.y - item.frame.height))
+		frame := if use_row {
+			line := lay.lines[item.line] or { continue }
+			line.frame
+		} else {
+			item.frame
+		}
+		vertical := math.max(0, math.max(frame.y - y, y - frame.y - frame.height))
 		horizontal := math.max(0, math.max(item.text_x - x, x - item.text_x - item.advance))
 		if vertical < dy || (vertical == dy && horizontal < dx) {
 			chosen = i
@@ -176,7 +198,7 @@ fn (mut window DesktopWindow) handle_visual_pointer(action string) bool {
 		app.use_visual_selection(true)
 	}
 	frame := app.content_frame(ui.bounds())
-	lay := app.preview_layout(frame.width)
+	lay := app.reader_display_layout(frame)
 	x := event.x - frame.x - reader_inset(frame.width)
 	y := event.y - frame.y + ui.scroll_offset(ui.text_view_scroll_id(preview_id))
 	if event.phase == 'down' && app.mode == .edit {
@@ -202,9 +224,10 @@ fn (mut window DesktopWindow) handle_visual_pointer(action string) bool {
 			}
 		}
 	}
-	item := visual_pointer_item(lay, x, y) or { return true }
+	item := visual_pointer_item(lay, x, y, app.mode == .edit) or { return true }
 	position := visual_pointer_offset(lay, item, x, ui.text_view_colors(desktop_theme()))
 	if event.phase == 'down' {
+		app.search_highlight = none
 		app.slash_menu = none
 		app.snippet = none
 		app.visual.selection = VisualSelection{ anchor: position, end: position, pressed: true, x: event.x, y: event.y }
@@ -285,7 +308,7 @@ fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?
 		return none
 	}
 	range := app.rendered_selection()?
-	lay := app.preview_layout(frame.width)
+	lay := app.reader_display_layout(frame)
 	mut last := range.end - 1
 	for last > range.start && lay.document.text[last] & 0xc0 == 0x80 {
 		last--
@@ -431,6 +454,13 @@ fn (mut app Desktop) dismiss_rendered_selection() bool {
 }
 
 fn handle_review_shortcut(key int) bool {
+	mut window := unsafe { desktop }
+	if window.about_open {
+		return key == 27 && window.handle_about_action('about-back')
+	}
+	if window.search.visible {
+		return key == 27 && window.handle_workspace_search('workspace-search-close')
+	}
 	mut app := unsafe { desktop }.current()
 	if key == 27 {
 		if draft := app.review.draft {

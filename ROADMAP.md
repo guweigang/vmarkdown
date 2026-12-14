@@ -59,6 +59,15 @@ the public surface symmetrical.
 - Define conflict handling and composition for multiple structural edits.
 - Measure reparsing and transformation performance on real Markdown corpora.
 
+## Desktop backlog
+
+- [ ] Evaluate [QMD](https://github.com/tobi/qmd) for optional semantic search
+  in VMarkdown Desktop. Start by benchmarking embedding-only retrieval on
+  Chinese and mixed-language documents. Check result quality, disk usage, and
+  whether each result can reliably jump to the relevant paragraph. If the
+  prototype is useful, make it opt-in with an on-demand model download. Keep
+  ripgrep as the default for exact matches and unsaved edits.
+
 ## Continuous engineering work
 
 - Fuzz the V callback bridge and VMDA decoder, not only the vendored md4c core.

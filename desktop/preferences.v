@@ -37,6 +37,9 @@ fn (mut prefs DesktopPreferences) follow_appearance() {
 	// vlang/ui repaints after each timer callback, so the theme can follow macOS.
 	ui.after(2.0, fn () {
 		mut window := unsafe { desktop }
+		$if windows {
+			C.vmd_windows_title_bar(ui.native_window_handle(), window.preferences.dark())
+		}
 		window.preferences.following_appearance = false
 		window.preferences.follow_appearance()
 	})
@@ -66,11 +69,12 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 				ui.MenuItem{ id: 'preview', title: tr(.read_mode), shortcut: primary + '2', enabled: has_document },
 				ui.MenuItem{ id: 'source', title: tr(.source), shortcut: primary + '3', enabled: has_document },
 				ui.MenuItem{ separator: true },
+				ui.MenuItem{ id: 'workspace-search', title: tr(.workspace_search), shortcut: primary + 'shift+f' },
 				ui.MenuItem{ id: 'toggle-directory', title: tr(.toggle_files) },
 				ui.MenuItem{
 					id:      'show-file-in-tree'
 					title:   tr(.show_file_in_tree)
-					enabled: window.can_show_file_in_tree(window.current().path)
+					enabled: window.can_show_file_in_tree(window.current())
 				},
 				ui.MenuItem{ id: 'toggle-sidebar', title: tr(.toggle_sidebar), enabled: has_document },
 				ui.MenuItem{ id: 'show-outline', title: tr(.show_outline), enabled: has_document },
@@ -108,6 +112,7 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 				ui.MenuItem{ id: 'language:chinese', title: '简体中文', checked: prefs.language == .chinese },
 			]
 		},
+		ui.Menu{ title: tr(.help), items: [ui.MenuItem{ id: 'about', title: tr(.about) }] },
 	]
 }
 
@@ -134,8 +139,15 @@ fn (mut window DesktopWindow) handle_preferences(action string) bool {
 	save_desktop_preferences(window.preferences)
 	$if macos {
 		apply_window_appearance(window.preferences.appearance)
+	} $else $if windows {
+		C.vmd_windows_title_bar(ui.native_window_handle(), window.preferences.dark())
 	}
 	window.preferences.follow_appearance()
+	if window.about_open {
+		window.install_menus()
+		ui.refresh()
+		return true
+	}
 	window.restore_active()
 	return true
 }

@@ -20,14 +20,31 @@ if [[ "$compiler" == */* ]]; then
 fi
 
 cd "$root"
+# Keep the SDK used to build separate from the minimum runtime version.
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}"
 resources_tmp="$(mktemp -d)"
 trap 'rm -rf "$resources_tmp"' EXIT
 source desktop/ui-module.sh
 prepare_ui_module "$ui_dir" "$resources_tmp/modules"
 executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' desktop/Info.plist)"
+binary="$app_path/Contents/MacOS/$executable"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
-"$compiler" -cc clang -path "$resources_tmp/modules|@vlib|@vmodules" \
-  -o "$app_path/Contents/MacOS/$executable" desktop
+# Production builds embed the changelog used by the About page.
+"$compiler" -prod -cc clang -path "$resources_tmp/modules|@vlib|@vmodules" -o "$binary" desktop
+release_heading="$(awk '/^## \[/{print; exit}' CHANGELOG.md)"
+if [[ -z "$release_heading" ]] || ! LC_ALL=C grep -aFq -- "$release_heading" "$binary"; then
+  printf 'The packaged executable does not contain the changelog release heading.\n' >&2
+  exit 1
+fi
+
+linked_minimum="$(xcrun vtool -show-build "$binary" |
+  awk '$1 == "minos" { print $2 }')"
+if [[ -z "$linked_minimum" ||
+      "$(printf '%s' "$linked_minimum" | sed -E 's/(\.0)+$//')" != "$(printf '%s' "$MACOSX_DEPLOYMENT_TARGET" | sed -E 's/(\.0)+$//')" ]]; then
+  printf 'Unexpected macOS deployment target. Requested %s, linked %s.\n' \
+    "$MACOSX_DEPLOYMENT_TARGET" "${linked_minimum:-unknown}" >&2
+  exit 1
+fi
 
 mermaid_archive="${VMD_MERMAID_ARCHIVE:-$resources_tmp/mermaid-12.4.1.tgz}"
 if [[ -z "${VMD_MERMAID_ARCHIVE:-}" ]]; then
@@ -53,10 +70,12 @@ tar -xOzf "$highlight_archive" package/highlight.min.js >"$highlight_resources/h
 tar -xOzf "$highlight_archive" package/LICENSE >"$highlight_resources/LICENSE"
 cp desktop/highlight/tokens.js "$highlight_resources/"
 
-cp assets/VMD.icns "$app_path/Contents/Resources/VMD.icns"
+cp assets/VMD.icns assets/vmarkdown_logo.png "$app_path/Contents/Resources/"
+bash desktop/stage-macos-rg.sh "$app_path/Contents/MacOS" "$app_path/Contents/Resources/ripgrep"
 cp desktop/Info.plist "$app_path/Contents/Info.plist"
 version="$(sed -nE "s/^[[:space:]]*version:[[:space:]]*'([^']+)'.*/\1/p" v.mod)"
 /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $version" \
-  -c "Add :CFBundleVersion string $version" "$app_path/Contents/Info.plist"
+  -c "Add :CFBundleVersion string $version" \
+  -c "Add :LSMinimumSystemVersion string $linked_minimum" "$app_path/Contents/Info.plist"
 codesign --force --sign - "$app_path" >&2
 printf '%s\n' "$app_path"

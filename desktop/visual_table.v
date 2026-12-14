@@ -105,7 +105,7 @@ fn (mut app Desktop) backspace_blank_table_cell(blank VisualBlank) bool {
 		target := previous.cells[cell.column] or { vmarkdown.TableCellNode{} }
 		head := app.source[..start].trim_right('\r\n')
 		source := head + app.source[end..]
-		preview := build_preview(source) or { return false }
+		preview := app.edit_preview(source) or { return false }
 		if target.span.is_valid() {
 			app.accept_visual_source(source, preview, target.span.end)
 			return true
@@ -175,7 +175,7 @@ fn empty_table_cell_offset(line string, column int) ?int {
 }
 
 fn (mut app Desktop) focus_empty_table_cell(offset int) bool {
-	blank := new_visual_blank(app.source, app.preview.doc, offset, -1) or { return false }
+	blank := new_visual_blank_with_padding(app.source, app.preview.doc, offset, -1, '', app.preview) or { return false }
 	if blank.kind != .table_cell {
 		return false
 	}

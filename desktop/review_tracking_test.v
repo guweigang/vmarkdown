@@ -61,7 +61,7 @@ fn test_tracking_groups_an_edit_and_keeps_source_accepted_until_review() {
 	app.mode = .edit
 	app.refresh_revision_projection()
 	assert app.source == first
-	for proposed in ['Start 🙂中文. Remove . Change red.', 'Start 🙂中文. Remove . Change blue.'] {
+	for proposed in ['Start 🙂中文. Remove . Change red.', 'Start 🙂中文. Remove this. Change blue.'] {
 		app.accept_visual_source(proposed, build_preview(proposed)!, proposed.len)
 		window.record_revision(mut app)!
 	}
@@ -71,7 +71,7 @@ fn test_tracking_groups_an_edit_and_keeps_source_accepted_until_review() {
 	ids := app.review.entries.map(it.id)
 	reply := ReviewReply{ id: 'reply', author: 'Bob', text: 'Could we be more specific?' }
 	add_review_reply(store, path, ids[0], reply)!
-	revisited := 'Start 🙂中文稿. Remove . Change blue.'
+	revisited := 'Start 🙂中文稿. Remove this. Change blue.'
 	app.accept_visual_source(revisited, build_preview(revisited)!, revisited.index('.')?)
 	window.record_revision(mut app)!
 	assert app.review.entries.map(it.id) == ids
@@ -115,6 +115,37 @@ fn test_tracking_undo_within_a_session_removes_the_unneeded_suggestion() {
 	window.record_revision(mut app)!
 	assert store.load(path)!.entries.len == 0
 	assert app.review.projection?.patches.len == 0
+}
+
+fn test_pending_deletion_preserves_all_text_even_when_the_proposal_is_empty() {
+	base := '删除🙂'
+	entry := ReviewEntry{
+		id:     'delete-all'
+		author: 'Alice'
+		kind:   .replacement
+		anchor: make_review_anchor(base, ui.TextViewRange{ start: 0, end: base.len })!
+	}
+	assert project_review_edits(base, [entry], 'Alice').source == ''
+	projection := project_review_edits(base, [entry], 'Alice', true)
+	mut app := Desktop{ source: projection.source, mode: .edit }
+	app.review.tracking = true
+	app.review.projection = projection
+	app.review.entries = [entry]
+	app.update_preview()!
+	assert app.source == base
+	marks := app.review_decorations()
+	assert marks.len == 1 && marks[0].deletion
+	assert marks[0].range == ui.TextViewRange{ start: 0, end: base.len }
+	layout := app.preview_layout(650)
+	colors := ui.text_view_colors(desktop_theme())
+	for dark in [false, true] {
+		markers := draw_review_marks(marks, layout, 0, colors, dark)
+		assert markers.len == 1
+		assert markers[0].box.bg == review_deletion_accent(dark)
+		runs := review_deleted_text_runs([ui.TextRun{ text: base }], 0, marks, dark)
+		assert runs.len == 1 && runs[0].text == base && runs[0].style.strikethrough
+		assert runs[0].style.color == review_deletion_accent(dark)
+	}
 }
 
 fn test_insertion_anchor_relocates_after_an_unrelated_edit() {

@@ -7,7 +7,9 @@ import vmarkdown
 
 const tabs_id = 'documents'
 const workspace_more_x = 51.0
-const new_tab_inset = 50.0
+const search_button_inset = 50.0
+const new_tab_inset = search_button_inset + toolbar_control_size + 6
+const tab_bar_leading = 104.0
 
 enum TabCloseScope {
 	tab
@@ -19,23 +21,27 @@ enum TabCloseScope {
 @[heap]
 struct DesktopWindow {
 mut:
-	documents         []&Desktop
-	active            int = -1
-	next_id           int
-	untitled          int
-	preferences       DesktopPreferences
-	empty             &Desktop = &Desktop{}
-	remote_images     RemoteImages
-	mermaid_renderer  MermaidRenderer
-	highlight_loaded  bool
-	highlight_context voidptr
-	code_highlights   map[string][]CodeColorSpan
-	directory         DirectoryPane
-	review_store      ReviewStore = JsonReviewStore{}
-	review_author     string
-	recent_files      []string
-	pending_selection ?DesktopTextSelection
-	table_pointer     ?TableMenuPointer
+	documents           []&Desktop
+	active              int = -1
+	next_id             int
+	untitled            int
+	preferences         DesktopPreferences
+	about_open          bool
+	empty               &Desktop = &Desktop{}
+	remote_images       RemoteImages
+	mermaid_renderer    MermaidRenderer
+	highlight_loaded    bool
+	highlight_context   voidptr
+	code_highlights     map[string][]CodeColorSpan
+	directory           DirectoryPane
+	review_store        ReviewStore = JsonReviewStore{}
+	review_author       string
+	recent_files        []string
+	pending_selection   ?DesktopTextSelection
+	table_pointer       ?TableMenuPointer
+	search              WorkspaceSearchPane
+	edit_chrome_pending bool
+	edit_chrome         EditChromeChanges
 }
 
 fn (mut window DesktopWindow) new_tab() {
@@ -101,14 +107,16 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 			closable:            true
 		}
 	}
-	height := ui.tab_bar_height(.pill, .medium)
+	variant := $if windows { ui.TabVariant.tab } $else { ui.TabVariant.pill }
+	height := ui.tab_bar_height(variant, .medium)
 	return ui.TabBarConfig{
 		id:            tabs_id
-		frame:         ui.rect(104, (header_height - height) / 2, math.max(0, width - 164), height)
+		frame:         ui.rect(tab_bar_leading, (header_height - height) / 2,
+			math.max(0, width - new_tab_inset - tab_bar_leading - 10), height)
 		items:         items
 		state:         ui.TabBarState{ selected: window.current().id }
 		theme:         ui.ComponentTheme{ ...theme, primary: theme.background, primary_foreground: theme.foreground }
-		variant:       .pill
+		variant:       variant
 		min_tab_width: 115
 		max_tab_width: 205
 		fill:          true
@@ -129,17 +137,25 @@ fn (window &DesktopWindow) tab_header(width f64, theme ui.ComponentTheme) ui.Ele
 	mut controls := [
 		toolbar_glass('workspace', 12, 78, header_height),
 		toolbar_glass('new-tab', width - new_tab_inset, toolbar_control_size, header_height),
+		toolbar_glass('workspace-search', width - search_button_inset, toolbar_control_size,
+			header_height),
 		toolbar_icon('toggle-directory', files_label, 'sidebar.left', 13, header_height,
 			shown, theme),
 		toolbar_icon('workspace-more', tr(.workspace_more), 'ellipsis', workspace_more_x,
 			header_height, false, theme),
 		toolbar_icon('new-tab', tr(.new_tab), 'plus', width - new_tab_inset, header_height,
 			false, theme),
+		toolbar_icon('workspace-search-open', tr(.workspace_search), 'magnifyingglass',
+			width - search_button_inset, header_height, window.search.visible, theme),
 	]
 	if bar := ui.tab_bar(config) {
-		tab_rail := ui.rect(config.frame.x - 3, (header_height - 40) / 2, config.frame.width + 6, 40)
-		controls << control_glass('tab-rail', tab_rail, theme)
-		controls << tint_glass_tab_selection(bar, theme.foreground)
+		$if windows {
+			controls << bar
+		} $else {
+			tab_rail := ui.rect(config.frame.x - 3, (header_height - 40) / 2, config.frame.width + 6, 40)
+			controls << control_glass('tab-rail', tab_rail, theme)
+			controls << tint_glass_tab_selection(bar, theme.foreground)
+		}
 	}
 	return ui.view('document-header', ui.rect(0, 0, width, header_height),
 		ui.BoxStyle{ bg: theme.background, border_bottom: 1, border_color: theme.border }, controls)
@@ -197,9 +213,15 @@ fn (mut window DesktopWindow) save_untitled(mut app Desktop) ! {
 }
 
 fn (mut window DesktopWindow) restore_active() {
+	for mut document in window.documents {
+		if document.id != window.current().id {
+			document.reader_pages.evict(-1, -1, 0)
+			document.reader_scroll = none
+		}
+	}
 	mut app := window.current()
 	previous_root := window.directory.root
-	window.directory.follow_file(app.path)
+	window.directory.follow_file(window.directory.file_location(app))
 	if previous_root != window.directory.root && window.directory.shown {
 		window.make_room_for_directory(mut app, ui.bounds().width)
 	}
@@ -208,10 +230,9 @@ fn (mut window DesktopWindow) restore_active() {
 		app.update_window_document()
 	}
 	app.source_highlight = none
-	if app.mode == .edit && app.visual.selection.range() == none {
+	if app.mode == .edit && app.visual.selection.range() == none && app.search_highlight == none {
 		app.prepare_visual_editor()
 	}
-	preview_offset := app.preview_y
 	ui.refresh()
 	if previous_root != window.directory.root && window.directory.shown {
 		ui.scroll_to_offset(ui.tree_view_scroll_id(directory_tree_id), 0)
@@ -225,7 +246,7 @@ fn (mut window DesktopWindow) restore_active() {
 	if app.mode == .source {
 		app.restore_editor()
 	} else {
-		ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), preview_offset)
+		ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), app.preview_y)
 		if app.mode == .edit {
 			app.restore_visual_selection()
 		}

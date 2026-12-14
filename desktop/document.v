@@ -20,7 +20,9 @@ struct OutlineHeading {
 
 struct DesktopPreview {
 	doc            ui.TextViewDocument
+	layout_patch   ?ScopedLayoutPatch
 	visual_blocks  []VisualBlock
+	structure      EditStructure
 	headings       []OutlineHeading
 	underlines     []ui.TextViewRange
 	anchors        map[string]ui.TextViewRange
@@ -32,10 +34,21 @@ struct DesktopPreview {
 	code_syntax    map[int]CodeSyntax
 	code_layout    CodeLayoutProjection
 	empty_items    EmptyEditLayout
+	empty_targets  map[int]EmptyEditTarget
 	task_marks     []int
 }
 
 fn build_preview(source string) !DesktopPreview {
+	$if macos && desktop_perf ? {
+		started := C.vmd_perf_begin_preview(source.len)
+		defer { C.vmd_perf_end_preview(started) }
+		return build_preview_document(source)
+	} $else {
+		return build_preview_document(source)
+	}
+}
+
+fn build_preview_document(source string) !DesktopPreview {
 	preview := desktop_preview_html(source)!
 	ast := vmarkdown.parse_with_options(preview.markdown, desktop_parse_options)!
 	source_outline := headings_from_ast(ast)
@@ -43,7 +56,7 @@ fn build_preview(source string) !DesktopPreview {
 		it.source_offset, preview.source_blocks))
 	// TextView consumes the initial newline in <pre>. Supply that newline
 	// outside <code> so a real empty first code line survives.
-	mut html := preview.html.replace('<pre><code', '<pre>\n<code')
+	mut html := normalize_task_offsets(preview.html).replace('<pre><code', '<pre>\n<code')
 	mut doc := ui.text_view_html(html)
 	markdown := ui.text_view_parse_markdown(preview.markdown, html: false)
 	markdown_root := without_preview_html_blocks(markdown.root, preview.source_blocks)
@@ -131,10 +144,12 @@ fn build_preview(source string) !DesktopPreview {
 		code_syntax:    document_code_syntax(doc)
 		code_layout:    code_layout
 		empty_items:    empty_layout
+		empty_targets:  empty_items
 		task_marks:     preview_task_marks(doc.root, html, preview, source)
 		source_outline: source_outline.filter(it.label.len > 0 && it.source_offset >= 0)
 		doc:            doc
 		visual_blocks:  blocks
+		structure:      edit_structure(ast, markdown_root, preview.markdown)
 		headings:       headings
 		underlines:     underlines
 		anchors:        anchors
@@ -205,9 +220,10 @@ fn footnote_positions(doc vmarkdown.Document) map[string]int {
 }
 
 struct ReferencePosition {
-	scroll_y f64
-	source   int
-	anchored bool
+	scroll_y      f64
+	source        int
+	anchored      bool
+	reader_anchor ?ReaderAnchor
 }
 
 enum DesktopMode {
@@ -219,46 +235,52 @@ enum DesktopMode {
 @[heap]
 struct Desktop {
 mut:
-	mode_focus_pending ?ui.TextSelection
-	id                 string
-	untitled_number    int
-	path               string
-	original           vmarkdown.MarkdownFile
-	source             string
-	preview            DesktopPreview
-	source_outline     []OutlineHeading
-	cache              ui.TextViewCache
-	mode               DesktopMode
-	visual             VisualEditor
-	table_menu         ?VisualTableMenu
-	table_regions      []TableMenuRegion
-	table_hover        int = -1
-	slash_menu         ?SlashMenu
-	snippet            ?MarkdownSnippet
-	sidebar_visible    bool = true
-	sidebar_tab        SidebarTab
-	sidebar_offsets    [2]f64
-	outline_resize     SidebarResize
-	status             UiText
-	status_detail      string
-	selected           int = -1
-	preview_y          f64
-	preview_mount_y    f64
-	preview_source     string
-	editor_y           f64
-	editor_mount_y     f64
-	source_highlight   ?SourceHighlight
-	editor_selection   ui.TextSelection
-	source_vertical    ?SourceVerticalTarget
-	reveal_source      bool
-	preview_characters int
-	returns            []ReferencePosition
-	images             map[string]ui.TextViewImage
-	mermaid_images     map[int]ui.TextViewImage
-	mermaid_doc        ui.TextViewDocument
-	image_layout_doc   ui.TextViewDocument
-	review             ReviewPane
-	task_history       PreviewTaskHistory
+	mode_focus_pending  ?ui.TextSelection
+	id                  string
+	untitled_number     int
+	path                string
+	directory_entry     string
+	original            vmarkdown.MarkdownFile
+	source              string
+	preview             DesktopPreview
+	source_outline      []OutlineHeading
+	copied_code_block   ?int
+	reader_layout       ?ReaderLayout
+	blank_reader_layout ?ReaderLayout
+	reader_pages        ReaderPages
+	reader_scroll       ?f64
+	mode                DesktopMode
+	visual              VisualEditor
+	table_menu          ?VisualTableMenu
+	table_regions       []TableMenuRegion
+	table_hover         int = -1
+	slash_menu          ?SlashMenu
+	snippet             ?MarkdownSnippet
+	sidebar_visible     bool = true
+	sidebar_tab         SidebarTab
+	sidebar_offsets     [2]f64
+	outline_resize      SidebarResize
+	status              UiText
+	status_detail       string
+	selected            int = -1
+	preview_y           f64
+	preview_mount_y     f64
+	preview_source      string
+	editor_y            f64
+	editor_mount_y      f64
+	source_editor_view  ?SourceEditorView
+	source_highlight    ?SourceHighlight
+	search_highlight    ?ui.TextViewRange
+	editor_selection    ui.TextSelection
+	source_vertical     ?SourceVerticalTarget
+	reveal_source       bool
+	returns             []ReferencePosition
+	images              map[string]ui.TextViewImage
+	mermaid_images      map[int]ui.TextViewImage
+	mermaid_doc         ui.TextViewDocument
+	image_layout_doc    ui.TextViewDocument
+	review              ReviewPane
+	task_history        PreviewTaskHistory
 }
 
 fn (app &Desktop) title() string {
@@ -293,7 +315,9 @@ fn (mut app Desktop) open_document(path string) ! {
 	original := vmarkdown.read_markdown_file(absolute)!
 	preview := build_preview(original.text)!
 	app.path = absolute
+	app.reader_pages = ReaderPages{}
 	app.original = original
+	app.visual.history = VisualEditHistory{}
 	app.source = original.text
 	app.replace_preview(preview)
 	app.mode = .preview
@@ -331,19 +355,44 @@ fn (mut app Desktop) update_preview() ! {
 }
 
 fn (mut app Desktop) replace_preview(preview DesktopPreview) {
+	cached := if old := app.reader_layout {
+		if patch := preview.layout_patch {
+			if layout := patch.apply(old.layout, preview.doc) {
+				?ReaderLayout(ReaderLayout{ ...old, layout: layout })
+			} else {
+				none
+			}
+		} else {
+			none
+		}
+	} else {
+		none
+	}
+	app.install_preview(preview)
+	app.mermaid_images.clear()
+	app.mermaid_doc = ui.TextViewDocument{}
+	app.image_layout_doc = ui.TextViewDocument{}
+	app.reader_layout = cached
+	if preview.doc.root.children.len > reader_page_blocks {
+		app.reader_pages.stale = true
+	} else {
+		app.reader_pages = ReaderPages{}
+	}
+	app.reader_scroll = none
+}
+
+fn (mut app Desktop) install_preview(preview DesktopPreview) {
+	app.copied_code_block = none
 	app.table_menu = none
 	app.visual.vertical_goal = none
 	app.source_vertical = none
 	app.visual.selection = VisualSelection{}
+	app.search_highlight = none
 	app.preview = preview
 	app.visual.blank = none
-	app.mermaid_images.clear()
-	app.mermaid_doc = ui.TextViewDocument{}
-	app.image_layout_doc = ui.TextViewDocument{}
+	app.blank_reader_layout = none
 	app.preview_source = app.source
 	app.source_outline = preview.source_outline
-	app.preview_characters = app.source.runes().len
-	app.cache.clear()
 	app.selected = -1
 	app.returns.clear()
 }

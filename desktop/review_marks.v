@@ -4,9 +4,14 @@ import math
 import ui
 
 struct ReviewDecoration {
-	id    string
-	kind  ReviewKind
-	range ui.TextViewRange
+	id       string
+	kind     ReviewKind
+	range    ui.TextViewRange
+	deletion bool
+}
+
+fn review_deletion_accent(dark bool) u32 {
+	return if dark { u32(0xff9299) } else { u32(0xa72e3a) }
 }
 
 fn review_accent(kind ReviewKind, dark bool) u32 {
@@ -44,8 +49,76 @@ fn (app &Desktop) review_decorations() []ReviewDecoration {
 			continue
 		}
 		source := app.review_entry_range(entry) or { continue }
-		range := app.preview.review_rendered_range(source) or { continue }
-		result << ReviewDecoration{ id: entry.id, kind: entry.kind, range: range }
+		deletion := entry.kind == .replacement && entry.replacement == '' && entry.anchor.exact != ''
+		range := if deletion {
+			app.preview.review_deleted_range(source) or { continue }
+		} else {
+			app.preview.review_rendered_range(source) or { continue }
+		}
+		result << ReviewDecoration{
+			id:       entry.id
+			kind:     entry.kind
+			range:    range
+			deletion: deletion
+		}
+	}
+	return result
+}
+
+fn (preview &DesktopPreview) review_deleted_range(source ui.TextViewRange) ?ui.TextViewRange {
+	if source.start == source.end {
+		return preview.review_rendered_range(source)
+	}
+	mut start := -1
+	mut end := 0
+	for block in preview.visual_blocks {
+		left := block.rendered_position(math.max(source.start, block.spans[0].source_start))
+		right := block.rendered_position(math.min(source.end, block.spans.last().source_end))
+		if left < right {
+			if start < 0 {
+				start = left
+			}
+			end = right
+		}
+	}
+	if start >= 0 {
+		return ui.TextViewRange{ start: start, end: end }
+	}
+	return preview.review_rendered_range(ui.TextViewRange{ start: source.start, end: source.start })
+}
+
+fn review_deleted_text_runs(runs []ui.TextRun, start int, marks []ReviewDecoration, dark bool) []ui.TextRun {
+	deletions := marks.filter(it.deletion && it.range.start < it.range.end)
+	if deletions.len == 0 {
+		return runs
+	}
+	mut result := []ui.TextRun{}
+	mut at := start
+	for run in runs {
+		end := at + run.text.len
+		mut cuts := [at, end]
+		for mark in deletions {
+			if mark.range.start < end && mark.range.end > at {
+				cuts << math.max(at, mark.range.start)
+				cuts << math.min(end, mark.range.end)
+			}
+		}
+		cuts.sort()
+		for i in 0 .. cuts.len - 1 {
+			left, right := cuts[i], cuts[i + 1]
+			if left < right {
+				deleted := deletions.any(it.range.start <= left && it.range.end >= right)
+				result << ui.TextRun{
+					text: run.text[left - at..right - at]
+					style: if deleted {
+						ui.TextStyle{ ...run.style, color: review_deletion_accent(dark), strikethrough: true }
+					} else {
+						run.style
+					}
+				}
+			}
+		}
+		at = end
 	}
 	return result
 }
@@ -56,14 +129,19 @@ fn review_highlights(marks []ReviewDecoration, dark bool) []ui.TextViewHighlight
 	for kind in [ReviewKind.replacement, .comment] {
 		for mark in marks {
 			if mark.kind == kind && mark.range.start < mark.range.end {
-				result << ui.TextViewHighlight{ start: mark.range.start, end: mark.range.end, color: review_tint(kind, dark) }
+				color := if mark.deletion {
+					if dark { u32(0x543039) } else { u32(0xfbe2e4) }
+				} else {
+					review_tint(kind, dark)
+				}
+				result << ui.TextViewHighlight{ start: mark.range.start, end: mark.range.end, color: color }
 			}
 		}
 	}
 	return result
 }
 
-fn draw_review_marks(marks []ReviewDecoration, lay ui.TextViewLayout, inset f64, colors ui.TextViewColors, dark bool) []ui.Element {
+fn draw_review_marks(marks []ReviewDecoration, lay ui.TextViewLayout, inset f64, colors ui.TextViewColors, dark bool, native_range ...ui.TextViewRange) []ui.Element {
 	mut decorations := []ui.Element{}
 	for mark in marks {
 		if mark.kind == .comment {
@@ -75,8 +153,15 @@ fn draw_review_marks(marks []ReviewDecoration, lay ui.TextViewLayout, inset f64,
 			}
 			continue
 		}
+		if mark.deletion && mark.range.start == mark.range.end {
+			if frame := review_deletion_frame(mark.range.start, lay, colors) {
+				decorations << ui.view('review-deletion:${mark.id}', ui.rect(inset + frame.x,
+					frame.y, frame.width, frame.height), ui.BoxStyle{ bg: review_deletion_accent(dark), radius: 1 }, [])
+			}
+			continue
+		}
 		for item in lay.items {
-			if item.kind != .text || item.container != -1 || item.rendered_start < 0 {
+			if item.kind != .text || (!mark.deletion && item.container != -1) || item.rendered_start < 0 {
 				continue
 			}
 			if mark.range.start == mark.range.end && mark.range.start >= item.rendered_start
@@ -92,10 +177,26 @@ fn draw_review_marks(marks []ReviewDecoration, lay ui.TextViewLayout, inset f64,
 				continue
 			}
 			style := visual_text_style(item, colors)
-			start := review_mark_x(item, lo, style)
-			end := review_mark_x(item, hi, style)
+			mut start := review_mark_x(item, lo, style)
+			mut end := review_mark_x(item, hi, style)
 			line := lay.lines[item.line] or { continue }
-			if mark.kind == .replacement {
+			if mark.deletion {
+				if item.container == -1 && native_range.any(it.start <= lo && it.end >= hi) {
+					continue
+				}
+				if item.container >= 0 {
+					container := lay.items[item.container] or { continue }
+					kind := if container.role == .code_background { 'code' } else { 'table' }
+					scroll := ui.scroll_horizontal_offset('${preview_id}:component:${kind}:${container.block}:scroll')
+					start = math.max(container.frame.x, start - scroll)
+					end = math.min(container.frame.x + container.frame.width, end - scroll)
+					if start >= end {
+						continue
+					}
+				}
+				decorations << ui.view('', ui.rect(inset + start, line.baseline - item.size * 0.28,
+					math.max(1, end - start), 1.5), ui.BoxStyle{ bg: review_deletion_accent(dark) }, [])
+			} else if mark.kind == .replacement {
 				// A double underline distinguishes proposed edits even where a comment overlaps.
 				for offset in [2.5, 5.0] {
 					decorations << ui.view('', ui.rect(inset + start, line.baseline + offset,
@@ -108,6 +209,37 @@ fn draw_review_marks(marks []ReviewDecoration, lay ui.TextViewLayout, inset f64,
 		}
 	}
 	return decorations
+}
+
+fn review_deletion_frame(offset int, lay ui.TextViewLayout, colors ui.TextViewColors) ?ui.Rect {
+	// A projected deletion has no glyphs. Draw a minus beside its boundary,
+	// clear of the caret, without inserting text into the editor.
+	for item in lay.items {
+		if item.kind != .text || item.rendered_start < 0
+			|| offset < item.rendered_start || offset > item.rendered_end {
+			continue
+		}
+		mut x := review_mark_x(item, offset, visual_text_style(item, colors))
+		if item.container >= 0 {
+			container := lay.items[item.container] or { continue }
+			kind := if container.role == .code_background { 'code' } else { 'table' }
+			x -= ui.scroll_horizontal_offset('${preview_id}:component:${kind}:${container.block}:scroll')
+			if x < container.frame.x || x > container.frame.x + container.frame.width {
+				continue
+			}
+		}
+		return ui.rect(x - 8, item.frame.y + 2, 7, 2.5)
+	}
+	if lay.document.text == '' {
+		for item in lay.items {
+			if item.alt == visual_blank_id {
+				return ui.rect(item.text_x - 8, item.frame.y + 2, 7, 2.5)
+			}
+		}
+		y := if lay.items.len > 0 { math.max(reader_padding, lay.height) } else { reader_padding }
+		return ui.rect(reader_padding - 8, y + 2, 7, 2.5)
+	}
+	return none
 }
 
 fn review_mark_x(item ui.TextViewItem, offset int, style ui.TextStyle) f64 {

@@ -4,6 +4,61 @@ All notable changes to vmarkdown are documented here. The project follows
 [Semantic Versioning](https://semver.org/); before `1.0.0`, minor releases may
 still refine public APIs with migration notes in this file.
 
+## [0.4.0] - 2026-12-14
+
+### Desktop
+
+- Added a Windows x64 desktop package with Windows-specific toolbars, menus,
+  and file-tree icons. Fixed document text visibility in the Windows interface.
+- Reduced redundant Win32 redraws by preserving unchanged control positions and
+  stacking order and painting the backdrop only where it can show through.
+- macOS desktop packages require macOS 15.0 or later. Download
+  `VMarkdown-Desktop-macos-arm64.zip` for Apple Silicon (M-series) or
+  `VMarkdown-Desktop-macos-x64.zip` for Intel Macs.
+- Added an About VMarkdown page in English and Simplified Chinese with the app
+  version, release date, and `© Bullsoft.org` footer. Returning from About keeps
+  the current document and its unsaved edits.
+- Added workspace search powered by ripgrep, bundled with the macOS and
+  Windows packages. Open it from the search button beside New Tab or with
+  `Command+Shift+F` on macOS and `Ctrl+Shift+F` on Windows and Linux. Results
+  are grouped by file and include unsaved edits.
+- Use `Up` and `Down` to select a result, `Enter` to jump to it, and `Esc` to
+  close the search panel.
+- Opening a result keeps the current Edit, Read, or Source mode, scrolls to
+  the match, and highlights it in the document.
+- Keywords are highlighted in result excerpts in both light and dark themes,
+  with a separate outline for the result selected by the keyboard.
+- Fixed file-tree double-clicks that could crash the app or move the tree root
+  to the selected file's parent folder. Opening a nested file keeps the root
+  already shown in the tree and reuses the file's tab if it is already open.
+- In Edit, click anywhere on a text row to place the caret. Clicking the
+  blank space before or after the text places it at the start or end of the
+  row. On macOS, activating a row keeps the text aligned, including headings,
+  inline code, and wrapped paragraphs.
+- Aligned inline code with the surrounding heading and body text on macOS.
+- Edit undo and redo now work across block changes, including typing and
+  creating list items. Use `Command+Z` and `Command+Shift+Z` on macOS or
+  `Ctrl+Z` and `Ctrl+Y` or `Ctrl+Shift+Z` on Windows and Linux.
+- With Track Changes on, deleted text stays visible in place with a red
+  strikethrough while the change is pending. Accept removes it from the
+  Markdown and Reject restores its regular appearance.
+- Improved Enter handling in lists, block quotes, and code blocks.
+  Press Enter on an empty final line of a fenced or indented code block to
+  return to the surrounding text. Pressing Tab after leaving a heading keeps the
+  caret in the new paragraph. These edits preserve the document's line endings.
+- Fixed the Copy button on fenced code blocks in Edit and Read, including
+  blocks farther down the document. The copied text retains its indentation.
+- Isolated Markdown edits reparse and reflow the affected blocks using the
+  document structure. On macOS, consecutive typing updates the text and caret
+  before refreshing the outline and document counts.
+- Read mode lays out large documents around the visible area, prepares nearby
+  pages while scrolling, and evicts off-screen layouts from a bounded cache.
+
+### Branding
+
+- Updated the desktop About page and project artwork to pair the folded-paper
+  M icon with the VMarkdown wordmark. The project site uses the new M icon.
+
 ## [0.3.1] - 2026-12-13
 
 ### Desktop
@@ -135,6 +190,7 @@ source-aware Markdown engine. It contains all changes made after `v0.0.6`.
   validated documents. Checked variants are intended for application-built
   ASTs.
 
+[0.4.0]: https://github.com/guweigang/vmarkdown/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/guweigang/vmarkdown/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/guweigang/vmarkdown/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/guweigang/vmarkdown/compare/v0.1.0...v0.2.0

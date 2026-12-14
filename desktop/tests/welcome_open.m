@@ -73,21 +73,21 @@ static void welcome_test_list_view(void) {
 
 static void welcome_test_double_click(CGPoint point) {
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStatePrivate);
-    CGEventRef down = CGEventCreateMouseEvent(source, kCGEventLeftMouseDown, point, kCGMouseButtonLeft);
-    CGEventRef up = CGEventCreateMouseEvent(source, kCGEventLeftMouseUp, point, kCGMouseButtonLeft);
-    if (down && up) {
-        // The open panel displays a remote system view. Route input through the
-        // WindowServer so both clicks reach the file picker itself.
-        for (int count = 1; count <= 2; count++) {
+    // The open panel displays a remote system view. Send each click through
+    // the WindowServer with its own events and timestamps.
+    for (int count = 1; count <= 2; count++) {
+        CGEventRef down = CGEventCreateMouseEvent(source, kCGEventLeftMouseDown, point, kCGMouseButtonLeft);
+        CGEventRef up = CGEventCreateMouseEvent(source, kCGEventLeftMouseUp, point, kCGMouseButtonLeft);
+        if (down && up) {
             CGEventSetIntegerValueField(down, kCGMouseEventClickState, count);
             CGEventSetIntegerValueField(up, kCGMouseEventClickState, count);
             CGEventPost(kCGHIDEventTap, down);
             CGEventPost(kCGHIDEventTap, up);
-            if (count == 1) [NSThread sleepForTimeInterval:0.06];
         }
+        if (down) CFRelease(down);
+        if (up) CFRelease(up);
+        if (count == 1) [NSThread sleepForTimeInterval:0.06];
     }
-    if (down) CFRelease(down);
-    if (up) CFRelease(up);
     if (source) CFRelease(source);
 }
 
@@ -102,13 +102,14 @@ static bool vmd_test_open_welcome(void *handle, const char *folder, const char *
     NSURL *directory = [NSURL fileURLWithPath:[NSString stringWithUTF8String:folder] isDirectory:YES];
     NSURL *expected = [directory URLByAppendingPathComponent:[NSString stringWithUTF8String:filename]];
     __block NSOpenPanel *picker = nil;
-    NSTimer *choose = [NSTimer timerWithTimeInterval:0.5 repeats:NO block:^(NSTimer *timer) {
+    __block bool choosing = false;
+    NSTimer *choose = [NSTimer timerWithTimeInterval:0.7 repeats:YES block:^(NSTimer *timer) {
+        if (choosing) return;
         NSOpenPanel *panel = (NSOpenPanel *)NSApp.modalWindow;
         if (![panel isKindOfClass:[NSOpenPanel class]] || !panel.canChooseFiles || panel.canChooseDirectories) {
             fprintf(stderr, "Welcome Open did not show the native file picker.\n");
             return;
         }
-        picker = [panel retain];
         if (![panel.directoryURL.URLByStandardizingPath.path isEqualToString:directory.URLByStandardizingPath.path]) {
             fprintf(stderr, "File picker did not navigate to the fixture directory.\n");
             [panel cancel:nil];
@@ -123,10 +124,15 @@ static bool vmd_test_open_welcome(void *handle, const char *folder, const char *
         CGFloat mainScreenTop = NSMaxY(NSScreen.screens.firstObject.frame);
         CGRect panelBounds = CGRectMake(NSMinX(frame), mainScreenTop - NSMaxY(frame),
             NSWidth(frame), NSHeight(frame));
-        // The system can remember column view, where the current folder's
-        // file rows may be outside the visible part of the picker.
-        welcome_test_list_view();
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        bool firstAttempt = picker == nil;
+        if (firstAttempt) {
+            picker = [panel retain];
+            // Column view can leave this folder's rows outside the visible picker.
+            welcome_test_list_view();
+        }
+        choosing = true;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, firstAttempt ? 500 * NSEC_PER_MSEC : 0),
+            dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             AXUIElementRef app = AXUIElementCreateApplication(getpid());
             AXUIElementSetMessagingTimeout(app, 2);
             CFTypeRef focused = NULL;
@@ -138,13 +144,17 @@ static bool vmd_test_open_welcome(void *handle, const char *folder, const char *
             CFRelease(app);
             if (!found) {
                 fprintf(stderr, "The picker did not expose its Markdown file row (AX status %d).\n", error);
-                return;
-            }
-            if (!CGRectContainsPoint(panelBounds, clickPoint)) {
+            } else if (!CGRectContainsPoint(panelBounds, clickPoint)) {
                 fprintf(stderr, "The Markdown file row is outside the visible picker.\n");
-                return;
+            } else {
+                welcome_test_double_click(clickPoint);
             }
-            welcome_test_double_click(clickPoint);
+            // Retry only while the native panel is still modal and the prior
+            // AX lookup and click sequence have finished.
+            CFRunLoopPerformBlock(CFRunLoopGetMain(), (CFStringRef)NSModalPanelRunLoopMode, ^{
+                choosing = false;
+            });
+            CFRunLoopWakeUp(CFRunLoopGetMain());
         });
     }];
     NSTimer *cancel = [NSTimer timerWithTimeInterval:10 repeats:NO block:^(NSTimer *timer) {

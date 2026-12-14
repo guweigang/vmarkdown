@@ -22,6 +22,14 @@ fn review_card_at(marks []ReviewDecoration, layout ui.TextViewLayout, x f64, y f
 }
 
 fn review_mark_contains(mark ReviewDecoration, layout ui.TextViewLayout, x f64, y f64, colors ui.TextViewColors) bool {
+	if mark.deletion && mark.range.start == mark.range.end {
+		if frame := review_deletion_frame(mark.range.start, layout, colors) {
+			if x >= frame.x - 3 && x <= frame.x + frame.width + 3 && y >= frame.y - 3
+				&& y <= frame.y + frame.height + 3 {
+				return true
+			}
+		}
+	}
 	if mark.kind == .block_mark {
 		if rail := review_block_rail(mark.range, layout, 0, colors.link) {
 			box := rail.frame

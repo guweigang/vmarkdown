@@ -126,7 +126,21 @@ fn handle_slash_key(code ui.KeyCode, shift bool) bool {
 		return app.advance_slash_field(shift)
 	}
 	if code == .tab {
-		return shift_visual_list_item(shift)
+		if shift_visual_list_item(shift) {
+			return true
+		}
+		// A literal leading tab would start an indented Markdown code block.
+		if app.mode == .edit && ui.focused_text_area_id() == app.visual_id()
+			&& !visual_has_marked_text() {
+			if blank := app.current_blank() {
+				return blank.kind != .code_block
+			}
+			if block := app.preview.visual_blocks[app.visual.active] {
+				return block.kind != .code_block
+			}
+			return true
+		}
+		return false
 	}
 	if code == .escape && !shift && app.snippet != none && app.mode != .preview {
 		id := if app.mode == .source { app.editor_text_id() } else { app.visual_id() }

@@ -1,0 +1,23 @@
+diff --git a/appkit/ui_macos_darwin.v b/appkit/ui_macos_darwin.v
+--- a/appkit/ui_macos_darwin.v
++++ b/appkit/ui_macos_darwin.v
+@@ -1100 +1100,2 @@ fn register_native_classes() {
+-		macos.add_method(cls, 'textDidChange:', voidptr(ui2_text_view_changed), 'v@:@')
++		macos.add_method(cls, 'textDidChange:', voidptr(ui2_text_view_changed), 'v@:@')
++		macos.add_method(cls, 'undoManagerForTextView:', voidptr(ui2_text_view_undo_manager), '@@:@')
+@@ -3135 +3136,14 @@ fn native_new_text_area(el Element) NativeView {
++// A text view may be destroyed when a tab or mode changes. Keep its undo
++// actions on the view so later commands cannot call a detached editor.
++fn ui2_text_view_undo_manager(_self voidptr, _cmd voidptr, text_view macos.Id) macos.Id {
++	key := voidptr(macos.sel('ui2_text_undo_manager_assoc'))
++	mut manager := macos.get_associated_object(text_view, key)
++	if native_is_nil(manager) {
++		manager = macos.msg_id(macos.alloc('NSUndoManager'), 'init')
++		native_set_associated_object(text_view, key, manager)
++		macos.release(manager)
++	}
++	return manager
++}
++
+-fn native_new_text_view(frame macos.Rect, el Element) NativeView {
++fn native_new_text_view(frame macos.Rect, el Element) NativeView {

@@ -1,5 +1,16 @@
 # VMarkdown for macOS
 
+## Download
+
+**VMarkdown-Desktop requires macOS 15.0 or later.** Download the ZIP for your Mac
+from [GitHub Releases](https://github.com/guweigang/vmarkdown/releases), then
+unzip it and open `VMarkdown-Desktop.app`.
+
+- **Apple Silicon (M-series)** — `VMarkdown-Desktop-macos-arm64.zip`
+- **Intel** — `VMarkdown-Desktop-macos-x64.zip`
+
+## Using VMarkdown
+
 The native file picker can open several Markdown documents. Use the glass tabs
 at the top to switch files. On macOS, Command-T creates a blank tab and
 Command-W closes the current tab. Use Ctrl-T and Ctrl-W on Windows and Linux.
@@ -25,6 +36,11 @@ with disabled rows.
   tab. If the file already has a tab, VMarkdown switches to it.
 - **Source** (Command-3) edits the original Markdown with syntax highlighting
   and line numbers. The three views share the document and caret position.
+
+In **Edit**, undo with **Command-Z** on macOS or **Ctrl-Z** on Windows and
+Linux. Redo with **Command-Shift-Z** on macOS or **Ctrl-Y** or **Ctrl-Shift-Z**
+on Windows and Linux. This also works when an edit moves the caret to another
+block, such as pressing Enter to add a list item.
 
 Select text in Edit to show **Bold**, **Italic**, **Underline**,
 **Strikethrough**, **Inline Code**, and **Copy**. Use Command-B, Command-I,
@@ -96,6 +112,7 @@ editable range in Markdown.
   Revisit a suggested passage to refine it. **Accept** applies it to Markdown
   and **Reject** closes it without applying it. Read and Source show the
   accepted text. Source is read-only while tracking is enabled.
+  The same Undo and Redo shortcuts apply to pending changes while editing.
 - Exchange the Markdown and its adjacent `<name>.md.review.json` together.
   **Review → Refresh Document and Review Records** reads the exchanged records
   and refreshes a clean Markdown buffer.
@@ -106,6 +123,14 @@ load and conditional save. An API adapter can resolve each local document to a
 shared document ID and use an opaque version token for conditional updates.
 
 ## Build
+
+Use **Command-Shift-F** on macOS or **Ctrl-Shift-F** on Windows and Linux to
+search the current workspace or the containing folder of a standalone file.
+Results are grouped by file. Selecting a result opens its tab, keeps the current
+view mode, and highlights the match. Unsaved tabs in the workspace are searched
+from memory.
+Search is literal and case-sensitive. Desktop packages for macOS and Windows
+include ripgrep. A direct development build can also use `rg` on PATH.
 
 The macOS build and CI use V 0.5.3 at the revision in
 [`.v-version`](../.v-version) and vlang/ui
@@ -125,6 +150,8 @@ The build downloads and verifies Mermaid.js 12.4.1 and Highlight.js 11.12.0
 from npm. For an offline build, set `VMD_MERMAID_ARCHIVE` and
 `VMD_HIGHLIGHT_ARCHIVE` to the absolute paths of `mermaid-12.4.1.tgz` and
 `cdn-assets-11.12.0.tgz`. The packaged renderers run locally.
+Set `VMD_RIPGREP_ARCHIVE` to the corresponding archive listed in
+`desktop/ripgrep.lock` for an offline macOS or Windows build.
 
 The app bundle is named `VMarkdown-Desktop.app`. The menu bar and window titles
 use VMarkdown.
@@ -149,18 +176,23 @@ write no changes to the fixture.
 The `macOS desktop regressions` job runs the same script with the pinned V and
 vlang/ui revisions.
 
-## Windows and Linux desktop builds
+## Windows x64 package
 
-Use the vlang/ui revision above and V weekly.2026.50 (`c5e0272`) or a compiler
-that supports `v.mod` subdirectories for the direct builds below. On Windows,
-use the Win32 backend and a V-supported Windows C compiler. On Linux, use the
-X11 renderer with the X11, EGL, and OpenGL development libraries required by vlang/ui.
-From the repository root, build with the parent of the `ui` checkout on the
-module search path:
+Extract `VMarkdown-Desktop-windows-x64.zip` and open `VMarkdown-Desktop.exe`.
+The portable archive includes the Visual C++ runtime DLLs alongside the app.
+
+To build and test the package locally, run this from the repository root in
+PowerShell 7.4 or later with the Visual Studio 2022 x64 toolchain and the pinned V and
+vlang/ui revisions above:
 
 ```powershell
-v -path 'C:\src|@vlib|@vmodules' -o VMarkdown-Desktop.exe desktop
+./desktop/build-windows.ps1 -Compiler v -UiDirectory C:\src\ui -OutputDirectory dist
 ```
+
+## Linux desktop build
+
+Use V weekly.2026.50 (`c5e0272`) or a compiler with `v.mod` subdirectory support,
+the same vlang/ui revision, and its X11, EGL, and OpenGL development libraries.
 
 ```sh
 v -cc clang -path '/path/to/checkouts|@vlib|@vmodules' -o VMarkdown-Desktop desktop

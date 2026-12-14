@@ -79,12 +79,7 @@ fn apply_window_appearance(mode ui.ComponentThemeMode) {
 }
 
 fn localize_app_menu() {
-	app := macos.msg_id(macos.get_class('NSApplication'), 'sharedApplication')
-	menu := macos.msg_id(app, 'mainMenu')
-	app_item := macos.msg_id_u64(menu, 'itemAtIndex:', 0)
-	app_menu := macos.msg_id(app_item, 'submenu')
-	quit := macos.msg_id_u64(app_menu, 'itemAtIndex:', 0)
-	macos.msg_void1(quit, 'setTitle:', macos.nsstring(tr(.quit)))
+	C.vmd_localize_app_menu(tr(.help).str, tr(.about).str, tr(.quit).str)
 }
 
 fn confirm_discard(title string, text string) bool {

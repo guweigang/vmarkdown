@@ -25,7 +25,7 @@ fn native_review_click(window voidptr, x f64, y f64, reveal bool) bool {
 		return false
 	}
 	scroll := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
-	layout := reader_viewport(app.preview_layout(frame.width), scroll, frame.height)
+	layout := reader_viewport(app.reader_display_layout(frame), scroll, frame.height)
 	local_x := x - frame.x - reader_inset(frame.width)
 	local_y := y - frame.y + scroll
 	if app.review.entries.len > 0 {

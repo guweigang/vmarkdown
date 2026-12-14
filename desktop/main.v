@@ -29,10 +29,16 @@ fn main() {
 			observe_native_selection()
 			observe_review_clicks()
 			apply_window_appearance(window.preferences.appearance)
+		} $else $if windows {
+			C.vmd_windows_window_icon(ui.native_window_handle())
+			C.vmd_windows_title_bar(ui.native_window_handle(), window.preferences.dark())
 		}
 		save_recent_files(window.recent_files)
 		window.preferences.follow_appearance()
 		window.restore_active()
+		$if macos && desktop_perf ? {
+			start_desktop_perf()
+		}
 		$if macos && desktop_ui_test ? {
 			run_macos_ui_test()
 		}
@@ -41,13 +47,20 @@ fn main() {
 		ui.on_pointer_move(update_table_pointer)
 	}
 	ui.on_scroll(fn (id string) {
+		mut window := unsafe { desktop }
+		if window.about_open {
+			return
+		}
 		handle_directory_scroll(id)
 		$if macos {
 			if id == review_scroll_id {
 				C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, update_review_glass)
 			}
 		}
-		mut window := unsafe { desktop }
+		if id == workspace_results_id && window.search.visible {
+			window.search.track_scroll()
+			return
+		}
 		mut app := window.current()
 		if id == ui.text_view_scroll_id(preview_id) && app.mode != .source {
 			app.track_preview_scroll()
@@ -97,9 +110,14 @@ fn document_menu_key(menus []ui.Menu, event ui.KeyEvent) ?string {
 
 fn run_document_menu_key(event ui.KeyEvent) bool {
 	$if !macos {
-		if event.ctrl && !event.cmd && !event.alt && event.code == .z
-			&& ui.focused_text_area_id() == '' && run_preview_task_history(event.shift) {
-			return true
+		if event.ctrl && !event.cmd && !event.alt {
+			if event.code == .z && (run_desktop_edit_history(event.shift)
+				|| (ui.focused_text_area_id() == '' && run_preview_task_history(event.shift))) {
+				return true
+			}
+			if event.code == .y && !event.shift && run_desktop_edit_history(true) {
+				return true
+			}
 		}
 	}
 	action := document_menu_key(ui.menu_bar(), event) or { return false }
@@ -109,6 +127,12 @@ fn run_document_menu_key(event ui.KeyEvent) bool {
 
 fn on_action(action string) {
 	mut window := unsafe { desktop }
+	if window.handle_about_action(action) {
+		return
+	}
+	if window.handle_workspace_search(action) {
+		return
+	}
 	if window.handle_preview_task(action) || window.handle_selection_format(action) || window.handle_table_menu(action) {
 		return
 	}
@@ -132,16 +156,36 @@ fn on_action(action string) {
 	if app.mode == .edit && action == app.visual_id() {
 		if !visual_has_marked_text() {
 			before := app.source
-			app.use_visual_selection(false)
-			window.record_revision_or_restore(mut app)
-			app.update_slash_edit(before, true)
-			ui.refresh()
-			if app.visual.pending_lines == 0 {
-				app.restore_visual_selection()
-				app.reveal_visual_caret()
+			$if macos {
+				chrome := window.visual_edit_chrome(app)
+				app.update_native_visual_edit(window, before, chrome)
+			} $else {
+				app.apply_visual_input(window, before)
+				if app.review.tracking && app.visual.pending_lines == 0 {
+					app.sync_visual_editor_text()
+				}
+				ui.refresh()
+				if app.visual.pending_lines == 0 {
+					app.restore_visual_selection()
+					app.reveal_visual_caret()
+				}
 			}
 		}
 		return
+	}
+	if app.mode in [.edit, .preview] {
+		if event := ui.text_view_event_from_action(preview_id, app.preview.doc, [], action) {
+			if event.kind == .copy_code {
+				if ui.set_clipboard_text(event.code) {
+					app.copied_code_block = event.block
+					app.set_status(.copied, '')
+				} else {
+					app.set_status(.copy_failed, '')
+				}
+				ui.refresh()
+				return
+			}
+		}
 	}
 	if menu := app.slash_menu {
 		if action == 'slash-back' {
@@ -281,7 +325,16 @@ fn on_action(action string) {
 				position := app.returns.pop()
 				app.set_source_caret(position.source)
 				app.visual.initialized = position.anchored
-				ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), position.scroll_y)
+				app.preview_y = position.scroll_y
+				if app.uses_reader_pages() {
+					if anchor := position.reader_anchor {
+						app.measure_reader_page(anchor.page)
+						app.preview_y = app.reader_pages.anchor_offset(anchor)
+					}
+					app.reader_scroll = none
+					ui.refresh()
+				}
+				ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), app.preview_y)
 			}
 		}
 		else {
@@ -305,10 +358,16 @@ fn on_action(action string) {
 fn (mut app Desktop) navigate_anchor(url string) {
 	target := app.preview.anchors[url] or { return }
 	if url.starts_with('#fn-') {
+		scroll := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
 		app.returns << ReferencePosition{
-			scroll_y: ui.scroll_offset(ui.text_view_scroll_id(preview_id))
-			source:   app.source_caret()
-			anchored: app.visual.initialized
+			scroll_y:      scroll
+			reader_anchor: if app.uses_reader_pages() {
+				app.reader_pages.anchor(scroll)
+			} else {
+				none
+			}
+			source:        app.source_caret()
+			anchored:      app.visual.initialized
 		}
 	} else if app.returns.len > 0 {
 		app.returns.pop()

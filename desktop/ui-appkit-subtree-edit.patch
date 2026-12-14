@@ -1,0 +1,14 @@
+diff --git a/appkit/ui_macos_darwin.v b/appkit/ui_macos_darwin.v
+--- a/appkit/ui_macos_darwin.v
++++ b/appkit/ui_macos_darwin.v
+@@ -1391,5 +1391,10 @@
+ 		.text_area {
+ 			tv := text_area_text_view(native, el.disable_scroll)
++			// Partial reconciliation unregisters retained views before
++			// wiring their current bindings.
++			if macos.msg_id(tv, 'delegate') != st.button_handler {
++				macos.msg_void1(tv, 'setDelegate:', st.button_handler)
++			}
+ 			if el.id.len > 0 {
+ 				st.textview_ids[u64(voidptr(tv))] = el.id
+ 				st.text_area_direct[el.id] = el.disable_scroll

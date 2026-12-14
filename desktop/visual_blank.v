@@ -6,13 +6,14 @@ import ui
 const visual_blank_id = 'vmd-blank-insertion'
 
 struct VisualBlank {
-	offset  int
-	exit_at int = -1
-	marker  string
-	padding string
-	kind    ui.TextViewNodeKind
-	removed ui.TextViewRange
-	preview DesktopPreview
+	offset    int
+	exit_at   int = -1
+	marker    string
+	padding   string
+	kind      ui.TextViewNodeKind
+	fence_end int = -1
+	removed   ui.TextViewRange
+	preview   DesktopPreview
 }
 
 fn (app &Desktop) current_blank() ?VisualBlank {
@@ -29,12 +30,17 @@ fn new_visual_blank(source string, doc ui.TextViewDocument, offset int, exit_at 
 	return new_visual_blank_with_padding(source, doc, offset, exit_at, '')
 }
 
-fn new_visual_blank_with_padding(source string, doc ui.TextViewDocument, offset int, exit_at int, padding string) ?VisualBlank {
+fn new_visual_blank_with_padding(source string, doc ui.TextViewDocument, offset int, exit_at int, padding string, accepted ...DesktopPreview) ?VisualBlank {
 	marker := if source.contains('\u200b') { '\u2060' } else { '\u200b' }
 	if source.contains(marker) {
 		return none
 	}
-	preview := build_preview(source[..offset] + padding + marker + source[offset..]) or { return none }
+	projected := source[..offset] + padding + marker + source[offset..]
+	preview := if base := accepted[0] {
+		base.structural_preview(source, projected) or { build_preview(projected) or { return none } }
+	} else {
+		build_preview(projected) or { return none }
+	}
 	text := preview.doc.text
 	marker_offset := text.index(marker)?
 	block := preview.visual_blocks.filter(it.range.start == marker_offset
@@ -52,22 +58,25 @@ fn new_visual_blank_with_padding(source string, doc ui.TextViewDocument, offset 
 		return none
 	}
 	return VisualBlank{
-		offset:  offset
-		exit_at: exit_at
-		marker:  marker
-		padding: padding
-		kind:    block.kind
-		removed: ui.TextViewRange{ start: start, end: end }
-		preview: preview
+		offset:    offset
+		exit_at:   exit_at
+		marker:    marker
+		padding:   padding
+		kind:      block.kind
+		fence_end: if block.fence_end >= 0 {
+			block.fence_end - marker.len - padding.len
+		} else {
+			-1
+		}
+		removed:   ui.TextViewRange{ start: start, end: end }
+		preview:   preview
 	}
 }
 
 fn (mut app Desktop) open_visual_blank(source string, offset int, exit_at int) bool {
-	preview := build_preview(source) or { return false }
-	blank := new_visual_blank(source, preview.doc, offset, exit_at) or { return false }
-	app.accept_visual_source(source, preview, offset)
-	app.visual.active = -1
-	app.visual.blank = blank
+	preview := app.edit_preview(source) or { return false }
+	blank := new_visual_blank_with_padding(source, preview.doc, offset, exit_at, '', preview) or { return false }
+	app.accept_visual_source(source, preview, offset, blank)
 	return true
 }
 
@@ -121,7 +130,7 @@ fn (mut app Desktop) erase_visual_blank(blank VisualBlank) bool {
 		start = previous.len
 	}
 	source := app.source[..start] + tail
-	preview := build_preview(source) or { return false }
+	preview := app.edit_preview(source) or { return false }
 	for i := preview.visual_blocks.len - 1; i >= 0; i-- {
 		block := preview.visual_blocks[i]
 		if block.spans[0].source_start < start {
@@ -152,14 +161,23 @@ fn (mut app Desktop) type_in_visual_blank(blank VisualBlank, text string, caret 
 		source, position = escape_visual_ordered_periods(source, start, start + escaped.len,
 			position)
 	}
-	preview := build_preview(source) or {
+	preview := app.edit_preview(source) or {
 		app.reject_visual_change('')
 		return
 	}
 	app.accept_visual_source(source, preview, position)
 }
 
-fn (mut app Desktop) accept_visual_source(source string, preview DesktopPreview, caret int) {
+fn (mut app Desktop) accept_visual_source(source string, preview DesktopPreview, caret int, blank ...VisualBlank) {
+	app.record_visual_edit(source, caret, if field := blank[0] { ?EditBlankPosition(edit_blank_position(field)) } else { none })
+	app.install_visual_source(source, preview, caret)
+	if field := blank[0] {
+		app.visual.active = -1
+		app.visual.blank = field
+	}
+}
+
+fn (mut app Desktop) install_visual_source(source string, preview DesktopPreview, caret int) {
 	app.visual.pending_lines = 0
 	app.source = source
 	app.review.target = none
@@ -218,7 +236,7 @@ fn (mut app Desktop) blank_field(layout ui.TextViewLayout, inset f64, colors ui.
 		app.visual.metrics = VisualFieldMetrics{
 			caret_rows:  [VisualCaretRow{ height: line.frame.height }]
 			line_height: line.frame.height
-			baseline:    line.baseline - line.frame.y
+			baseline:    line.baseline
 		}
 		return ui.Element{
 			...ui.text_area_without_scroll(app.visual_id(), '', ui.rect(inset + item.text_x - 5,

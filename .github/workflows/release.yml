@@ -223,12 +223,18 @@ jobs:
           path: VMarkdown-Desktop-macos-${{ matrix.arch }}.zip
           if-no-files-found: error
 
+  desktop-windows:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-desktop.yml
+
   publish:
     name: Publish ${{ needs.metadata.outputs.tag }}
     needs:
       - metadata
       - build
       - desktop
+      - desktop-windows
     if: github.event_name == 'push' || inputs.publish_release
     runs-on: ubuntu-latest
     steps:
@@ -248,8 +254,15 @@ jobs:
 
             See CHANGELOG.md in the source tree and release archives for the user-facing changes.
 
+            **VMarkdown-Desktop requires macOS 15.0 or later.**
+
+            - Apple Silicon (M-series) — `VMarkdown-Desktop-macos-arm64.zip`
+            - Intel — `VMarkdown-Desktop-macos-x64.zip`
+            - Windows x64 — `VMarkdown-Desktop-windows-x64.zip`
+
             Built from GitHub Actions run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           files: |
             release-artifacts/**/*.tar.gz
             release-artifacts/**/*.zip
+            release-artifacts/**/*.zip.sha256
           fail_on_unmatched_files: true

@@ -31,6 +31,7 @@ mut:
 	tracking     bool
 	author       string
 	projection   ?ReviewProjection
+	edit_history ReviewEditHistory
 	draft        ?ReviewDraft
 }
 
@@ -150,6 +151,7 @@ fn (mut window DesktopWindow) review_action(action string) bool {
 			return true
 		}
 		app.review.tracking = !app.review.tracking
+		app.review.edit_history = ReviewEditHistory{}
 		if app.review.tracking {
 			app.review.author = window.author_name()
 			app.switch_mode(.edit)
@@ -222,9 +224,11 @@ fn (mut window DesktopWindow) perform_review_action(mut app Desktop, action stri
 		delete_review_reply(store, app.path, pair.all_before(':'), pair.all_after(':'))!
 	} else if action.starts_with('review:delete:') {
 		delete_review_entry(store, app.path, action.all_after('review:delete:'))!
+		app.review.edit_history = ReviewEditHistory{}
 		app.review.target = none
 	} else if action.starts_with('review:reject:') {
 		reject_review(store, app.path, action.all_after('review:reject:'))!
+		app.review.edit_history = ReviewEditHistory{}
 		app.review.target = none
 	} else if action.starts_with('review:accept:') {
 		if app.dirty() {
@@ -334,9 +338,13 @@ fn (window &DesktopWindow) load_review_entries(mut app Desktop) ! {
 }
 
 fn (mut app Desktop) update_review_document(original vmarkdown.MarkdownFile) ! {
+	if original.text != app.original.text {
+		app.review.edit_history = ReviewEditHistory{}
+		app.visual.history = VisualEditHistory{}
+	}
 	selection := app.accepted_review_selection()
 	if app.mode == .edit && app.review.tracking {
-		working := project_review_edits(original.text, app.review.entries, app.review.author)
+		working := project_review_edits(original.text, app.review.entries, app.review.author, true)
 		if working.source == app.source {
 			app.original = original
 			app.review.projection = working
