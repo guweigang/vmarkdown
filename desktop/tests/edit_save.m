@@ -50,6 +50,12 @@ static bool vmd_test_type_search(void *handle, const char *text) {
 static bool vmd_test_press_search_result(void *handle, const char *identifier) {
     NSWindow *window = handle;
     NSView *view = vmd_test_view(window.contentView, [NSString stringWithUTF8String:identifier]);
+    if ([view isKindOfClass:[NSButton class]]) {
+        NSButton *button = (NSButton *)view;
+        if (!button.isEnabled) return false;
+        [button performClick:nil];
+        return true;
+    }
     return view && [view accessibilityPerformPress];
 }
 
