@@ -34,8 +34,9 @@ fn windows_chrome_button(id string, label string, symbol string, frame ui.Rect, 
 			valign:      .middle
 		})
 	} else {
+		icon := if symbol == 'sidebar.left' { 'folder' } else { symbol }
 		content << ui.Element{
-			...ui.image('', 'symbol:' + symbol, ui.rect((frame.width - 18) / 2, (frame.height - 18) / 2,
+			...ui.image('', 'symbol:' + icon, ui.rect((frame.width - 18) / 2, (frame.height - 18) / 2,
 				18, 18))
 			text_style: ui.TextStyle{ color: color }
 		}
@@ -49,6 +50,21 @@ fn windows_chrome_button(id string, label string, symbol string, frame ui.Rect, 
 			content)
 		accessibility_label: label
 	}, label)
+}
+
+// In Edit, a link uses the same pointer-to-caret mapping as adjacent text.
+fn windows_edit_link_hits(element ui.Element) ui.Element {
+	children := element.children.map(windows_edit_link_hits(it))
+	if element.accessibility_role == 'link' {
+		return ui.Element{
+			...element
+			children:        children
+			clickable:       false
+			button_behavior: false
+			draggable:       false
+		}
+	}
+	return ui.Element{ ...element, children: children }
 }
 
 fn windows_outline_row(index int, label string, frame ui.Rect, indent f64, selected bool, color u32, theme ui.ComponentTheme) ui.Element {

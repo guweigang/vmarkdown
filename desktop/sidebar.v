@@ -24,6 +24,9 @@ fn sidebar_selection_color(dark bool) u32 {
 }
 
 fn sidebar_tab_theme(theme ui.ComponentTheme) ui.ComponentTheme {
+	$if windows {
+		return theme
+	}
 	return ui.ComponentTheme{
 		...theme
 		primary:            sidebar_selection_color(desktop_is_dark())

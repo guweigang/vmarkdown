@@ -18,6 +18,24 @@ public static class WindowCapture {
 }
 '@
 
+function Assert-TextPixels($bitmap, $theme, $rect, $minimum, $label) {
+  # Count high-contrast ink in the saved capture rather than just checking that
+  # the controls exist. The Win32 hit-test overlay used to cover the body.
+  $count = 0
+  for ($y = $rect.Top; $y -lt $rect.Bottom; $y++) {
+    for ($x = $rect.Left; $x -lt $rect.Right; $x++) {
+      $p = $bitmap.GetPixel($x, $y)
+      $brightness = (3 * $p.R + 6 * $p.G + $p.B) / 10
+      if (($theme -eq 'light' -and $brightness -lt 130) -or
+          ($theme -eq 'dark' -and $brightness -gt 135)) {
+        $count++
+        if ($count -ge $minimum) { return }
+      }
+    }
+  }
+  throw "No visible $label in the $theme capture."
+}
+
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmarkdown-visual-" + [guid]::NewGuid())
 New-Item -ItemType Directory $scratch | Out-Null
 try {
@@ -79,6 +97,16 @@ foreach ($theme in @('light', 'dark')) {
     try {
       $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
       $bitmap.Save("$out/windows-$theme.png", [Drawing.Imaging.ImageFormat]::Png)
+      # The capture opens the sample with both sidebars. The left pane is
+      # 224 logical pixels wide and the mode strip starts 12 pixels after it.
+      $dpiScale = [WindowCapture]::GetDpiForWindow($hwnd) / 96
+      if ($dpiScale -eq 1 -and $bitmap.Width -ge 780 -and $bitmap.Height -ge 500) {
+        Assert-TextPixels $bitmap $theme ([Drawing.Rectangle]::new(280, 130, 380, 105)) 300 'document heading'
+        $footer = $bitmap.Height - 44
+        Assert-TextPixels $bitmap $theme ([Drawing.Rectangle]::new(251, $footer, 44, 21)) 20 'Edit caption'
+        Assert-TextPixels $bitmap $theme ([Drawing.Rectangle]::new(310, $footer, 55, 21)) 20 'Read caption'
+        Assert-TextPixels $bitmap $theme ([Drawing.Rectangle]::new(376, $footer, 53, 21)) 20 'Source caption'
+      }
     } finally { $graphics.Dispose(); $bitmap.Dispose() }
     Write-Host "Captured $theme at $([WindowCapture]::GetDpiForWindow($hwnd)) DPI."
   } finally {

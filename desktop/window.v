@@ -228,6 +228,11 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 	if app.mode == .preview {
 		content = wire_preview_task_boxes(content, visible)
 	}
+	$if windows {
+		if app.mode == .edit {
+			content = windows_edit_link_hits(content)
+		}
+	}
 	if native_edit {
 		$if macos {
 			C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, update_visual_caret_rows)
