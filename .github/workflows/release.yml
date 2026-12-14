@@ -254,6 +254,12 @@ jobs:
 
             See CHANGELOG.md in the source tree and release archives for the user-facing changes.
 
+            **VMarkdown-Desktop requires macOS 15.0 or later.**
+
+            - Apple Silicon (M-series) — `VMarkdown-Desktop-macos-arm64.zip`
+            - Intel — `VMarkdown-Desktop-macos-x64.zip`
+            - Windows x64 — `VMarkdown-Desktop-windows-x64.zip`
+
             Built from GitHub Actions run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           files: |
             release-artifacts/**/*.tar.gz
