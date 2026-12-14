@@ -16,10 +16,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: b5d2cb6e09fda368a50bf6292fe332e4f7e768de
-      - name: Wait for the x64 package to finish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run watch 49193269283 --repo ${{ github.repository }} --exit-status
       - uses: actions/download-artifact@v4
         with:
           name: VMarkdown-Desktop-windows-x64
@@ -28,7 +24,20 @@ jobs:
           path: package
       - name: Run the packaged x64 app on Windows 11
         shell: pwsh
-        run: ./desktop/tests/capture-windows.ps1 -Archive package/VMarkdown-Desktop-windows-x64.zip -OutputDirectory captures
+        run: |
+          $probe = Get-Content ./desktop/tests/capture-windows.ps1 -Raw
+          $probe = $probe.Replace('    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);', @'
+              [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+              [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+          '@)
+          $probe = $probe.Replace('$graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)', @'
+          $dc = $graphics.GetHdc()
+          try {
+            if (![WindowCapture]::PrintWindow($hwnd, $dc, 2)) { throw 'Windows could not capture the off-screen application.' }
+          } finally { $graphics.ReleaseHdc($dc) }
+          '@)
+          $probe = $probe.Replace('Remove-Item -LiteralPath $scratch -Recurse -Force', 'Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue')
+          & ([scriptblock]::Create($probe)) -Archive package/VMarkdown-Desktop-windows-x64.zip -OutputDirectory captures
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
