@@ -27,11 +27,17 @@ trap 'rm -rf "$resources_tmp"' EXIT
 source desktop/ui-module.sh
 prepare_ui_module "$ui_dir" "$resources_tmp/modules"
 executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' desktop/Info.plist)"
+binary="$app_path/Contents/MacOS/$executable"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
-"$compiler" -cc clang -path "$resources_tmp/modules|@vlib|@vmodules" \
-  -o "$app_path/Contents/MacOS/$executable" desktop
+# Production builds embed the changelog used by the About page.
+"$compiler" -prod -cc clang -path "$resources_tmp/modules|@vlib|@vmodules" -o "$binary" desktop
+release_heading="$(awk '/^## \[/{print; exit}' CHANGELOG.md)"
+if [[ -z "$release_heading" ]] || ! LC_ALL=C grep -aFq -- "$release_heading" "$binary"; then
+  printf 'The packaged executable does not contain the changelog release heading.\n' >&2
+  exit 1
+fi
 
-linked_minimum="$(xcrun vtool -show-build "$app_path/Contents/MacOS/$executable" |
+linked_minimum="$(xcrun vtool -show-build "$binary" |
   awk '$1 == "minos" { print $2 }')"
 if [[ -z "$linked_minimum" ||
       "$(printf '%s' "$linked_minimum" | sed -E 's/(\.0)+$//')" != "$(printf '%s' "$MACOSX_DEPLOYMENT_TARGET" | sed -E 's/(\.0)+$//')" ]]; then
