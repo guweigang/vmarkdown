@@ -231,6 +231,37 @@ $if desktop_ui_test ? {
 			assert window.documents.len == 2
 			assert ui.scroll_offset(ui.text_view_scroll_id(preview_id)) > 0
 			println('PASS: Workspace search accepts arrows, Return, keypad Enter and Escape, preserves Source, Edit and Read, and reveals the highlighted hit.')
+			C.vmd_test_search_shortcut(ui.native_window_handle())
+			after_native_test(fn () {
+				assert C.vmd_test_type_search(ui.native_window_handle(), c'队列')
+				after_native_test(fn () {
+					verify_native_search_scroll(80)
+				})
+			})
+		})
+	}
+
+	fn verify_native_search_scroll(tries int) {
+		window := unsafe { desktop }
+		if window.search.result.hits.len < 90 {
+			assert tries > 0, 'The long search result list did not load.'
+			after_native_test(fn [tries] () {
+				verify_native_search_scroll(tries - 1)
+			})
+			return
+		}
+		handle := ui.native_window_handle()
+		for _ in 0 .. 50 {
+			C.vmd_test_press_text_key(handle, c'\xef\x9c\x81', 125, false)
+		}
+		after_native_test(fn () {
+			window := unsafe { desktop }
+			assert window.search.selected == 50 && ui.scroll_offset(workspace_results_id) > 0
+			assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-hit:50')
+			assert !window.search.visible && window.current().title() == 'Queue.md'
+			assert window.current().mode == .preview
+			assert window.current().search_highlight != none
+			println('PASS: The search result list scrolls to and opens a hit beyond the initially mounted rows.')
 			exit(0)
 		})
 	}

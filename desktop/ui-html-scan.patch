@@ -1,0 +1,6 @@
+diff --git a/core/component_textview_html.v b/core/component_textview_html.v
+--- a/core/component_textview_html.v
++++ b/core/component_textview_html.v
+@@ -165 +165 @@ fn tvhtml_dom(src string, base int) TvHtmlEl {
+-		if src[i..].starts_with('<!--') {
++		if i + 4 <= src.len && src[i + 1] == `!` && src[i + 2] == `-` && src[i + 3] == `-` {

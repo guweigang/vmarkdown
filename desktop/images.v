@@ -90,7 +90,7 @@ fn (mut app Desktop) resolve_images() {
 		}
 	}
 	if resolved != app.images {
-		app.cache.clear()
+		app.reader_layout = none
 		app.image_layout_doc = ui.TextViewDocument{}
 		app.images = resolved.move()
 	}

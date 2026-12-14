@@ -28,6 +28,18 @@ Push-Location $root
 try {
     # The pinned compiler expects UI source files at the module root.
     Copy-Item "$ui/*" $module -Recurse -Exclude '.git'
+    # Keep HTML comment checks from copying the remaining input at each tag.
+    $htmlScanPatch = Join-Path $PSScriptRoot 'ui-html-scan.patch'
+    Push-Location $module
+    try {
+        & git apply --unidiff-zero --check $htmlScanPatch 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            & git apply --unidiff-zero $htmlScanPatch
+            if ($LASTEXITCODE -ne 0) { throw 'Could not apply the HTML parser performance fix.' }
+        }
+    } finally {
+        Pop-Location
+    }
     foreach ($section in @('core', 'appkit', 'uikit', 'windows', 'linux')) {
         Get-ChildItem "$module/$section" -Filter '*.v' -File | Copy-Item -Destination $module
     }

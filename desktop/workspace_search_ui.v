@@ -23,6 +23,8 @@ mut:
 	cancel     chan bool = chan bool{cap: 1}
 	result     WorkspaceSearchResult
 	selected   int
+	scroll_y   f64
+	mount_y    f64
 }
 
 fn handle_workspace_search_key(key ui.KeyCode) bool {
@@ -51,6 +53,7 @@ fn handle_workspace_search_key(key ui.KeyCode) bool {
 					}
 				}
 				ui.scroll_to_rect(workspace_results_id, 0, y, 1, workspace_hit_height)
+				window.search.scroll_y = ui.scroll_offset(workspace_results_id)
 				ui.request_refresh()
 			}
 		}
@@ -116,6 +119,7 @@ fn (mut window DesktopWindow) schedule_workspace_search() {
 	window.search.generation++
 	window.search.result = WorkspaceSearchResult{}
 	window.search.selected = 0
+	window.search.scroll_y = 0
 	window.search.running = window.directory.root != '' && window.search.query.trim_space() != ''
 	if window.search.running {
 		generation := window.search.generation
@@ -306,9 +310,21 @@ fn workspace_hit_starts_group(hits []WorkspaceHit, index int) bool {
 		|| hits[index].tab_id != hits[index - 1].tab_id
 }
 
-fn (pane &WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.ComponentTheme) ui.Element {
+fn workspace_search_height(window_height f64) f64 {
+	return math.max(180, math.min(window_height - 100, 490)) - 126
+}
+
+fn (mut pane WorkspaceSearchPane) track_scroll() {
+	pane.scroll_y = ui.scroll_offset(workspace_results_id)
+	if math.abs(pane.scroll_y - pane.mount_y) > workspace_search_height(ui.bounds().height) / 2 {
+		ui.request_refresh()
+	}
+}
+
+fn (mut pane WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.ComponentTheme) ui.Element {
 	width := math.max(240, math.min(frame.width - 32, 640))
-	height := math.max(180, math.min(frame.height - 100, 490))
+	results_height := workspace_search_height(frame.height)
+	height := results_height + 126
 	input_height := $if windows { 30.0 } $else { 34.0 }
 	input_frame := ui.rect(14, 44 + (34 - input_height) / 2, width - 28, input_height)
 	style := ui.TextStyle{ color: theme.foreground, size: 13, valign: .middle }
@@ -334,11 +350,20 @@ fn (pane &WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.Comp
 	mut y := 0.0
 	hits := pane.result.hits
 	match_background := workspace_match_background(desktop_is_dark())
+	pane.mount_y = pane.scroll_y
+	top := pane.mount_y - results_height
+	bottom := pane.mount_y + 2 * results_height
 	for i, hit in hits {
 		if workspace_hit_starts_group(hits, i) {
-			rows << ui.with_tooltip(ui.label('', hit.label, ui.rect(10, y, width - 62, 26),
-				ui.TextStyle{ ...style, bold: true }), hit.label)
+			if y + workspace_group_height > top && y < bottom {
+				rows << ui.with_tooltip(ui.label('workspace-search-group:${i}', hit.label,
+					ui.rect(10, y, width - 62, 26), ui.TextStyle{ ...style, bold: true }), hit.label)
+			}
 			y += workspace_group_height
+		}
+		if y + workspace_hit_height <= top || y >= bottom {
+			y += workspace_hit_step
+			continue
 		}
 		selected := pane.selected == i
 		border := if selected { 1.0 } else { 0.0 }
@@ -356,6 +381,10 @@ fn (pane &WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.Comp
 			}, workspace_hit_labels(caption, matches, row_style, match_background))
 		rows << ui.with_tooltip(ui.Element{ ...button, accessibility_label: caption }, hit.text)
 		y += workspace_hit_step
+	}
+	if y > 0 {
+		rows << ui.view('workspace-search-extent', ui.rect(0, y - 1, 1, 1),
+			ui.BoxStyle{ transparent: true }, [])
 	}
 	status := if root == '' {
 		tr(.workspace_search_no_folder)
@@ -379,7 +408,7 @@ fn (pane &WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.Comp
 		close_button,
 		input,
 		ui.with_tooltip(ui.label('', status, ui.rect(16, 85, width - 32, 23), muted), status),
-		ui.scroll(workspace_results_id, ui.rect(14, 112, width - 28, height - 126), theme.muted,
+		ui.scroll(workspace_results_id, ui.rect(14, 112, width - 28, results_height), theme.muted,
 			rows),
 	])
 }

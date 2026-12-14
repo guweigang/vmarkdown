@@ -110,7 +110,7 @@ fn (mut app Desktop) resolve_mermaid() {
 		doc := app.preview.doc
 		app.mermaid_doc = ui.TextViewDocument{ ...doc, root: mermaid_display_node(app.preview.empty_items.root, app.mermaid_images) }
 		app.image_layout_doc = ui.TextViewDocument{}
-		app.cache.clear()
+		app.reader_layout = none
 	}
 }
 

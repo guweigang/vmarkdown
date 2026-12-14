@@ -15,6 +15,12 @@ struct SourceHighlight {
 	dark bool
 }
 
+struct SourceEditorView {
+	config  ui.CodeEditorConfig
+	exact   bool
+	element ui.Element
+}
+
 fn desktop_text_selection(id string, text string) ui.TextSelection {
 	$if linux {
 		return ui.get_embedded_text_editor(id, text).selection
@@ -207,12 +213,27 @@ fn (mut app Desktop) restore_document_mode(mode DesktopMode) {
 fn (mut app Desktop) source_view(frame ui.Rect) !ui.Element {
 	app.editor_mount_y = app.editor_y
 	config := app.editor_config(frame)
-	editor := ui.code_editor(config)!
+	exact := ui.text_measurement_exact()
+	editor := if cached := app.source_editor_view {
+		if cached.exact == exact && cached.config == config {
+			cached.element
+		} else {
+			app.build_source_editor(config, exact)!
+		}
+	} else {
+		app.build_source_editor(config, exact)!
+	}
 	$if macos {
 		app.schedule_source_highlight(config.theme.dark)
 		app.queue_native_mode_focus()
 	}
 	return window_source_gutter(editor, app.editor_mount_y, frame.height)
+}
+
+fn (mut app Desktop) build_source_editor(config ui.CodeEditorConfig, exact bool) !ui.Element {
+	editor := ui.code_editor(config)!
+	app.source_editor_view = SourceEditorView{ config: config, exact: exact, element: editor }
+	return editor
 }
 
 // The native text area keeps its complete buffer. Only the line number buttons

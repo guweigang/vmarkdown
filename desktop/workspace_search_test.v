@@ -2,6 +2,27 @@ module main
 
 import ui
 
+fn test_workspace_search_mounts_results_around_the_scroll_position() {
+	mut pane := WorkspaceSearchPane{ query: '队列' }
+	pane.result.hits = workspace_buffer_hits(SearchBuffer{
+		source: '任务队列\n'.repeat(workspace_search_limit)
+	}, pane.query, workspace_search_limit)
+	frame := ui.rect(0, 0, 1080, 760)
+	theme := ui.component_theme_default_set().theme(false)
+	first := pane.overlay('/tmp', frame, theme).children.last()
+	assert first.children.any(it.id == 'workspace-search-hit:0')
+	assert first.children.len < 35
+	last_y := workspace_group_height + (workspace_search_limit - 1) * workspace_hit_step
+	pane.scroll_y = last_y - workspace_search_height(frame.height) + workspace_hit_step
+	pane.selected = workspace_search_limit - 1
+	last := pane.overlay('/tmp', frame, theme).children.last()
+	assert !last.children.any(it.id == 'workspace-search-hit:0')
+	assert last.children.len < 35
+	final_hit := last.children.filter(it.id == 'workspace-search-hit:${workspace_search_limit - 1}')[0]
+	assert final_hit.frame.y == last_y && final_hit.box.border_top > 0
+	assert last.children.last().frame.y == last_y + workspace_hit_step - 1
+}
+
 fn test_workspace_search_excerpt_highlights_literal_matches_in_both_themes() {
 	style := ui.TextStyle{ size: 13 }
 	hits := workspace_buffer_hits(SearchBuffer{ source: '前缀队列🙂队列' }, '队列', 4)

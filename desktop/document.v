@@ -227,7 +227,7 @@ mut:
 	source             string
 	preview            DesktopPreview
 	source_outline     []OutlineHeading
-	cache              ui.TextViewCache
+	reader_layout      ?ReaderLayout
 	mode               DesktopMode
 	visual             VisualEditor
 	table_menu         ?VisualTableMenu
@@ -247,6 +247,7 @@ mut:
 	preview_source     string
 	editor_y           f64
 	editor_mount_y     f64
+	source_editor_view ?SourceEditorView
 	source_highlight   ?SourceHighlight
 	search_highlight   ?ui.TextViewRange
 	editor_selection   ui.TextSelection
@@ -345,7 +346,7 @@ fn (mut app Desktop) replace_preview(preview DesktopPreview) {
 	app.preview_source = app.source
 	app.source_outline = preview.source_outline
 	app.preview_characters = app.source.runes().len
-	app.cache.clear()
+	app.reader_layout = none
 	app.selected = -1
 	app.returns.clear()
 }

@@ -168,6 +168,8 @@ try {
     "# Draft`n`n磁盘匹配" | Set-Content -LiteralPath $dirty -Encoding utf8NoBOM
     "# Saved`n`n磁盘匹配" | Set-Content -LiteralPath $saved -Encoding utf8NoBOM
     "# Runtime notes`n`n第一条队列任务`n第二条队列任务" | Set-Content -LiteralPath (Join-Path $folder 'Runtime notes.md') -Encoding utf8NoBOM
+    1..90 | ForEach-Object { "viewport-check $_" } |
+        Set-Content -LiteralPath (Join-Path $folder 'Search scrolling.md') -Encoding utf8NoBOM
     $arguments = '"' + $folder + '" "' + $dirty + '"'
     $proc = Start-Process $exe -ArgumentList $arguments -Environment @{APPDATA=$profile} -PassThru
     try {
@@ -252,6 +254,18 @@ try {
                 Test-SearchPaint $root $theme $false $null
                 Write-Host "PASS: $theme search renders readable 队列 highlights and a distinct selection border moved by Down and Up."
             }
+            $search = [SearchProbe]::Focus($root)
+            [void][SearchProbe]::Message($search, 0x00B1, [IntPtr]::Zero, [IntPtr](-1))
+            [void][SearchProbe]::PutText($search, 0x00C2, [IntPtr]1, 'viewport-check')
+            [void](Wait-Until { [SearchProbe]::Find($root, 'STATIC', '90 matches') } 'The long search result list did not load.')
+            [Windows.Forms.SendKeys]::SendWait('{DOWN 50}')
+            [void](Wait-Until { [SearchProbe]::Find($root, 'UI2Container', 'viewport-check 51') } 'Keyboard navigation did not mount the selected result.')
+            [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+            [void](Wait-Until {
+                $proc.Refresh()
+                $proc.MainWindowTitle.StartsWith('Search scrolling.md')
+            } 'The highlighted result beyond the initially mounted rows did not open.')
+            Write-Host 'PASS: Search scrolls to and opens a hit beyond the initially mounted rows.'
         }
     } finally {
         if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {

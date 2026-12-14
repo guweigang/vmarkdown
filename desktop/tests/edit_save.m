@@ -43,7 +43,7 @@ static bool vmd_test_type_search(void *handle, const char *text) {
     NSText *editor = [(NSTextField *)view currentEditor];
     if (![editor isKindOfClass:[NSTextView class]]) return false;
     [(NSTextView *)editor insertText:[NSString stringWithUTF8String:text]
-        replacementRange:NSMakeRange(NSNotFound, 0)];
+        replacementRange:NSMakeRange(0, editor.string.length)];
     return true;
 }
 

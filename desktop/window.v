@@ -58,12 +58,29 @@ fn reader_inset(width f64) f64 {
 	return math.min(42.0, math.max(8.0, width * 0.05))
 }
 
+struct ReaderLayout {
+	width        f64
+	exact        bool
+	blank        bool
+	blank_source string
+	layout       ui.TextViewLayout
+}
+
 fn (mut app Desktop) preview_layout(width f64) ui.TextViewLayout {
 	app.resolve_images()
 	app.resolve_mermaid()
-	images := app.images
 	blank := app.current_blank()
 	active_preview := if current := blank { current.preview } else { app.preview }
+	blank_source := if blank != none { active_preview.doc.source } else { '' }
+	content_width := math.max(100.0, width - 2 * reader_inset(width))
+	exact := ui.text_measurement_exact()
+	if cached := app.reader_layout {
+		if cached.width == content_width && cached.exact == exact && cached.blank == (blank != none)
+			&& cached.blank_source == blank_source {
+			return cached.layout
+		}
+	}
+	images := app.images
 	mut doc := if blank != none {
 		root := mermaid_display_node(active_preview.empty_items.root, app.mermaid_images)
 		ui.TextViewDocument{ ...active_preview.doc, root: root }
@@ -83,12 +100,12 @@ fn (mut app Desktop) preview_layout(width f64) ui.TextViewLayout {
 	} else {
 		[]ui.TextViewBlockPlugin{}
 	}
-	layout := app.cache.layout(doc,
+	layout := ui.text_view_layout(doc,
 		plugins: plugins
 		images:  fn [images] (url string, _ string) ui.TextViewImage {
 			return ui.TextViewImage{ path: (images[url] or { ui.TextViewImage{} }).path }
 		}
-		width:   math.max(100.0, width - 2 * reader_inset(width))
+		width:   content_width
 		style:   ui.TextViewStyle{
 			font_size:      16
 			line_height:    1.73
@@ -100,10 +117,19 @@ fn (mut app Desktop) preview_layout(width f64) ui.TextViewLayout {
 	)
 	restored := active_preview.code_layout.restore(layout, active_preview.doc)
 	placed := center_block_images(active_preview.empty_items.restore(restored), active_preview.center_images)
-	if current := blank {
-		return current.project_layout(placed, app.preview.doc)
+	projected := if current := blank {
+		current.project_layout(placed, app.preview.doc)
+	} else {
+		placed
 	}
-	return placed
+	app.reader_layout = ReaderLayout{
+		width:        content_width
+		exact:        exact
+		blank:        blank != none
+		blank_source: blank_source
+		layout:       projected
+	}
+	return projected
 }
 
 fn (mut app Desktop) jump(range ui.TextViewRange) {

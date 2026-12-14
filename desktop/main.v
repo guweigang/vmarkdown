@@ -51,6 +51,10 @@ fn main() {
 			}
 		}
 		mut window := unsafe { desktop }
+		if id == workspace_results_id && window.search.visible {
+			window.search.track_scroll()
+			return
+		}
 		mut app := window.current()
 		if id == ui.text_view_scroll_id(preview_id) && app.mode != .source {
 			app.track_preview_scroll()
