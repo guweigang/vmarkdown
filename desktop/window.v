@@ -580,6 +580,9 @@ fn build() ui.Element {
 			elements << ui.label('empty-status', app.status_text(), ui.rect(left + 20, y + 102, workspace - 40, 42),
 				ui.TextStyle{ color: theme.muted_foreground, size: 12, align: .center, lines: 2 })
 		}
+		if window_model.search.visible {
+			elements << window_model.search.overlay(window_model.directory.root, window, theme)
+		}
 		return ui.view('desktop', window, ui.BoxStyle{ bg: theme.background }, elements)
 	}
 	width := app.document_width(workspace)
@@ -594,7 +597,9 @@ fn build() ui.Element {
 			elements << handle
 		}
 	}
-	if menu := app.slash_overlay(app.content_frame(window), theme) {
+	if window_model.search.visible {
+		elements << window_model.search.overlay(window_model.directory.root, window, theme)
+	} else if menu := app.slash_overlay(app.content_frame(window), theme) {
 		elements << menu
 	} else if actions := app.selection_actions(app.content_frame(window), theme) {
 		elements << actions

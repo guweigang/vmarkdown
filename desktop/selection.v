@@ -434,6 +434,10 @@ fn (mut app Desktop) dismiss_rendered_selection() bool {
 }
 
 fn handle_review_shortcut(key int) bool {
+	mut window := unsafe { desktop }
+	if window.search.visible {
+		return key == 27 && window.handle_workspace_search('workspace-search-close')
+	}
 	mut app := unsafe { desktop }.current()
 	if key == 27 {
 		if draft := app.review.draft {

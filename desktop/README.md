@@ -107,6 +107,13 @@ shared document ID and use an opaque version token for conditional updates.
 
 ## Build
 
+Use **Command-Shift-F** on macOS or **Ctrl-Shift-F** on Windows and Linux to
+search the current workspace or the containing folder of a standalone file.
+Results are grouped by file. Selecting a result opens its tab in Source and
+selects the exact match. Unsaved tabs in the workspace are searched from memory.
+Search is literal and case-sensitive. Desktop packages for macOS and Windows
+include ripgrep. A direct development build can also use `rg` on PATH.
+
 The macOS build and CI use V 0.5.3 at the revision in
 [`.v-version`](../.v-version) and vlang/ui
 `e48e1a328f4a82eb617dde71e12e0aefd5292ecb`. The macOS scripts prepare a
@@ -125,6 +132,8 @@ The build downloads and verifies Mermaid.js 12.4.1 and Highlight.js 11.12.0
 from npm. For an offline build, set `VMD_MERMAID_ARCHIVE` and
 `VMD_HIGHLIGHT_ARCHIVE` to the absolute paths of `mermaid-12.4.1.tgz` and
 `cdn-assets-11.12.0.tgz`. The packaged renderers run locally.
+Set `VMD_RIPGREP_ARCHIVE` to the corresponding archive listed in
+`desktop/ripgrep.lock` for an offline macOS or Windows build.
 
 The app bundle is named `VMarkdown-Desktop.app`. The menu bar and window titles
 use VMarkdown.

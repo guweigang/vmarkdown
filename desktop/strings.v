@@ -20,6 +20,14 @@ enum UiText {
 	show_files
 	show_file_in_tree
 	workspace_more
+	workspace_search
+	workspace_search_placeholder
+	workspace_search_no_folder
+	workspace_search_running
+	workspace_search_failed
+	workspace_search_empty
+	workspace_search_count
+	close_search
 	directory_tree
 	empty_directory
 	directory_failed
@@ -172,6 +180,18 @@ fn translated(key UiText, chinese bool) string {
 		.show_files { Translation{'Show Files', '显示文件树'} }
 		.show_file_in_tree { Translation{'Show in File Tree', '在目录树中显示'} }
 		.workspace_more { Translation{'More Workspace Actions', '更多工作区操作'} }
+		.workspace_search { Translation{'Search Workspace', '搜索工作区'} }
+		.workspace_search_placeholder {
+			Translation{'Search Markdown files', '搜索 Markdown 文件'}
+		}
+		.workspace_search_no_folder {
+			Translation{'Open a folder or a saved document to search.', '打开目录或已保存的文档后即可搜索。'}
+		}
+		.workspace_search_running { Translation{'Searching…', '正在搜索…'} }
+		.workspace_search_failed { Translation{'Search incomplete', '搜索未完成'} }
+		.workspace_search_empty { Translation{'No matches', '没有匹配结果'} }
+		.workspace_search_count { Translation{'{count} matches', '{count} 处匹配'} }
+		.close_search { Translation{'Close', '关闭'} }
 		.directory_tree { Translation{'Folder File Tree', '目录文件树'} }
 		.empty_directory { Translation{'No visible files', '没有可显示的文件'} }
 		.directory_failed { Translation{'Could not open the folder', '无法打开目录'} }

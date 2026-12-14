@@ -34,6 +34,7 @@ binary="$app/Contents/MacOS/$executable"
 fixture="$scratch/documents/Welcome Open Check.md"
 printf '# Welcome Open Check\n\nThe native file picker opened this Markdown document.\n' > "$fixture"
 "$compiler" -cc clang -d desktop_ui_test -path "$module_path" -o "$binary" desktop
+bash desktop/stage-macos-rg.sh "$app/Contents/MacOS" "$app/Contents/Resources/ripgrep"
 
 mixed_fixture="$scratch/documents/Edit Save Check.md"
 cat >"$mixed_fixture" <<'MARKDOWN'
@@ -107,3 +108,9 @@ printf '# Design\n' > "$nested"
 printf '# Readme\n' > "$inside"
 printf '# Outside\n' > "$outside"
 VMD_TEST_CASE=file-tree run_native_test 45 "$workspace" "$nested" "$inside" "$outside"
+
+search_root="$scratch/search"
+mkdir "$search_root"
+printf '# Draft\n\n磁盘匹配\n' > "$search_root/Draft.md"
+printf '# Saved\n\n磁盘匹配\n' > "$search_root/Saved 中文.md"
+VMD_TEST_CASE=workspace-search run_native_test 45 "$search_root" "$search_root/Draft.md"

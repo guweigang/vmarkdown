@@ -36,6 +36,7 @@ mut:
 	recent_files      []string
 	pending_selection ?DesktopTextSelection
 	table_pointer     ?TableMenuPointer
+	search            WorkspaceSearchPane
 }
 
 fn (mut window DesktopWindow) new_tab() {

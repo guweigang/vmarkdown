@@ -112,6 +112,9 @@ fn run_document_menu_key(event ui.KeyEvent) bool {
 
 fn on_action(action string) {
 	mut window := unsafe { desktop }
+	if window.handle_workspace_search(action) {
+		return
+	}
 	if window.handle_preview_task(action) || window.handle_selection_format(action) || window.handle_table_menu(action) {
 		return
 	}

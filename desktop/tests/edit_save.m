@@ -25,3 +25,30 @@ static void vmd_test_press_text_key(void *handle, const char *keyText, unsigned 
         charactersIgnoringModifiers:characters isARepeat:NO keyCode:keyCode];
     [NSApp sendEvent:key];
 }
+
+static void vmd_test_search_shortcut(void *handle) {
+    NSWindow *window = handle;
+    [window makeKeyAndOrderFront:nil];
+    NSEvent *key = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:NSEventModifierFlagCommand | NSEventModifierFlagShift
+        timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
+        context:nil characters:@"F" charactersIgnoringModifiers:@"F" isARepeat:NO keyCode:3];
+    [NSApp sendEvent:key];
+}
+
+static bool vmd_test_type_search(void *handle, const char *text) {
+    NSWindow *window = handle;
+    NSView *view = vmd_test_view(window.contentView, @"workspace-search-query");
+    if (![view isKindOfClass:[NSTextField class]] || ![window makeFirstResponder:view]) return false;
+    NSText *editor = [(NSTextField *)view currentEditor];
+    if (![editor isKindOfClass:[NSTextView class]]) return false;
+    [(NSTextView *)editor insertText:[NSString stringWithUTF8String:text]
+        replacementRange:NSMakeRange(NSNotFound, 0)];
+    return true;
+}
+
+static bool vmd_test_press_search_result(void *handle, const char *identifier) {
+    NSWindow *window = handle;
+    NSView *view = vmd_test_view(window.contentView, [NSString stringWithUTF8String:identifier]);
+    return view && [view accessibilityPerformPress];
+}

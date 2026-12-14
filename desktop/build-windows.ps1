@@ -97,6 +97,26 @@ END
     foreach ($asset in @('MaterialIcons-Regular.ttf', 'MaterialIcons-LICENSE.txt')) {
         Copy-Item -LiteralPath "$ui/assets/fonts/$asset" -Destination "$stage/fonts"
     }
+    $rgLock = Get-Content desktop/ripgrep.lock
+    $rgVersion = $rgLock[0]
+    $rgTarget = 'x86_64-pc-windows-msvc'
+    $rgPin = $rgLock | Where-Object { $_.StartsWith("$rgTarget ") } | Select-Object -First 1
+    if (!$rgPin) { throw 'Missing ripgrep Windows x64 pin.' }
+    $rgName = "ripgrep-$rgVersion-$rgTarget"
+    $rgArchive = $env:VMD_RIPGREP_ARCHIVE
+    if (!$rgArchive) {
+        $rgArchive = "$scratch/$rgName.zip"
+        Invoke-WebRequest -Uri "https://github.com/BurntSushi/ripgrep/releases/download/$rgVersion/$rgName.zip" -OutFile $rgArchive
+    }
+    if ((Get-FileHash -LiteralPath $rgArchive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $rgPin.Split(' ')[1]) {
+        throw 'ripgrep archive checksum mismatch.'
+    }
+    Expand-Archive -LiteralPath $rgArchive -DestinationPath "$scratch/rg"
+    Copy-Item -LiteralPath "$scratch/rg/$rgName/rg.exe" -Destination $stage
+    New-Item -ItemType Directory "$stage/licenses/ripgrep" -Force | Out-Null
+    foreach ($license in @('COPYING', 'LICENSE-MIT', 'UNLICENSE')) {
+        Copy-Item -LiteralPath "$scratch/rg/$rgName/$license" -Destination "$stage/licenses/ripgrep"
+    }
     Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, CHANGELOG.md -Destination $stage
     @"
 VMarkdown Desktop $version for Windows x64
@@ -109,6 +129,8 @@ You can also pass a Markdown file path to the executable.
     Expand-Archive -LiteralPath $archive -DestinationPath "$scratch/extracted"
     $unpacked = Join-Path "$scratch/extracted" $name
     $packagedExe = Join-Path $unpacked 'VMarkdown-Desktop.exe'
+    & "$unpacked/rg.exe" --version
+    if ($LASTEXITCODE -ne 0) { throw 'Packaged ripgrep could not start.' }
     $fixture = Join-Path $scratch 'Windows smoke 測試.md'
     '# Windows smoke' | Set-Content -LiteralPath $fixture -Encoding utf8NoBOM
     $smokeProfile = New-Item -ItemType Directory -Path "$scratch/profile"

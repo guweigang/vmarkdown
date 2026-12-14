@@ -20,6 +20,9 @@ $if desktop_ui_test ? {
 	fn C.vmd_test_press_command(voidptr, &char, u16)
 	fn C.vmd_test_insert_text(voidptr, macos.Id, &char) bool
 	fn C.vmd_test_press_text_key(voidptr, &char, u16, bool)
+	fn C.vmd_test_search_shortcut(voidptr)
+	fn C.vmd_test_type_search(voidptr, &char) bool
+	fn C.vmd_test_press_search_result(voidptr, &char) bool
 	fn C.vmd_test_after(f64, fn ())
 
 	struct NativeTestTimer {
@@ -67,7 +70,62 @@ $if desktop_ui_test ? {
 			after_native_test(check_native_workspace_tree)
 			return
 		}
+		if os.getenv('VMD_TEST_CASE') == 'workspace-search' {
+			after_native_test(check_native_workspace_search)
+			return
+		}
 		run_welcome_open_test()
+	}
+
+	fn check_native_workspace_search() {
+		window := unsafe { desktop }
+		assert window.directory.workspace
+		assert C.vmd_test_click_mode(ui.native_window_handle(), c'source')
+		after_native_test(fn () {
+			mut app := unsafe { desktop }.current()
+			id := app.editor_text_id()
+			editor := native_text_view(id) or { panic('missing native source editor') }
+			ui.text_area_set_selection(id, 0, app.source.runes().len)
+			assert C.vmd_test_insert_text(ui.native_window_handle(), editor,
+				c'# Draft\n\n未保存匹配，匹配')
+			assert app.dirty()
+			C.vmd_test_search_shortcut(ui.native_window_handle())
+			after_native_test(fn () {
+				assert (unsafe { desktop }).search.visible, 'Command-Shift-F did not open the search pane.'
+				assert C.vmd_test_type_search(ui.native_window_handle(), c'匹配')
+				after_native_test(fn () {
+					verify_native_search_hits(80)
+				})
+			})
+		})
+	}
+
+	fn verify_native_search_hits(tries int) {
+		window := unsafe { desktop }
+		if window.search.running || window.search.query == '' {
+			assert tries > 0, 'The search results did not arrive.'
+			after_native_test(fn [tries] () {
+				verify_native_search_hits(tries - 1)
+			})
+			return
+		}
+		hits := window.search.result.hits
+		assert window.search.result.detail == ''
+		assert hits.len == 3
+		assert hits[0].label == 'Draft.md' && hits[1].label == 'Draft.md'
+		assert hits[0].text == '未保存匹配，匹配'
+		assert hits[2].label == 'Saved 中文.md' && hits[2].text == '磁盘匹配'
+		assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-hit:1')
+		after_native_test(fn () {
+			window := unsafe { desktop }
+			app := window.current()
+			assert !window.search.visible && app.mode == .source && app.dirty()
+			assert app.editor_selection.anchor == '# Draft\n\n未保存匹配，'.runes().len
+			assert app.editor_selection.caret == app.editor_selection.anchor + 2
+			assert os.read_file(app.path) or { panic(err) } == '# Draft\n\n磁盘匹配\n'
+			println('PASS: Command-Shift-F, grouped disk and unsaved matches, and exact Source selection.')
+			exit(0)
+		})
 	}
 
 	fn run_welcome_open_test() {

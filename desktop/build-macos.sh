@@ -54,6 +54,7 @@ tar -xOzf "$highlight_archive" package/LICENSE >"$highlight_resources/LICENSE"
 cp desktop/highlight/tokens.js "$highlight_resources/"
 
 cp assets/VMD.icns "$app_path/Contents/Resources/VMD.icns"
+bash desktop/stage-macos-rg.sh "$app_path/Contents/MacOS" "$app_path/Contents/Resources/ripgrep"
 cp desktop/Info.plist "$app_path/Contents/Info.plist"
 version="$(sed -nE "s/^[[:space:]]*version:[[:space:]]*'([^']+)'.*/\1/p" v.mod)"
 /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $version" \

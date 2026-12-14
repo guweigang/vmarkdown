@@ -69,6 +69,7 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 				ui.MenuItem{ id: 'preview', title: tr(.read_mode), shortcut: primary + '2', enabled: has_document },
 				ui.MenuItem{ id: 'source', title: tr(.source), shortcut: primary + '3', enabled: has_document },
 				ui.MenuItem{ separator: true },
+				ui.MenuItem{ id: 'workspace-search', title: tr(.workspace_search), shortcut: primary + 'shift+f' },
 				ui.MenuItem{ id: 'toggle-directory', title: tr(.toggle_files) },
 				ui.MenuItem{
 					id:      'show-file-in-tree'
