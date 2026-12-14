@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Compiler,
     [Parameter(Mandatory)][string]$UiDirectory,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$VerifyRendering
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/..").Path
@@ -30,6 +31,7 @@ try {
     Copy-Item "$ui/*" $module -Recurse -Exclude '.git'
     # Keep HTML comment checks from copying the remaining input at each tag.
     $htmlScanPatch = Join-Path $PSScriptRoot 'ui-html-scan.patch'
+    $renderPatch = Join-Path $PSScriptRoot 'ui-win32-render.patch'
     Push-Location $module
     try {
         & git apply --unidiff-zero --check $htmlScanPatch 2>$null
@@ -37,8 +39,23 @@ try {
             & git apply --unidiff-zero $htmlScanPatch
             if ($LASTEXITCODE -ne 0) { throw 'Could not apply the HTML parser performance fix.' }
         }
+        & git apply --unidiff-zero $renderPatch
+        if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows rendering fixes.' }
     } finally {
         Pop-Location
+    }
+    if ($VerifyRendering) {
+        Push-Location $scratch
+        try {
+            & cl /nologo /O2 /I "$module/windows" "$PSScriptRoot/tests/render-windows.c" `
+                /Fe:render-windows.exe /link user32.lib gdi32.lib msimg32.lib
+            if ($LASTEXITCODE -ne 0) { throw 'Could not build the Win32 repaint regression.' }
+            & ./render-windows.exe
+            if ($LASTEXITCODE -ne 0) { throw 'The Win32 repaint regression failed.' }
+            Write-Host 'Win32 repaint regression passed.'
+        } finally {
+            Pop-Location
+        }
     }
     foreach ($section in @('core', 'appkit', 'uikit', 'windows', 'linux')) {
         Get-ChildItem "$module/$section" -Filter '*.v' -File | Copy-Item -Destination $module

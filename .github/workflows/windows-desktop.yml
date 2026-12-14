@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
       - name: Build, package and launch the extracted executable
         shell: pwsh
-        run: ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui -OutputDirectory dist
+        run: ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui -OutputDirectory dist -VerifyRendering
       - name: Verify native workspace search
         id: search
         shell: pwsh

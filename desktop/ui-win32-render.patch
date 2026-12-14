@@ -1,0 +1,52 @@
+--- a/windows/ui_windows.v
++++ b/windows/ui_windows.v
+@@ -1224 +1224 @@
+-	mut previous := voidptr(unsafe { nil })
++	mut rendered := []voidptr{cap: children.len}
+@@ -1229,3 +1229,9 @@
+-			C.ui2_win_place_after(hwnd, previous)
+-			previous = hwnd
+-		}
++			rendered << hwnd
++		}
++	}
++	// Reconcile front to back so unchanged neighbors never move in the native stack.
++	mut previous := voidptr(unsafe { nil })
++	for index := rendered.len - 1; index >= 0; index-- {
++		hwnd := rendered[index]
++		C.ui2_win_place_after(hwnd, previous)
++		previous = hwnd
+--- a/windows/native_helpers_windows.h
++++ b/windows/native_helpers_windows.h
+@@ -844,4 +844,11 @@
+-	if (hwnd != NULL) {
+-		SetWindowPos((HWND)hwnd, NULL, x, y, width, height,
+-			SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+-	}
++	HWND window = (HWND)hwnd;
++	if (window == NULL) return;
++	RECT current;
++	if (GetWindowRect(window, &current)) {
++		MapWindowPoints(HWND_DESKTOP, GetParent(window), (POINT *)&current, 2);
++		if (current.left == x && current.top == y
++			&& current.right - current.left == width && current.bottom - current.top == height)
++			return;
++	}
++	SetWindowPos(window, NULL, x, y, width, height,
++		SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+@@ -859,6 +866,4 @@
+-	if (hwnd == NULL) return;
+-	(void)previous;
+-	// Rendering visits siblings from back to front. Moving each visited child to
+-	// the top gives later declarative siblings the same stacking priority used
+-	// by the other backends.
+-	SetWindowPos((HWND)hwnd, HWND_TOP,
++	HWND window = (HWND)hwnd;
++	HWND above = (HWND)previous;
++	if (window == NULL || GetWindow(window, GW_HWNDPREV) == above) return;
++	SetWindowPos(window, above == NULL ? HWND_TOP : above,
+@@ -1795 +1800,3 @@
+-	ui2_win_paint_parent_background(hwnd, dc);
++	if (parent != NULL && (transparent || radius > 0.5 || opacity < 1.0 || vertex_count > 0)) {
++		ui2_win_paint_parent_background(hwnd, dc);
++	}
