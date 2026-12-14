@@ -14,6 +14,7 @@ public static class WindowCapture {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int w, int h, bool paint);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
 }
 '@
 
@@ -50,7 +51,7 @@ Edit, read, and review Markdown in the same workspace.
 Try `vmarkdown preview README.md` in the terminal.
 '@ | Set-Content $fixture -Encoding utf8NoBOM
 New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
-  $out = (Resolve-Path -LiteralPath $OutputDirectory).Path
+$out = (Resolve-Path -LiteralPath $OutputDirectory).Path
 foreach ($theme in @('light', 'dark')) {
   $profile = (New-Item -ItemType Directory "$scratch/profile-$theme").FullName
   New-Item -ItemType Directory "$profile/vmd" | Out-Null
@@ -79,7 +80,14 @@ foreach ($theme in @('light', 'dark')) {
       $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
       $bitmap.Save("$out/windows-$theme.png", [Drawing.Imaging.ImageFormat]::Png)
     } finally { $graphics.Dispose(); $bitmap.Dispose() }
-  } finally { if (!$proc.HasExited) { Stop-Process -InputObject $proc -Force }; $proc.Dispose() }
+    Write-Host "Captured $theme at $([WindowCapture]::GetDpiForWindow($hwnd)) DPI."
+  } finally {
+    if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
+      Stop-Process -InputObject $proc -Force
+      $proc.WaitForExit()
+    }
+    $proc.Dispose()
+  }
 }
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force
