@@ -27,6 +27,7 @@ enum UiText {
 	workspace_search_failed
 	workspace_search_empty
 	workspace_search_count
+	workspace_search_hidden_match
 	close_search
 	directory_tree
 	empty_directory
@@ -191,6 +192,9 @@ fn translated(key UiText, chinese bool) string {
 		.workspace_search_failed { Translation{'Search incomplete', '搜索未完成'} }
 		.workspace_search_empty { Translation{'No matches', '没有匹配结果'} }
 		.workspace_search_count { Translation{'{count} matches', '{count} 处匹配'} }
+		.workspace_search_hidden_match {
+			Translation{'Match is in Markdown syntax hidden in this view.', '命中在当前视图隐藏的 Markdown 语法中。'}
+		}
 		.close_search { Translation{'Close', '关闭'} }
 		.directory_tree { Translation{'Folder File Tree', '目录文件树'} }
 		.empty_directory { Translation{'No visible files', '没有可显示的文件'} }

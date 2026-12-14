@@ -18,3 +18,16 @@ fn test_workspace_search_passes_patterns_as_literal_arguments() {
 	assert args[args.len - 3..] == ['--', query, '.']
 	assert '--fixed-strings' in workspace_rg_args(query)
 }
+
+fn test_rendered_workspace_search_projects_markup_and_entities() {
+	source := '# Example\n\n**匹配** &amp; [site](https://example.com)\n'
+	preview := build_preview(source)!
+	marked := source.index('**匹配**')?
+	range := preview.workspace_rendered_hit(marked, marked + '**匹配**'.len)?
+	assert preview.doc.text[range.start..range.end] == '匹配'
+	entity := source.index('&amp;')?
+	encoded := preview.workspace_rendered_hit(entity, entity + '&amp;'.len)?
+	assert preview.doc.text[encoded.start..encoded.end] == '&'
+	link := source.index('https://')?
+	assert preview.workspace_rendered_hit(link, link + 'https://example.com'.len) == none
+}

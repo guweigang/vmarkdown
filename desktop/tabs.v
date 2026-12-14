@@ -214,7 +214,7 @@ fn (mut window DesktopWindow) restore_active() {
 		app.update_window_document()
 	}
 	app.source_highlight = none
-	if app.mode == .edit && app.visual.selection.range() == none {
+	if app.mode == .edit && app.visual.selection.range() == none && app.search_highlight == none {
 		app.prepare_visual_editor()
 	}
 	preview_offset := app.preview_y

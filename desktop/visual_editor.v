@@ -395,7 +395,8 @@ fn (mut app Desktop) visual_controls(lay ui.TextViewLayout, inset f64, frame ui.
 		}
 		return controls
 	}
-	if app.mode == .preview && app.visual.selection.range() == none && !app.visual.selection.pressed {
+	if app.mode == .preview && app.search_highlight == none && app.visual.selection.range() == none
+		&& !app.visual.selection.pressed {
 		if caret := app.rendered_caret() {
 			for item in lay.items {
 				if item.kind == .text && item.container == -1 && item.rendered_start >= 0

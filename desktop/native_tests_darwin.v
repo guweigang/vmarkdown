@@ -123,6 +123,33 @@ $if desktop_ui_test ? {
 			assert app.editor_selection.anchor == '# Draft\n\n未保存匹配，'.runes().len
 			assert app.editor_selection.caret == app.editor_selection.anchor + 2
 			assert os.read_file(app.path) or { panic(err) } == '# Draft\n\n磁盘匹配\n'
+			assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
+			C.vmd_test_search_shortcut(ui.native_window_handle())
+			after_native_test(fn () {
+				open_native_edit_search_hit(80)
+			})
+		})
+	}
+
+	fn open_native_edit_search_hit(tries int) {
+		window := unsafe { desktop }
+		if window.search.running || window.search.result.hits.len < 3 {
+			assert tries > 0, 'The retained Edit search did not return its matches.'
+			after_native_test(fn [tries] () {
+				open_native_edit_search_hit(tries - 1)
+			})
+			return
+		}
+		assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-hit:1')
+		after_native_test(fn () {
+			window := unsafe { desktop }
+			app := window.current()
+			assert !window.search.visible && app.mode == .edit && app.dirty()
+			range := app.search_highlight or { panic('missing Edit highlight') }
+			assert app.preview.doc.text[range.start..range.end] == '匹配'
+			assert app.editor_selection.anchor == '# Draft\n\n未保存匹配，'.runes().len
+			assert desktop_text_selection(app.visual_id(), app.visual_text()) == ui.TextSelection{6, 8}
+			assert C.vmd_test_click_mode(ui.native_window_handle(), c'preview')
 			C.vmd_test_search_shortcut(ui.native_window_handle())
 			after_native_test(fn () {
 				open_native_disk_search_hit(80)
@@ -143,11 +170,14 @@ $if desktop_ui_test ? {
 		after_native_test(fn () {
 			window := unsafe { desktop }
 			app := window.current()
-			assert app.title() == 'Saved 中文.md' && app.mode == .source
-			assert app.editor_selection.anchor == '# Saved\n\n磁盘'.runes().len
+			assert app.title() == 'Saved 中文.md' && app.mode == .preview
+			range := app.search_highlight or { panic('missing Read highlight') }
+			assert app.preview.doc.text[range.start..range.end] == '匹配'
+			assert app.editor_selection.anchor == app.source.all_before('匹配').runes().len
 			assert app.editor_selection.caret == app.editor_selection.anchor + 2
 			assert window.documents.len == 2
-			println('PASS: Command-Shift-F, grouped disk and unsaved matches, opening a new tab, and exact Source selection.')
+			assert ui.scroll_offset(ui.text_view_scroll_id(preview_id)) > 0
+			println('PASS: Command-Shift-F preserves Source, Edit and Read, highlights matches, and scrolls a new tab to a disk hit.')
 			exit(0)
 		})
 	}

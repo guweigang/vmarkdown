@@ -112,5 +112,9 @@ VMD_TEST_CASE=file-tree run_native_test 45 "$workspace" "$nested" "$inside" "$ou
 search_root="$scratch/search"
 mkdir "$search_root"
 printf '# Draft\n\n磁盘匹配\n' > "$search_root/Draft.md"
-printf '# Saved\n\n磁盘匹配\n' > "$search_root/Saved 中文.md"
+printf '# Saved\n\n' > "$search_root/Saved 中文.md"
+for ((line = 1; line <= 75; line++)); do
+  printf 'Paragraph %s for the scroll regression.\n\n' "$line" >> "$search_root/Saved 中文.md"
+done
+printf '磁盘匹配\n' >> "$search_root/Saved 中文.md"
 VMD_TEST_CASE=workspace-search run_native_test 45 "$search_root" "$search_root/Draft.md"

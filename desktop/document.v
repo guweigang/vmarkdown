@@ -248,6 +248,7 @@ mut:
 	editor_y           f64
 	editor_mount_y     f64
 	source_highlight   ?SourceHighlight
+	search_highlight   ?ui.TextViewRange
 	editor_selection   ui.TextSelection
 	source_vertical    ?SourceVerticalTarget
 	reveal_source      bool
@@ -335,6 +336,7 @@ fn (mut app Desktop) replace_preview(preview DesktopPreview) {
 	app.visual.vertical_goal = none
 	app.source_vertical = none
 	app.visual.selection = VisualSelection{}
+	app.search_highlight = none
 	app.preview = preview
 	app.visual.blank = none
 	app.mermaid_images.clear()

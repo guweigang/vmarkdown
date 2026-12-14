@@ -94,7 +94,27 @@ try {
             }
         } 'The selected result did not focus and select its source match.')
         if (!(Get-Content -LiteralPath $dirty -Raw).Contains('磁盘匹配')) { throw 'Searching rewrote the source file.' }
-        Write-Host 'PASS: Ctrl+Shift+F, workspace disk and unsaved results, grouped file, and exact Source selection.'
+        [Windows.Forms.SendKeys]::SendWait('^1')
+        [void](Wait-Until { $h = [SearchProbe]::Focus($root); if ([SearchProbe]::Text($h) -eq '未保存匹配') { $h } } 'Rendered Edit did not receive focus.')
+        [Windows.Forms.SendKeys]::SendWait('^+f')
+        $editHit = Wait-Until { [SearchProbe]::Find($root, 'UI2Container', '未保存匹配') } 'The unsaved match was unavailable in Edit.'
+        [void][SearchProbe]::Message($editHit, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        [void](Wait-Until {
+            $h = [SearchProbe]::Focus($root)
+            if ([SearchProbe]::Text($h) -eq '未保存匹配') {
+                $selection = [SearchProbe]::Message($h, 0x00B0, [IntPtr]::Zero, [IntPtr]::Zero).ToInt64()
+                if (($selection -band 65535) -eq 3 -and ($selection -shr 16) -eq 5) { $h }
+            }
+        } 'Searching from Edit switched modes or failed to highlight the rendered match.')
+        [Windows.Forms.SendKeys]::SendWait('^2')
+        [Windows.Forms.SendKeys]::SendWait('^+f')
+        $readHit = Wait-Until { [SearchProbe]::Find($root, 'UI2Container', '磁盘匹配') } 'The cross-file match was unavailable in Read.'
+        [void][SearchProbe]::Message($readHit, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        [void](Wait-Until {
+            $proc.Refresh()
+            if ($proc.MainWindowTitle.StartsWith('Saved 中文.md')) { [SearchProbe]::Find($root, 'STATIC', '磁盘匹配') }
+        } 'Read search did not open a new tab with the rendered result.')
+        Write-Host 'PASS: Ctrl+Shift+F preserves Source, Edit and Read, selects the rendered Edit hit, and opens a disk hit in Read.'
     } finally {
         if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
             Stop-Process -InputObject $proc -Force

@@ -208,6 +208,7 @@ fn (mut window DesktopWindow) handle_visual_pointer(action string) bool {
 	item := visual_pointer_item(lay, x, y) or { return true }
 	position := visual_pointer_offset(lay, item, x, ui.text_view_colors(desktop_theme()))
 	if event.phase == 'down' {
+		app.search_highlight = none
 		app.slash_menu = none
 		app.snippet = none
 		app.visual.selection = VisualSelection{ anchor: position, end: position, pressed: true, x: event.x, y: event.y }

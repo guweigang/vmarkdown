@@ -175,6 +175,15 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 	dark := desktop_is_dark()
 	decorations := app.review_decorations()
 	mut review_marks := review_highlights(decorations, dark)
+	if hit := app.search_highlight {
+		if hit.start < hit.end {
+			review_marks << ui.TextViewHighlight{
+				start: hit.start
+				end:   hit.end
+				color: if dark { u32(0x665020) } else { u32(0xffe391) }
+			}
+		}
+	}
 	if target := app.review.target {
 		if rendered := app.preview.review_rendered_range(target) {
 			review_marks << ui.TextViewHighlight{ start: rendered.start, end: rendered.end }

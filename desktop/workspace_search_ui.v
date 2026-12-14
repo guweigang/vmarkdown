@@ -9,6 +9,7 @@ const workspace_results_id = 'workspace-search-results'
 struct WorkspaceSearchPane {
 mut:
 	visible    bool
+	mode       DesktopMode
 	query      string
 	generation int
 	running    bool
@@ -25,6 +26,7 @@ fn (mut window DesktopWindow) handle_workspace_search(action string) bool {
 			}
 			mut app := window.current()
 			app.capture_view()
+			window.search.mode = app.mode
 			window.search.visible = true
 			window.schedule_workspace_search()
 			ui.focus(workspace_query_id)
@@ -160,24 +162,17 @@ fn (mut window DesktopWindow) open_workspace_hit(hit WorkspaceHit) {
 		window.active = index
 	}
 	mut document := window.current()
-	offset := workspace_hit_offset(document.source, hit, query) or {
+	if !document.prepare_workspace_hit(hit, query, window.search.mode) {
 		window.active = previous
 		window.schedule_workspace_search()
 		return
 	}
-	document.sync_source_outline()
-	document.set_source_selection(offset, offset + query.len)
-	document.mode = .source
-	document.reveal_source = true
-	document.visual.selection = VisualSelection{}
-	document.table_menu = none
-	document.slash_menu = none
-	document.snippet = none
-	$if macos {
-		document.mode_focus_pending = document.editor_selection
-	}
 	window.close_workspace_search()
 	window.restore_active()
+	document.reveal_workspace_hit_horizontally()
+	if document.mode == .preview {
+		focus_document_preview()
+	}
 }
 
 fn workspace_hit_caption(hit WorkspaceHit) string {

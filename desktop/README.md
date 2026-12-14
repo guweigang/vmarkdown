@@ -109,8 +109,9 @@ shared document ID and use an opaque version token for conditional updates.
 
 Use **Command-Shift-F** on macOS or **Ctrl-Shift-F** on Windows and Linux to
 search the current workspace or the containing folder of a standalone file.
-Results are grouped by file. Selecting a result opens its tab in Source and
-selects the exact match. Unsaved tabs in the workspace are searched from memory.
+Results are grouped by file. Selecting a result opens its tab, keeps the current
+view mode, and highlights the match. Unsaved tabs in the workspace are searched
+from memory.
 Search is literal and case-sensitive. Desktop packages for macOS and Windows
 include ripgrep. A direct development build can also use `rg` on PATH.
 

@@ -58,6 +58,7 @@ fn (mut app Desktop) read_editor() {
 	source := if app.review.tracking { app.original.text } else { ui.text(id) }
 	if source != app.source {
 		app.source_vertical = none
+		app.search_highlight = none
 		app.source = source
 		app.review.target = none
 		app.sync_source_outline()
@@ -79,6 +80,7 @@ fn (mut app Desktop) select_heading(index int) {
 	rows := app.headings()
 	heading := rows[index] or { return }
 	app.selected = index
+	app.search_highlight = none
 	if heading.source_offset >= 0 && heading.source_offset <= app.source.len {
 		app.set_source_caret(heading.source_offset)
 		if app.mode == .source {
@@ -173,6 +175,7 @@ fn (mut app Desktop) restore_document_mode(mode DesktopMode) {
 		}
 	}
 	app.visual.selection = VisualSelection{}
+	app.search_highlight = none
 	app.visual.vertical_goal = none
 	app.source_vertical = none
 	app.source_highlight = none
