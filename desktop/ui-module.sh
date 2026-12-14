@@ -7,13 +7,14 @@ prepare_ui_module() {
   # The pinned V predates v.mod subdirs. Keep the original paths for native
   # headers and resources, and expose the V files at the module root.
   cp -R "$source_dir/." "$module_dir"
-  # Avoid copying the remaining HTML at every tag. This applies only to the
-  # affected vlang/ui source, so a checkout with an upstream fix also builds.
-  local html_scan_patch
-  html_scan_patch="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ui-html-scan.patch"
-  if (cd "$module_dir" && git apply --unidiff-zero --check "$html_scan_patch" 2>/dev/null); then
-    (cd "$module_dir" && git apply --unidiff-zero "$html_scan_patch")
-  fi
+  # Apply fixes to the staging copy while the checkout still needs them.
+  local patch_dir ui_patch
+  patch_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  for ui_patch in "$patch_dir/ui-html-scan.patch" "$patch_dir/ui-appkit-undo.patch"; do
+    if (cd "$module_dir" && git apply --unidiff-zero --check "$ui_patch" 2>/dev/null); then
+      (cd "$module_dir" && git apply --unidiff-zero "$ui_patch")
+    fi
+  done
   for section in core appkit uikit windows linux; do
     for source_file in "$module_dir/$section/"*.v; do
       [[ -f "$source_file" ]] || continue

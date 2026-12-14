@@ -440,7 +440,11 @@ $if desktop_ui_test ? {
 			})
 			return
 		}
-		assert C.vmd_test_insert_text(handle, editor or { panic('missing source editor') }, c'A')
+		field := editor or { panic('missing source editor') }
+		undo := macos.msg_id(field, 'undoManager')
+		assert undo != unsafe { nil } && undo != macos.msg_id(macos.Id(handle), 'undoManager')
+		assert !macos.msg_bool(undo, 'canUndo'), 'A new source editor must not inherit undo actions from Edit.'
+		assert C.vmd_test_insert_text(handle, field, c'A')
 		assert app.source == original[..caret] + native_saved_text + 'A' + original[caret..]
 		// AppKit closes its event's undo group before a separate keyboard event.
 		after_native_test(fn [path, after] () {
