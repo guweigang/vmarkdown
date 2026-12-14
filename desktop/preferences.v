@@ -37,6 +37,9 @@ fn (mut prefs DesktopPreferences) follow_appearance() {
 	// vlang/ui repaints after each timer callback, so the theme can follow macOS.
 	ui.after(2.0, fn () {
 		mut window := unsafe { desktop }
+		$if windows {
+			C.vmd_windows_title_bar(ui.native_window_handle(), window.preferences.dark())
+		}
 		window.preferences.following_appearance = false
 		window.preferences.follow_appearance()
 	})
@@ -134,6 +137,8 @@ fn (mut window DesktopWindow) handle_preferences(action string) bool {
 	save_desktop_preferences(window.preferences)
 	$if macos {
 		apply_window_appearance(window.preferences.appearance)
+	} $else $if windows {
+		C.vmd_windows_title_bar(ui.native_window_handle(), window.preferences.dark())
 	}
 	window.preferences.follow_appearance()
 	window.restore_active()

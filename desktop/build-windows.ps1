@@ -93,6 +93,10 @@ END
         Select-Object -First 1
     if (!$crt) { throw 'Could not find the Visual C++ x64 redistributable files.' }
     Get-ChildItem -LiteralPath $crt -Filter '*.dll' -File | Copy-Item -Destination $stage
+    New-Item -ItemType Directory "$stage/fonts" | Out-Null
+    foreach ($asset in @('MaterialIcons-Regular.ttf', 'MaterialIcons-LICENSE.txt')) {
+        Copy-Item -LiteralPath "$ui/assets/fonts/$asset" -Destination "$stage/fonts"
+    }
     Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, CHANGELOG.md -Destination $stage
     @"
 VMarkdown Desktop $version for Windows x64
@@ -131,7 +135,7 @@ You can also pass a Markdown file path to the executable.
         $process.Dispose()
     }
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-    "$hash  $name.zip" | Set-Content "$archive.sha256" -Encoding ascii
+    [IO.File]::WriteAllText("$archive.sha256", "$hash  $name.zip`n", [Text.Encoding]::ASCII)
     Write-Host "Packaged $archive"
 } finally {
     Pop-Location

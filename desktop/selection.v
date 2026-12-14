@@ -98,6 +98,9 @@ fn selection_targets(lay ui.TextViewLayout, inset f64, editing bool) []ui.Elemen
 			}
 			continue
 		}
+		$if windows {
+			continue
+		}
 		if is_visual_navigation_text(item) {
 			target := ui.draggable_view('${selection_hit_id}:${i}',
 				ui.rect(inset + item.text_x, item.frame.y, math.max(3, item.advance), item.frame.height),

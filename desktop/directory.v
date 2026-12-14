@@ -167,6 +167,13 @@ fn (pane &DirectoryPane) tree_config(width f64, height f64, theme ui.ComponentTh
 
 fn directory_row_content(node ui.TreeViewNode, frame ui.Rect, selected bool) []ui.Element {
 	theme := desktop_theme()
+	style := ui.TextStyle{
+		size:  13
+		bold:  selected
+		color: if node.enabled { theme.foreground } else { theme.muted_foreground }
+	}
+	width := math.max(0, frame.width - 24)
+	caption := $if windows { windows_single_line(node.text, width, style) } $else { node.text }
 	icon_color := if node.icon == 'folder' || selected {
 		theme.foreground
 	} else {
@@ -177,16 +184,7 @@ fn directory_row_content(node ui.TreeViewNode, frame ui.Rect, selected bool) []u
 			...ui.image('', 'symbol:${node.icon}', ui.rect(0, (frame.height - 17) / 2, 17, 17))
 			text_style: ui.TextStyle{ color: icon_color }
 		},
-		ui.label('', node.text, ui.rect(24, 0, math.max(0, frame.width - 24), frame.height),
-			ui.TextStyle{
-				size:  13
-				bold:  selected
-				color: if node.enabled {
-					theme.foreground
-				} else {
-					theme.muted_foreground
-				}
-			}),
+		ui.label('', caption, ui.rect(24, 0, width, frame.height), style),
 	]
 }
 

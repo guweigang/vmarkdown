@@ -17,6 +17,9 @@ fn desktop_is_dark() bool {
 fn desktop_theme() ui.ComponentTheme {
 	dark := desktop_is_dark()
 	base := ui.component_theme_default_set().theme(dark)
+	$if windows {
+		return windows_desktop_theme(base, dark)
+	}
 	return ui.ComponentTheme{
 		...base
 		background:       if dark { u32(0x202124) } else { u32(0xfdfdfd) }
@@ -245,12 +248,21 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 				ui.BoxStyle{ bg: theme.muted, radius: 9 }, [])
 		}
 	}
-	layers << ui.draggable_view(selection_hit_id, ui.rect(0, 0, frame.width,
-		math.max(frame.height, lay.height)), ui.BoxStyle{ transparent: true }, [])
+	$if !windows {
+		layers << ui.draggable_view(selection_hit_id, ui.rect(0, 0, frame.width,
+			math.max(frame.height, lay.height)), ui.BoxStyle{ transparent: true }, [])
+	}
 	layers << highlight_code_view(content, lay, app.preview.code_syntax, app.preview_mount_y, frame.height,
 		ui.code_editor_theme(desktop_is_dark()))
 	layers << draw_review_marks(decorations, visible, inset, colors, dark)
 	layers << selection_targets(visible, inset, app.mode == .edit)
+	$if windows {
+		// A Win32 hit-test HWND paints its ancestor's background over
+		// sibling windows. Let pointer events bubble from the document
+		// controls themselves to a common draggable parent.
+		layers = [ui.draggable_view(selection_hit_id, ui.rect(0, 0, frame.width,
+			math.max(frame.height, lay.height)), ui.BoxStyle{ transparent: true }, layers)]
+	}
 	layers << editor
 	return ui.scroll(ui.text_view_scroll_id(preview_id), frame, theme.background, layers)
 }
@@ -296,6 +308,8 @@ fn control_glass(id string, frame ui.Rect, theme ui.ComponentTheme) ui.Element {
 fn glass_material(theme ui.ComponentTheme, radius f64) ui.BoxStyle {
 	$if macos {
 		return ui.BoxStyle{ transparent: true }
+	} $else $if windows {
+		return ui.BoxStyle{ bg: theme.muted, border_top: 1, border_bottom: 1, border_color: theme.border, radius: 6 }
 	} $else {
 		return ui.BoxStyle{
 			bg:            theme.muted
@@ -310,6 +324,10 @@ fn glass_material(theme ui.ComponentTheme, radius f64) ui.BoxStyle {
 }
 
 fn footer_mode_button(id string, label string, x f64, width f64, selected bool, theme ui.ComponentTheme) ui.Element {
+	$if windows {
+		return windows_chrome_button(id, label, '', ui.rect(x, 4, width, toolbar_control_size - 8),
+			selected, theme)
+	}
 	return ui.button(id, label, ui.rect(x, 4, width, toolbar_control_size - 8), ui.BoxStyle{
 		bg:          theme.foreground
 		opacity:     0.12
@@ -325,6 +343,10 @@ fn footer_mode_button(id string, label string, x f64, width f64, selected bool, 
 
 fn toolbar_icon(id string, label string, symbol string, x f64, row_height f64, active bool, theme ui.ComponentTheme) ui.Element {
 	size := toolbar_control_size
+	$if windows {
+		return windows_chrome_button(id, label, symbol, ui.rect(x, (row_height - size) / 2,
+			size, size), active, theme)
+	}
 	inset := (size - toolbar_symbol_size) / 2
 	icon := ui.Element{
 		...ui.image('', 'symbol:${symbol}', ui.rect(inset, inset, toolbar_symbol_size, toolbar_symbol_size))
@@ -437,6 +459,17 @@ fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.El
 		copy_button(width - 89, theme),
 		app.sidebar_toggle(width - 49, theme),
 	]
+	$if windows {
+		controls = controls.filter(!it.id.starts_with('toolbar-glass-'))
+		controls = controls.map(if it.id == 'save' {
+			ui.Element{
+				...windows_chrome_button('save', tr(.save), '', it.frame, false, theme)
+				enabled: can_save
+			}
+		} else {
+			it
+		})
+	}
 	if has_return {
 		controls << ui.with_tooltip(action_button('back', if width >= 520 {
 			tr(.reference)
@@ -468,6 +501,11 @@ fn (app &Desktop) outline_content(width f64, height f64, theme ui.ComponentTheme
 			theme.foreground
 		} else {
 			theme.muted_foreground
+		}
+		$if windows {
+			rows << windows_outline_row(i, heading.label, ui.rect(12, f64(i) * 28, row_width,
+				27), indent, chosen, color, theme)
+			continue
 		}
 		row_button := ui.button('heading:${i}', '', ui.rect(0, 0, row_width, 27),
 			ui.BoxStyle{ transparent: true }, ui.TextStyle{})

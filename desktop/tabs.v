@@ -101,14 +101,15 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 			closable:            true
 		}
 	}
-	height := ui.tab_bar_height(.pill, .medium)
+	variant := $if windows { ui.TabVariant.tab } $else { ui.TabVariant.pill }
+	height := ui.tab_bar_height(variant, .medium)
 	return ui.TabBarConfig{
 		id:            tabs_id
 		frame:         ui.rect(104, (header_height - height) / 2, math.max(0, width - 164), height)
 		items:         items
 		state:         ui.TabBarState{ selected: window.current().id }
 		theme:         ui.ComponentTheme{ ...theme, primary: theme.background, primary_foreground: theme.foreground }
-		variant:       .pill
+		variant:       variant
 		min_tab_width: 115
 		max_tab_width: 205
 		fill:          true
@@ -137,9 +138,13 @@ fn (window &DesktopWindow) tab_header(width f64, theme ui.ComponentTheme) ui.Ele
 			false, theme),
 	]
 	if bar := ui.tab_bar(config) {
-		tab_rail := ui.rect(config.frame.x - 3, (header_height - 40) / 2, config.frame.width + 6, 40)
-		controls << control_glass('tab-rail', tab_rail, theme)
-		controls << tint_glass_tab_selection(bar, theme.foreground)
+		$if windows {
+			controls << bar
+		} $else {
+			tab_rail := ui.rect(config.frame.x - 3, (header_height - 40) / 2, config.frame.width + 6, 40)
+			controls << control_glass('tab-rail', tab_rail, theme)
+			controls << tint_glass_tab_selection(bar, theme.foreground)
+		}
 	}
 	return ui.view('document-header', ui.rect(0, 0, width, header_height),
 		ui.BoxStyle{ bg: theme.background, border_bottom: 1, border_color: theme.border }, controls)

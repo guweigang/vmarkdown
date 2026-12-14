@@ -32,16 +32,19 @@ fn sidebar_tab_theme(theme ui.ComponentTheme) ui.ComponentTheme {
 }
 
 fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarConfig {
+	variant := $if windows { ui.TabVariant.underline } $else { ui.TabVariant.pill }
 	compact := width < 188
+	outline_icon := $if windows { '' } $else { 'list.bullet' }
+	review_icon := $if windows { '' } $else { 'bubble.left' }
 	return ui.TabBarConfig{
 		id:                  sidebar_tabs_id
 		frame:               ui.rect(10, 6, math.max(0, width - 20),
-			ui.tab_bar_height(.pill, .medium))
+			ui.tab_bar_height(variant, .medium))
 		items:               [
 			ui.TabBarItem{
 				id:                  'outline'
-				icon:                'list.bullet'
-				label:               if compact {
+				icon:                outline_icon
+				label:               if compact && outline_icon != '' {
 					''
 				} else {
 					tr(.outline)
@@ -50,8 +53,8 @@ fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarCo
 			},
 			ui.TabBarItem{
 				id:                  'review'
-				icon:                'bubble.left'
-				label:               if compact {
+				icon:                review_icon
+				label:               if compact && review_icon != '' {
 					''
 				} else {
 					tr(.review_title)
@@ -60,7 +63,7 @@ fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarCo
 			},
 		]
 		state:               ui.TabBarState{ selected: app.sidebar_tab.str() }
-		variant:             .pill
+		variant:             variant
 		fill:                true
 		size:                .medium
 		min_tab_width:       52
@@ -85,9 +88,11 @@ fn (app &Desktop) sidebar(x f64, width f64, height f64, theme ui.ComponentTheme)
 			ui.BoxStyle{ transparent: true }, [content]),
 	]
 	if tabs := ui.tab_bar(config) {
-		children << ui.view('toolbar-glass-sidebar-tabs',
-			ui.rect(config.frame.x - 2, config.frame.y - 2, config.frame.width + 4, config.frame.height + 4),
-			ui.BoxStyle{ transparent: true }, [])
+		$if !windows {
+			children << ui.view('toolbar-glass-sidebar-tabs',
+				ui.rect(config.frame.x - 2, config.frame.y - 2, config.frame.width + 4, config.frame.height + 4),
+				ui.BoxStyle{ transparent: true }, [])
+		}
 		children << tabs
 	}
 	return ui.view('right-sidebar', ui.rect(x, header_height, width, height),
