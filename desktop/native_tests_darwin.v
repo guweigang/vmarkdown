@@ -127,6 +127,23 @@ $if desktop_ui_test ? {
 		assert hits[0].label == 'Draft.md' && hits[1].label == 'Draft.md'
 		assert hits[0].text == '未保存匹配，匹配'
 		assert hits[2].label == 'Saved 中文.md' && hits[2].text == '磁盘匹配'
+		C.vmd_test_press_text_key(ui.native_window_handle(), c'\x1b', 53, false)
+		assert !window.search.visible && window.current().mode == .source
+		C.vmd_test_search_shortcut(ui.native_window_handle())
+		after_native_test(fn () {
+			open_native_source_search_hit(80)
+		})
+	}
+
+	fn open_native_source_search_hit(tries int) {
+		window := unsafe { desktop }
+		if window.search.running || window.search.result.hits.len < 3 {
+			assert tries > 0, 'The search did not return after reopening with the keyboard.'
+			after_native_test(fn [tries] () {
+				open_native_source_search_hit(tries - 1)
+			})
+			return
+		}
 		assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-hit:1')
 		after_native_test(fn () {
 			window := unsafe { desktop }
@@ -152,7 +169,13 @@ $if desktop_ui_test ? {
 			})
 			return
 		}
-		assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-hit:1')
+		handle := ui.native_window_handle()
+		C.vmd_test_press_text_key(handle, c'\xef\x9c\x81', 125, false)
+		assert window.search.selected == 1
+		C.vmd_test_press_text_key(handle, c'\xef\x9c\x80', 126, false)
+		assert window.search.selected == 0
+		C.vmd_test_press_text_key(handle, c'\xef\x9c\x81', 125, false)
+		C.vmd_test_press_text_key(handle, c'\r', 36, false)
 		after_native_test(fn () {
 			window := unsafe { desktop }
 			app := window.current()
@@ -178,7 +201,11 @@ $if desktop_ui_test ? {
 			})
 			return
 		}
-		assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-hit:2')
+		handle := ui.native_window_handle()
+		C.vmd_test_press_text_key(handle, c'\xef\x9c\x81', 125, false)
+		C.vmd_test_press_text_key(handle, c'\xef\x9c\x81', 125, false)
+		assert window.search.selected == 2
+		C.vmd_test_press_text_key(handle, c'\x03', 76, false)
 		after_native_test(fn () {
 			window := unsafe { desktop }
 			app := window.current()
@@ -189,7 +216,7 @@ $if desktop_ui_test ? {
 			assert app.editor_selection.caret == app.editor_selection.anchor + 2
 			assert window.documents.len == 2
 			assert ui.scroll_offset(ui.text_view_scroll_id(preview_id)) > 0
-			println('PASS: Command-Shift-F preserves Source, Edit and Read, highlights matches, and scrolls a new tab to a disk hit.')
+			println('PASS: Workspace search accepts arrows, Return, keypad Enter and Escape, preserves Source, Edit and Read, and reveals the highlighted hit.')
 			exit(0)
 		})
 	}

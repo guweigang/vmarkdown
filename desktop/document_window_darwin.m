@@ -127,10 +127,11 @@ typedef bool (*VMDMoveBetweenBlocks)(int, bool);
 typedef bool (*VMDReviewShortcut)(int);
 typedef bool (*VMDSlashKey)(int, bool);
 typedef bool (*VMDTabCycleKey)(bool);
+typedef bool (*VMDWorkspaceSearchKey)(int);
 
 static void vmd_observe_document_keys(void *object, void *handler, void *reviewHandler,
     void *slashHandler, void *formatHandler, void *tabHandler,
-    void *previewHistory, void *canPreviewHistory) {
+    void *previewHistory, void *canPreviewHistory, void *searchHandler) {
     VMDRunPreviewHistory = (VMDPreviewHistory)previewHistory;
     VMDCanRunPreviewHistory = (VMDPreviewHistory)canPreviewHistory;
     NSWindow *window = object;
@@ -139,6 +140,7 @@ static void vmd_observe_document_keys(void *object, void *handler, void *reviewH
     VMDSlashKey slash = (VMDSlashKey)slashHandler;
     VMDSlashKey format = (VMDSlashKey)formatHandler;
     VMDTabCycleKey cycleTab = (VMDTabCycleKey)tabHandler;
+    VMDWorkspaceSearchKey search = (VMDWorkspaceSearchKey)searchHandler;
     NSEventModifierFlags modifiers = NSEventModifierFlagControl | NSEventModifierFlagOption
         | NSEventModifierFlagCommand;
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
@@ -176,7 +178,8 @@ static void vmd_observe_document_keys(void *object, void *handler, void *reviewH
             case 125: navigationKey = 264; break;
             case 126: navigationKey = 265; break;
         }
-        if (!composing && navigationKey && slash(navigationKey, shift)) {
+        if (!composing && navigationKey &&
+            ((!shift && search(navigationKey)) || slash(navigationKey, shift))) {
             return nil;
         }
         if (shift) {

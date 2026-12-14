@@ -84,6 +84,10 @@ try {
         $closeButton = Wait-Until { [SearchProbe]::Find($root, 'UI2Container', 'Close', $true) } 'The toolbar search button did not show the close control.'
         [void][SearchProbe]::Message($closeButton, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
         [void](Wait-Until { [SearchProbe]::Find($root, 'UI2Container', 'Close', $true) -eq [IntPtr]::Zero } 'The close button did not dismiss search.')
+        [Windows.Forms.SendKeys]::SendWait('^+f')
+        [void](Wait-Until { [SearchProbe]::Find($root, 'UI2Container', 'Close', $true) } 'The shortcut did not reopen search.')
+        [Windows.Forms.SendKeys]::SendWait('{ESC}')
+        [void](Wait-Until { [SearchProbe]::Find($root, 'UI2Container', 'Close', $true) -eq [IntPtr]::Zero } 'Escape did not dismiss search.')
         [Windows.Forms.SendKeys]::SendWait('^3')
         $editor = Wait-Until { $h = [SearchProbe]::Focus($root); if ($h -ne [IntPtr]::Zero -and [SearchProbe]::Text($h).Contains('磁盘匹配')) { $h } } 'Source editor did not receive focus.'
         [void][SearchProbe]::Message($editor, 0x00B1, [IntPtr]::Zero, [IntPtr](-1))
@@ -107,8 +111,8 @@ try {
         [Windows.Forms.SendKeys]::SendWait('^1')
         [void](Wait-Until { $h = [SearchProbe]::Focus($root); if ([SearchProbe]::Text($h) -eq '未保存匹配') { $h } } 'Rendered Edit did not receive focus.')
         [Windows.Forms.SendKeys]::SendWait('^+f')
-        $editHit = Wait-Until { [SearchProbe]::Find($root, 'UI2Container', '未保存匹配') } 'The unsaved match was unavailable in Edit.'
-        [void][SearchProbe]::Message($editHit, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        [void](Wait-Until { [SearchProbe]::Find($root, 'UI2Container', '磁盘匹配') } 'The Edit search did not return both files.')
+        [Windows.Forms.SendKeys]::SendWait('{DOWN}{UP}{ENTER}')
         [void](Wait-Until {
             $h = [SearchProbe]::Focus($root)
             if ([SearchProbe]::Text($h) -eq '未保存匹配') {
@@ -118,13 +122,13 @@ try {
         } 'Searching from Edit switched modes or failed to highlight the rendered match.')
         [Windows.Forms.SendKeys]::SendWait('^2')
         [Windows.Forms.SendKeys]::SendWait('^+f')
-        $readHit = Wait-Until { [SearchProbe]::Find($root, 'UI2Container', '磁盘匹配') } 'The cross-file match was unavailable in Read.'
-        [void][SearchProbe]::Message($readHit, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        [void](Wait-Until { [SearchProbe]::Find($root, 'UI2Container', '磁盘匹配') } 'The cross-file match was unavailable in Read.')
+        [Windows.Forms.SendKeys]::SendWait('{DOWN}{ENTER}')
         [void](Wait-Until {
             $proc.Refresh()
             if ($proc.MainWindowTitle.StartsWith('Saved 中文.md')) { [SearchProbe]::Find($root, 'STATIC', '磁盘匹配') }
         } 'Read search did not open a new tab with the rendered result.')
-        Write-Host 'PASS: Ctrl+Shift+F preserves Source, Edit and Read, selects the rendered Edit hit, and opens a disk hit in Read.'
+        Write-Host 'PASS: Workspace search accepts arrows, Enter and Escape, preserves Source, Edit and Read, and selects the matching text.'
     } finally {
         if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
             Stop-Process -InputObject $proc -Force

@@ -12,7 +12,7 @@ fn C.vmd_update_review_glass(voidptr)
 fn C.vmd_run_workspace_menu(voidptr, macos.Id, f64, f64) i64
 fn C.vmd_forward_text_key_down(voidptr) bool
 fn C.vmd_focus_document_preview(voidptr)
-fn C.vmd_observe_document_keys(voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr)
+fn C.vmd_observe_document_keys(voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr)
 fn C.vmd_observe_table_pointer(voidptr, voidptr)
 fn C.vmd_observe_tab_context_clicks(voidptr, voidptr)
 fn C.vmd_run_tab_context_menu(voidptr, macos.Id) i64
@@ -23,7 +23,8 @@ fn configure_document_window() {
 	C.vmd_observe_table_pointer(ui.native_window_handle(), voidptr(update_table_pointer))
 	C.vmd_observe_document_keys(ui.native_window_handle(), voidptr(move_macos_between_blocks),
 		voidptr(handle_review_shortcut), voidptr(handle_slash_key), voidptr(handle_selection_format_shortcut),
-		voidptr(cycle_macos_tab), voidptr(run_preview_task_history), voidptr(can_run_preview_task_history))
+		voidptr(cycle_macos_tab), voidptr(run_preview_task_history), voidptr(can_run_preview_task_history),
+		voidptr(handle_workspace_search_key))
 }
 
 fn move_macos_between_blocks(direction i32, vertical bool) bool {

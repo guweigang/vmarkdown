@@ -12,6 +12,10 @@ fn handle_linux_text_event(event &gg.Event) bool {
 		window.pending_selection = none
 	}
 	modifiers := event.modifiers & u32(gg.Modifier.ctrl | gg.Modifier.alt | gg.Modifier.super | gg.Modifier.shift)
+	if event.typ == .key_down && modifiers == 0
+		&& handle_workspace_search_key(unsafe { ui.KeyCode(int(event.key_code)) }) {
+		return true
+	}
 	if event.typ == .key_down && run_document_menu_key(ui.KeyEvent{
 		code:  unsafe { ui.KeyCode(int(event.key_code)) }
 		ctrl:  modifiers & u32(gg.Modifier.ctrl) != 0

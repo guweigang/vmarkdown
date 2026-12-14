@@ -5,6 +5,9 @@ import ui
 
 const workspace_query_id = 'workspace-search-query'
 const workspace_results_id = 'workspace-search-results'
+const workspace_group_height = 27.0
+const workspace_hit_step = 30.0
+const workspace_hit_height = 28.0
 
 struct WorkspaceSearchPane {
 mut:
@@ -15,6 +18,43 @@ mut:
 	running    bool
 	cancel     chan bool = chan bool{cap: 1}
 	result     WorkspaceSearchResult
+	selected   int
+}
+
+fn handle_workspace_search_key(key ui.KeyCode) bool {
+	mut window := unsafe { desktop }
+	if !window.search.visible {
+		return false
+	}
+	match key {
+		.escape {
+			window.handle_workspace_search('workspace-search-close')
+		}
+		.enter, .kp_enter {
+			if hit := window.search.result.hits[window.search.selected] {
+				window.open_workspace_hit(hit)
+			}
+		}
+		.up, .down {
+			hits := window.search.result.hits
+			next := window.search.selected + if key == .up { -1 } else { 1 }
+			if next >= 0 && next < hits.len {
+				window.search.selected = next
+				mut y := f64(next) * workspace_hit_step
+				for i in 0 .. next + 1 {
+					if workspace_hit_starts_group(hits, i) {
+						y += workspace_group_height
+					}
+				}
+				ui.scroll_to_rect(workspace_results_id, 0, y, 1, workspace_hit_height)
+				ui.request_refresh()
+			}
+		}
+		else {
+			return false
+		}
+	}
+	return true
 }
 
 fn (mut window DesktopWindow) handle_workspace_search(action string) bool {
@@ -34,6 +74,9 @@ fn (mut window DesktopWindow) handle_workspace_search(action string) bool {
 		'workspace-search-close' {
 			window.close_workspace_search()
 			window.restore_active()
+			if window.current().mode == .preview {
+				focus_document_preview()
+			}
 		}
 		workspace_query_id {
 			if window.search.visible {
@@ -68,6 +111,7 @@ fn (mut window DesktopWindow) schedule_workspace_search() {
 	window.search.cancel.try_push(true)
 	window.search.generation++
 	window.search.result = WorkspaceSearchResult{}
+	window.search.selected = 0
 	window.search.running = window.directory.root != '' && window.search.query.trim_space() != ''
 	if window.search.running {
 		generation := window.search.generation
@@ -185,6 +229,11 @@ fn workspace_hit_caption(hit WorkspaceHit) string {
 	return '${hit.line}   ' + left + text[start..end].string().trim_space() + right
 }
 
+fn workspace_hit_starts_group(hits []WorkspaceHit, index int) bool {
+	return index == 0 || hits[index].path != hits[index - 1].path
+		|| hits[index].tab_id != hits[index - 1].tab_id
+}
+
 fn (pane &WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.ComponentTheme) ui.Element {
 	width := math.max(240, math.min(frame.width - 32, 640))
 	height := math.max(180, math.min(frame.height - 100, 490))
@@ -210,21 +259,32 @@ fn (pane &WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.Comp
 		close_button = ui.Element{ ...close_button, box: close_glass.box }
 	}
 	mut rows := []ui.Element{}
-	mut previous := WorkspaceHit{}
 	mut y := 0.0
-	for i, hit in pane.result.hits {
-		if i == 0 || hit.path != previous.path || hit.tab_id != previous.tab_id {
+	hits := pane.result.hits
+	for i, hit in hits {
+		if workspace_hit_starts_group(hits, i) {
 			rows << ui.with_tooltip(ui.label('', hit.label, ui.rect(10, y, width - 62, 26),
 				ui.TextStyle{ ...style, bold: true }), hit.label)
-			y += 27
+			y += workspace_group_height
 		}
 		caption := workspace_hit_caption(hit)
+		selected := pane.selected == i
+		border := if selected { 1.0 } else { 0.0 }
 		button := ui.button_view('workspace-search-hit:' + i.str(),
-			ui.rect(6, y, width - 44, 28), ui.BoxStyle{ bg: theme.background, radius: 4 },
-			[ui.label('', caption, ui.rect(9, 0, width - 66, 28), style)])
+			ui.rect(6, y, width - 44, workspace_hit_height), ui.BoxStyle{
+				bg:            theme.background
+				radius:        4
+				border_top:    border
+				border_right:  border
+				border_bottom: border
+				border_left:   border
+				border_color:  theme.primary
+			}, [ui.label('', caption, ui.rect(9, 0, width - 66, workspace_hit_height), ui.TextStyle{
+				...style
+				bold: selected
+			})])
 		rows << ui.with_tooltip(ui.Element{ ...button, accessibility_label: caption }, hit.text)
-		y += 30
-		previous = hit
+		y += workspace_hit_step
 	}
 	status := if root == '' {
 		tr(.workspace_search_no_folder)
