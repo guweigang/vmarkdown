@@ -43,9 +43,7 @@ fn (mut app PreviewApp) handle_editor_insert_input(e &tui.Event) {
 	}
 	match e.code {
 		.escape {
-			app.editor.end_insert_session()
-			app.editor.pending_key = ''
-			app.editor.mode = .normal
+			app.finish_editor_insert()
 		}
 		.enter {
 			app.editor.insert_text('\n')
@@ -77,10 +75,23 @@ fn (mut app PreviewApp) handle_editor_insert_input(e &tui.Event) {
 		else {
 			if !e.modifiers.has(.ctrl) && !e.modifiers.has(.alt) && e.utf8.len > 0
 				&& e.utf8 != '\x00' {
+				// term.ui can deliver text and a trailing bare Esc in one read.
+				escape := e.utf8.index_u8(27)
+				if escape == e.utf8.len - 1 {
+					app.editor.insert_text(e.utf8[..escape])
+					app.finish_editor_insert()
+					return
+				}
 				app.editor.insert_text(e.utf8)
 			}
 		}
 	}
+}
+
+fn (mut app PreviewApp) finish_editor_insert() {
+	app.editor.end_insert_session()
+	app.editor.pending_key = ''
+	app.editor.mode = .normal
 }
 
 fn (mut app PreviewApp) handle_editor_normal_input(e &tui.Event) {

@@ -318,6 +318,23 @@ fn test_one_preview_insert_session_undoes_as_one_change() {
 	assert app.editor.text() == 'before'
 }
 
+fn test_preview_insert_batch_preserves_unicode_and_exits_on_trailing_escape() {
+	mut app := PreviewApp{
+		editor: new_markdown_editor('before')
+	}
+	app.start_editing()
+	app.handle_editor_insert_input(&tui.Event{
+		typ:  .key_down
+		code: .a
+		utf8: 'a中文🙂\x1b'
+	})
+	assert app.editor.mode == .normal
+	assert app.editor.text() == 'a中文🙂before'
+	assert app.editor.cursor_x == 4
+	app.handle_editor_normal_input(&tui.Event{ typ: .key_down, code: .u })
+	assert app.editor.text() == 'before'
+}
+
 fn test_editor_normal_undo_still_works() {
 	mut app := PreviewApp{
 		editing: true

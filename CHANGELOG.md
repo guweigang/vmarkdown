@@ -6,6 +6,11 @@ still refine public APIs with migration notes in this file.
 
 ## [0.4.0] - 2026-12-14
 
+### Terminal preview
+
+- Fixed Esc leaving Insert mode when the terminal delivers it together with
+  the preceding text. The input still undoes as one insert session.
+
 ### Desktop
 
 - Added a Windows x64 desktop package with Windows-specific toolbars, menus,

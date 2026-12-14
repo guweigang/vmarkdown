@@ -115,9 +115,8 @@ expect {
     eof { fail "preview exited while entering Insert mode" }
     timeout { fail "i did not enter Insert mode" }
 }
-send -- "pty"
-after 100
-send -- "\033"
+# A single PTY write reproduces the case where text and Esc arrive together.
+send -- "pty\033"
 expect {
     -re {NORMAL} {}
     eof { fail "preview exited while returning to Normal mode" }
