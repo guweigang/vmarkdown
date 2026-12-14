@@ -7,7 +7,9 @@ import vmarkdown
 
 const tabs_id = 'documents'
 const workspace_more_x = 51.0
-const new_tab_inset = 50.0
+const search_button_inset = 50.0
+const new_tab_inset = search_button_inset + toolbar_control_size + 6
+const tab_bar_leading = 104.0
 
 enum TabCloseScope {
 	tab
@@ -106,7 +108,8 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 	height := ui.tab_bar_height(variant, .medium)
 	return ui.TabBarConfig{
 		id:            tabs_id
-		frame:         ui.rect(104, (header_height - height) / 2, math.max(0, width - 164), height)
+		frame:         ui.rect(tab_bar_leading, (header_height - height) / 2,
+			math.max(0, width - new_tab_inset - tab_bar_leading - 10), height)
 		items:         items
 		state:         ui.TabBarState{ selected: window.current().id }
 		theme:         ui.ComponentTheme{ ...theme, primary: theme.background, primary_foreground: theme.foreground }
@@ -131,12 +134,16 @@ fn (window &DesktopWindow) tab_header(width f64, theme ui.ComponentTheme) ui.Ele
 	mut controls := [
 		toolbar_glass('workspace', 12, 78, header_height),
 		toolbar_glass('new-tab', width - new_tab_inset, toolbar_control_size, header_height),
+		toolbar_glass('workspace-search', width - search_button_inset, toolbar_control_size,
+			header_height),
 		toolbar_icon('toggle-directory', files_label, 'sidebar.left', 13, header_height,
 			shown, theme),
 		toolbar_icon('workspace-more', tr(.workspace_more), 'ellipsis', workspace_more_x,
 			header_height, false, theme),
 		toolbar_icon('new-tab', tr(.new_tab), 'plus', width - new_tab_inset, header_height,
 			false, theme),
+		toolbar_icon('workspace-search-open', tr(.workspace_search), 'magnifyingglass',
+			width - search_button_inset, header_height, window.search.visible, theme),
 	]
 	if bar := ui.tab_bar(config) {
 		$if windows {

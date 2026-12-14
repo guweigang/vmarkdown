@@ -52,3 +52,14 @@ static bool vmd_test_press_search_result(void *handle, const char *identifier) {
     NSView *view = vmd_test_view(window.contentView, [NSString stringWithUTF8String:identifier]);
     return view && [view accessibilityPerformPress];
 }
+
+static bool vmd_test_search_chrome(void *handle) {
+    NSWindow *window = handle;
+    NSView *input = vmd_test_view(window.contentView, @"workspace-search-query");
+    NSView *material = vmd_test_view(window.contentView, @"toolbar-glass-workspace-search-close");
+    if (![input isKindOfClass:[NSTextField class]] || !material.subviews.count) return false;
+    NSTextField *field = (NSTextField *)input;
+    NSRect text = [field.cell drawingRectForBounds:field.bounds];
+    return !field.isBezeled && field.font.pointSize >= 16 &&
+        fabs(NSMidY(text) - NSMidY(field.bounds)) <= 1.5;
+}

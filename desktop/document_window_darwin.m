@@ -523,6 +523,7 @@ static void vmd_update_toolbar_glass(void *object) {
         if (![bar.identifier isEqualToString:@"document-header"] &&
             ![bar.identifier isEqualToString:@"document-footer"] &&
             ![bar.identifier isEqualToString:@"welcome-actions"] &&
+            ![bar.identifier isEqualToString:@"workspace-search"] &&
             ![bar.identifier isEqualToString:@"table-menu-trigger"] &&
             ![bar.identifier isEqualToString:@"right-sidebar"]) {
             continue;

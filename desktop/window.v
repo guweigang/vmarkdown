@@ -357,13 +357,18 @@ fn footer_mode_button(id string, label string, x f64, width f64, selected bool, 
 
 fn toolbar_icon(id string, label string, symbol string, x f64, row_height f64, active bool, theme ui.ComponentTheme) ui.Element {
 	size := toolbar_control_size
+	return toolbar_icon_at(id, label, symbol, ui.rect(x, (row_height - size) / 2, size, size),
+		toolbar_symbol_size, active, theme)
+}
+
+fn toolbar_icon_at(id string, label string, symbol string, frame ui.Rect, glyph f64, active bool, theme ui.ComponentTheme) ui.Element {
 	$if windows {
-		return windows_chrome_button(id, label, symbol, ui.rect(x, (row_height - size) / 2,
-			size, size), active, theme)
+		return windows_chrome_button(id, label, symbol, frame, active, theme)
 	}
-	inset := (size - toolbar_symbol_size) / 2
+	size := frame.width
+	inset := (size - glyph) / 2
 	icon := ui.Element{
-		...ui.image('', 'symbol:${symbol}', ui.rect(inset, inset, toolbar_symbol_size, toolbar_symbol_size))
+		...ui.image('', 'symbol:${symbol}', ui.rect(inset, inset, glyph, glyph))
 		text_style: ui.TextStyle{ color: theme.foreground }
 	}
 	button := ui.button(id, '', ui.rect(0, 0, size, size), ui.BoxStyle{ transparent: true },
@@ -378,7 +383,7 @@ fn toolbar_icon(id string, label string, symbol string, x f64, row_height f64, a
 	}
 	layers << icon
 	layers << ui.with_tooltip(ui.Element{ ...button, accessibility_label: label }, label)
-	return ui.view('', ui.rect(x, (row_height - size) / 2, size, size), ui.BoxStyle{ transparent: true }, layers)
+	return ui.view('', frame, ui.BoxStyle{ transparent: true }, layers)
 }
 
 const review_switch_width = 40.0

@@ -33,12 +33,17 @@ public static class SearchProbe {
         return text.ToString();
     }
     public static IntPtr Find(IntPtr root, string className, string text) {
+        return Find(root, className, text, false);
+    }
+    public static IntPtr Find(IntPtr root, string className, string text, bool exact) {
         IntPtr found = IntPtr.Zero;
         EnumChildWindows(root, (window, data) => {
             var name = new StringBuilder(128);
             GetClassName(window, name, name.Capacity);
-            if (IsWindowVisible(window) && name.ToString().Equals(className, StringComparison.OrdinalIgnoreCase)
-                    && Text(window).Contains(text)) { found = window; return false; }
+            if (IsWindowVisible(window) && name.ToString().Equals(className, StringComparison.OrdinalIgnoreCase)) {
+                string caption = Text(window);
+                if (exact ? caption == text : caption.Contains(text)) { found = window; return false; }
+            }
             return true;
         }, IntPtr.Zero);
         return found;
@@ -74,6 +79,11 @@ try {
     try {
         $root = Wait-Until { $proc.Refresh(); if ($proc.MainWindowTitle.StartsWith('Draft.md')) { $proc.MainWindowHandle } } 'Draft window did not appear.'
         [void][SearchProbe]::SetForegroundWindow($root)
+        $searchButton = Wait-Until { [SearchProbe]::Find($root, 'UI2Container', 'Search Workspace', $true) } 'The toolbar search button was missing.'
+        [void][SearchProbe]::Message($searchButton, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        $closeButton = Wait-Until { [SearchProbe]::Find($root, 'UI2Container', 'Close', $true) } 'The toolbar search button did not show the close control.'
+        [void][SearchProbe]::Message($closeButton, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        [void](Wait-Until { [SearchProbe]::Find($root, 'UI2Container', 'Close', $true) -eq [IntPtr]::Zero } 'The close button did not dismiss search.')
         [Windows.Forms.SendKeys]::SendWait('^3')
         $editor = Wait-Until { $h = [SearchProbe]::Focus($root); if ($h -ne [IntPtr]::Zero -and [SearchProbe]::Text($h).Contains('磁盘匹配')) { $h } } 'Source editor did not receive focus.'
         [void][SearchProbe]::Message($editor, 0x00B1, [IntPtr]::Zero, [IntPtr](-1))

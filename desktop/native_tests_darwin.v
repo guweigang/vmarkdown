@@ -23,6 +23,7 @@ $if desktop_ui_test ? {
 	fn C.vmd_test_search_shortcut(voidptr)
 	fn C.vmd_test_type_search(voidptr, &char) bool
 	fn C.vmd_test_press_search_result(voidptr, &char) bool
+	fn C.vmd_test_search_chrome(voidptr) bool
 	fn C.vmd_test_after(f64, fn ())
 
 	struct NativeTestTimer {
@@ -80,6 +81,17 @@ $if desktop_ui_test ? {
 	fn check_native_workspace_search() {
 		window := unsafe { desktop }
 		assert window.directory.workspace
+		assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-open')
+		after_native_test(fn () {
+			assert (unsafe { desktop }).search.visible, 'The toolbar search button did not open search.'
+			assert C.vmd_test_search_chrome(ui.native_window_handle()), 'The search field must center its text and the close button must have glass.'
+			assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-close')
+			assert !(unsafe { desktop }).search.visible
+			check_native_search_modes()
+		})
+	}
+
+	fn check_native_search_modes() {
 		assert C.vmd_test_click_mode(ui.native_window_handle(), c'source')
 		after_native_test(fn () {
 			mut app := unsafe { desktop }.current()

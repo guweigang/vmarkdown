@@ -19,7 +19,7 @@ mut:
 
 fn (mut window DesktopWindow) handle_workspace_search(action string) bool {
 	match action {
-		'workspace-search' {
+		'workspace-search', 'workspace-search-open' {
 			if window.search.visible {
 				ui.focus(workspace_query_id)
 				return true
@@ -188,13 +188,27 @@ fn workspace_hit_caption(hit WorkspaceHit) string {
 fn (pane &WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.ComponentTheme) ui.Element {
 	width := math.max(240, math.min(frame.width - 32, 640))
 	height := math.max(180, math.min(frame.height - 100, 490))
-	input_frame := ui.rect(14, 45, width - 28, 35)
+	input_height := $if windows { 30.0 } $else { 34.0 }
+	input_frame := ui.rect(14, 44 + (34 - input_height) / 2, width - 28, input_height)
 	style := ui.TextStyle{ color: theme.foreground, size: 13, valign: .middle }
 	muted := ui.TextStyle{ color: theme.muted_foreground, size: 11, valign: .middle }
 	input := ui.text_field_with_change(workspace_query_id, tr(.workspace_search_placeholder), pane.query,
-		input_frame, ui.BoxStyle{ bg: theme.background, radius: 6 }, style, 0)
-	close_button := ui.button('workspace-search-close', tr(.close_search), ui.rect(width - 96, 8, 82, 28),
-		ui.BoxStyle{ transparent: true }, style)
+		input_frame, ui.BoxStyle{
+			bg:            theme.background
+			radius:        7
+			border_top:    1
+			border_bottom: 1
+			border_left:   1
+			border_right:  1
+			border_color:  theme.border
+		}, ui.TextStyle{ ...style, size: 16 }, 0)
+	close_frame := ui.rect(width - 44, 7, 30, 30)
+	close_glass := control_glass('workspace-search-close', close_frame, theme)
+	mut close_button := toolbar_icon_at('workspace-search-close', tr(.close_search), 'xmark',
+		close_frame, 14, false, theme)
+	$if windows {
+		close_button = ui.Element{ ...close_button, box: close_glass.box }
+	}
 	mut rows := []ui.Element{}
 	mut previous := WorkspaceHit{}
 	mut y := 0.0
@@ -228,8 +242,9 @@ fn (pane &WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.Comp
 	}
 	return ui.view('workspace-search', ui.rect((frame.width - width) / 2, header_height + 12, width,
 		height), ui.BoxStyle{ bg: theme.muted, radius: 9, border_top: 1, border_bottom: 1, border_left: 1, border_right: 1, border_color: theme.border }, [
-		ui.label('', tr(.workspace_search), ui.rect(16, 11, width - 125, 23),
+		ui.label('', tr(.workspace_search), ui.rect(16, 11, width - 72, 23),
 			ui.TextStyle{ ...style, size: 15, bold: true }),
+		close_glass,
 		close_button,
 		input,
 		ui.with_tooltip(ui.label('', status, ui.rect(16, 85, width - 32, 23), muted), status),

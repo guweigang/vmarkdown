@@ -2,14 +2,20 @@ module main
 
 import ui
 
-fn test_new_tab_button_shares_the_tab_bar_vertical_center() {
+fn test_search_is_to_the_right_of_new_tab_without_overlapping_the_rail() {
 	mut window := DesktopWindow{}
 	window.new_tab()
 	theme := desktop_theme()
 	header := window.tab_header(1080, theme)
-	button := header.children.filter(it.children.any(it.id == 'new-tab'))[0].frame
+	button := header.children.filter(it.id == 'new-tab' || it.children.any(it.id == 'new-tab'))[0].frame
+	search := header.children.filter(it.id == 'workspace-search-open'
+		|| it.children.any(it.id == 'workspace-search-open'))[0].frame
 	tabs := window.tab_config(1080, theme).frame
 	assert button.y + button.height / 2 == tabs.y + tabs.height / 2
+	assert search.y == button.y
+	assert tabs.x + tabs.width < button.x
+	assert button.x + button.width < search.x
+	assert search.x + search.width < 1080
 }
 
 fn test_language_override_and_system_fallback() {
