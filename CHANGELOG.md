@@ -10,6 +10,8 @@ still refine public APIs with migration notes in this file.
 
 - Added a Windows x64 desktop package with Windows-specific toolbars, menus,
   and file-tree icons. Fixed document text visibility in the Windows interface.
+- Reduced redundant Win32 redraws by preserving unchanged control positions and
+  stacking order and painting the backdrop only where it can show through.
 - macOS desktop packages require macOS 15.0 or later. Download
   `VMarkdown-Desktop-macos-arm64.zip` for Apple Silicon (M-series) or
   `VMarkdown-Desktop-macos-x64.zip` for Intel Macs.
@@ -40,9 +42,9 @@ still refine public APIs with migration notes in this file.
 - With Track Changes on, deleted text stays visible in place with a red
   strikethrough while the change is pending. Accept removes it from the
   Markdown and Reject restores its regular appearance.
-- Improved Enter handling in lists, block quotes, and fenced code blocks.
-  Press Enter on an empty final line of a fenced code block to return to
-  the surrounding text. Pressing Tab after leaving a heading keeps the
+- Improved Enter handling in lists, block quotes, and code blocks.
+  Press Enter on an empty final line of a fenced or indented code block to
+  return to the surrounding text. Pressing Tab after leaving a heading keeps the
   caret in the new paragraph. These edits preserve the document's line endings.
 - Fixed the Copy button on fenced code blocks in Edit and Read, including
   blocks farther down the document. The copied text retains its indentation.

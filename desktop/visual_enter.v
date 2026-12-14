@@ -222,10 +222,22 @@ fn (mut app Desktop) apply_visual_enter(native string, caret int) bool {
 }
 
 fn (mut app Desktop) enter_visual_code(block VisualBlock, text string, caret int) bool {
-	if text != app.visual_text() {
+	committed := app.visual_text()
+	index := byte_offset(text, caret)
+	if text != committed {
+		// Indented code does not render trailing empty lines. The native field
+		// holds the first Return until typing resumes or a second Return exits.
+		if !block.fenced_code && index == text.len && text.starts_with(committed + '\n')
+			&& text[committed.len + 1..].trim(' \t') == '' {
+			end := block.spans.last().source_end
+			prefix := markdown_line_prefix(block.code_prefix)
+			return app.open_paragraph_after_code(app.source[..end], end, prefix.quote)
+		}
 		return false
 	}
-	index := byte_offset(text, caret)
+	if !block.fenced_code && index == text.len {
+		return false
+	}
 	line := text[markdown_line_start(text, index)..index]
 	indent := line[..line.len - line.trim_left(' \t').len]
 	if index == text.len && line == indent

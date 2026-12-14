@@ -131,6 +131,10 @@ fn (mut app Desktop) leave_visual_fence(end int) bool {
 		closing
 	}
 	head := app.source[..body_end] + app.source[closing..end]
+	return app.open_paragraph_after_code(head, end, prefix.quote)
+}
+
+fn (mut app Desktop) open_paragraph_after_code(head string, end int, quote string) bool {
 	following := app.source[end..]
 	newline := markdown_newline(app.source, end)
 	separator := if following.starts_with(newline) && !following.starts_with(newline.repeat(2)) {
@@ -138,7 +142,7 @@ fn (mut app Desktop) leave_visual_fence(end int) bool {
 	} else {
 		''
 	}
-	body := head + newline + prefix.quote.trim_right(' ') + newline + prefix.quote
-	exit_at := if prefix.quote == '' { -1 } else { body.len - prefix.quote.len }
+	body := head + newline + quote.trim_right(' ') + newline + quote
+	exit_at := if quote == '' { -1 } else { body.len - quote.len }
 	return app.open_visual_blank(body + separator + following, body.len, exit_at)
 }
