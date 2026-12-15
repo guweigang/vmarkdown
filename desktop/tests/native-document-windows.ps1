@@ -10,7 +10,13 @@ public static class NativeDocumentProbe {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int length);
     [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
-    [DllImport("user32.dll")] public static extern IntPtr GetWindowLongPtrW(IntPtr window, int index);
+    [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet=CharSet.Unicode)]
+    static extern IntPtr ReadMessage(IntPtr window, uint message, IntPtr length, StringBuilder buffer);
+    public static string Text(IntPtr window) {
+        var result = new StringBuilder(4096);
+        ReadMessage(window, 0x0D, (IntPtr)result.Capacity, result);
+        return result.ToString();
+    }
     public static IntPtr VisibleEditor(IntPtr root, string type) {
         IntPtr result = IntPtr.Zero;
         EnumChildWindows(root, (window, _) => {
@@ -73,9 +79,11 @@ try {
     }
 
     $rich = Find-Editor 'RichEdit50W'
-    if (([NativeDocumentProbe]::GetWindowLongPtrW($rich, -16).ToInt64() -band 0x800) -eq 0) {
-        throw 'Read mode uses an editable RichEdit'
-    }
+    $readText = [NativeDocumentProbe]::Text($rich)
+    if (!$readText.Contains('cell')) { throw 'Read mode did not load the document into RichEdit' }
+    Type-Character $rich 'X'
+    if ([NativeDocumentProbe]::Text($rich) -cne $readText) { throw 'Read mode accepted typing' }
+    Write-Host 'PASS: RichEdit Read shows the document and rejects typing.'
     Press-Key '^3'
     $source = Find-Editor 'Scintilla'
     $byteOffset = [Text.Encoding]::UTF8.GetByteCount($original.Substring(0, $original.IndexOf('cell') + 4))
@@ -86,9 +94,6 @@ try {
 
     Press-Key '^1'
     $rich = Find-Editor 'RichEdit50W'
-    if (([NativeDocumentProbe]::GetWindowLongPtrW($rich, -16).ToInt64() -band 0x800) -ne 0) {
-        throw 'Edit mode left RichEdit read-only'
-    }
     Type-Character $rich 'E'
     Check-Saved ($afterSource.Replace('cellS', 'cellSE')) 'RichEdit did not edit the same Markdown cell after switching mode'
 
@@ -106,18 +111,9 @@ try {
     $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment @{ APPDATA = $profile.FullName }
     $root = Wait-Until { $process.Refresh(); $process.MainWindowHandle } 'The saved Markdown did not reopen'
     $reopened = Find-Editor 'RichEdit50W'
-    $reopenedText = New-Object System.Text.StringBuilder 2048
-    Add-Type -TypeDefinition @'
-using System;
-using System.Text;
-using System.Runtime.InteropServices;
-public static class NativeRichReadText {
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-    public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr length, StringBuilder text);
-}
-'@
-    [void][NativeRichReadText]::SendMessage($reopened, 0x0D, [IntPtr]$reopenedText.Capacity, $reopenedText)
-    if (!$reopenedText.ToString().Contains('cellS')) { throw 'The reopened RichEdit view lost the saved cell value' }
+    if (![NativeDocumentProbe]::Text($reopened).Contains('cellS')) {
+        throw 'The reopened RichEdit view lost the saved cell value'
+    }
     Write-Host 'PASS: packaged Scintilla Source and shared RichEdit Read/Edit, Unicode table caret, CRLF save, cross-mode undo/redo, close and reopen.'
 } finally {
     if ($process -and !$process.HasExited) { Stop-Process -Id $process.Id -Force }

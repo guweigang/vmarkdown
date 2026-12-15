@@ -161,6 +161,7 @@ static inline bool vmd_native_document_is_composing(void) {
 static inline void vmd_native_source_set(const char *text, bool read_only) {
 	vmd_document_quiet++;
 	vmd_scintilla(SCI_SETREADONLY, 0, 0);
+	vmd_scintilla(SCI_SETEOLMODE, strstr(text, "\r\n") ? SC_EOL_CRLF : SC_EOL_LF, 0);
 	vmd_scintilla(SCI_SETTEXT, 0, (LPARAM)text);
 	vmd_scintilla(SCI_EMPTYUNDOBUFFER, 0, 0);
 	vmd_scintilla(SCI_SETREADONLY, read_only, 0);
