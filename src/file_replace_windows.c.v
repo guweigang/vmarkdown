@@ -2,10 +2,9 @@ module vmarkdown
 
 import os
 
-#include <windows.h>
+#include "@VMODROOT/src/c/file_replace_windows.h"
 
-fn C.ReplaceFileW(&u16, &u16, &u16, u32, voidptr, voidptr) int
-fn C.GetLastError() u32
+fn C.vmd_replace_file_windows(&u16, &u16, &u16) u32
 
 fn replace_markdown_file_windows(temporary string, path string) ! {
 	if !os.exists(path) {
@@ -25,8 +24,8 @@ fn replace_markdown_file_windows(temporary string, path string) ! {
 	}
 	// ReplaceFileW preserves the existing file's metadata and handles Unicode names.
 	// A backup keeps the original recoverable even if the final rename fails.
-	if C.ReplaceFileW(wide_path, wide_temporary, wide_backup, 0, unsafe { nil }, unsafe { nil }) == 0 {
-		code := C.GetLastError()
+	code := C.vmd_replace_file_windows(wide_path, wide_temporary, wide_backup)
+	if code != 0 {
 		if os.exists(backup) && !os.exists(path) {
 			os.rename(backup, path) or {
 				return error('could not replace `${path}` (Windows error ${code}); the original is in `${backup}`')
