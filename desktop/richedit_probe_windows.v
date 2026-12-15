@@ -27,6 +27,12 @@ $if desktop_richedit_probe ? {
 	fn C.vmd_rich_drag_scrollbar(int) int
 	fn C.vmd_rich_timed_character(int, u16) f64
 
+	fn rich_probe_check(condition bool, message string) ! {
+		if !condition {
+			return error(message)
+		}
+	}
+
 	fn rich_probe_units(value string) int {
 		mut units := 0
 		for character in value.runes() {
@@ -154,37 +160,38 @@ $if desktop_richedit_probe ? {
 		heading := rich_probe_find(0, '中文🙂 heading')!
 		C.vmd_rich_select(0, heading, heading)
 		C.vmd_rich_char(0, int(`X`))
-		assert C.vmd_rich_find(0, 'X'.to_wide()) < 0, 'Read mode must reject typing'
+		rich_probe_check(C.vmd_rich_find(0, 'X'.to_wide()) < 0, 'Read mode did not reject typing')!
 		C.vmd_rich_mode(0)
 
 		cell_text := '中文🙂cell'
 		cell_start := rich_probe_find(0, cell_text)!
 		C.vmd_rich_select(0, cell_start, cell_start)
-		assert C.vmd_rich_in_table() != 0, 'The cell must be inside an actual RichEdit table'
+		rich_probe_check(C.vmd_rich_in_table() != 0, 'RichEdit cell is not in a native table')!
 		source_start := source.index(cell_text) or { return error('Fixture is missing the table cell') }
-		assert visual_table_cell(source, source_start) != none
+		rich_probe_check(visual_table_cell(source, source_start) != none, 'The Markdown AST did not identify the fixture cell')!
 		app.set_source_caret(source_start)
 		index := app.block_for_source() or { return error('No editor block at the fixture cell') }
 		block := app.preview.visual_blocks[index]
-		assert block.kind == .table_cell && block.spans[0].source_start == source_start
+		rich_probe_check(block.kind == .table_cell && block.spans[0].source_start == source_start, 'The visual block did not map to the fixture cell')!
 		app.visual.active = index
 		native_end := cell_start + rich_probe_units(cell_text)
 		C.vmd_rich_select(0, cell_start, native_end)
 		C.vmd_rich_replace('稿🙂 revised'.to_wide())
 		native_caret := C.vmd_rich_caret(0)
+		rich_probe_check(native_caret >= cell_start, 'RichEdit caret moved before the edited cell')!
 		mut buffer := []u16{len: native_caret - cell_start + 1}
 		C.vmd_rich_range(cell_start, native_caret, buffer.data)
 		after := unsafe { string_from_wide(buffer.data) }
-		assert after == '稿🙂 revised'
+		rich_probe_check(after == '稿🙂 revised', 'RichEdit did not preserve the edited cell: ${after}')!
 		change := visual_change(cell_text, after, after.runes().len)
 		patch := block.source_change(change, source_start) or {
 			return error('The existing visual source mapper rejected the RichEdit cell edit')
 		}
 		app.apply_visual_change(patch, change, block.range, .table_cell, after.runes().len, true)
-		assert app.source == source.replace(cell_text, after)
-		assert app.source_caret() == source_start + after.len
+		rich_probe_check(app.source == source.replace(cell_text, after), 'Cell edit changed unexpected Markdown bytes')!
+		rich_probe_check(app.source_caret() == source_start + after.len, 'Cell edit landed at the wrong source caret')!
 		C.vmd_rich_undo(0)
-		assert rich_probe_find(0, cell_text)! == cell_start
+		rich_probe_check(rich_probe_find(0, cell_text)! == cell_start, 'Native Undo did not restore the original cell')!
 
 		accepted := app.source
 		deletion_start := accepted.index('remove me') or { return error('Fixture is missing the deleted words') }
@@ -195,27 +202,27 @@ $if desktop_richedit_probe ? {
 			anchor: make_review_anchor(accepted, ui.TextViewRange{ start: deletion_start, end: deletion_start + 'remove me'.len })!
 		}
 		projection := project_review_edits(accepted, [entry], 'Alice', true)
-		assert projection.patches.len == 1 && projection.patches[0].retained
+		rich_probe_check(projection.patches.len == 1 && projection.patches[0].retained, 'Pending deletion did not retain the accepted text')!
 		app.review.entries = [entry]
 		app.preview = build_preview(projection.source)!
 		rich_probe_load_preview(app.preview)!
 		decorations := app.review_decorations()
-		assert decorations.len == 1 && decorations[0].deletion
+		rich_probe_check(decorations.len == 1 && decorations[0].deletion, 'Missing deletion decoration')!
 		item := decorations[0]
 		deleted := app.preview.doc.text[item.range.start..item.range.end]
-		assert deleted == 'remove me'
+		rich_probe_check(deleted == 'remove me', 'Deletion was mapped to the wrong text')!
 		deleted_start := rich_probe_find(0, deleted)!
 		C.vmd_rich_select(0, deleted_start, deleted_start + rich_probe_units(deleted))
 		color := int(review_deletion_accent(false))
 		C.vmd_rich_format(0, color, 1)
-		assert C.vmd_rich_strike_color(color) != 0
+		rich_probe_check(C.vmd_rich_strike_color(color) != 0, 'RichEdit did not apply the red strikeout')!
 
 		C.vmd_rich_source_text(accepted.to_wide())
 		C.vmd_rich_mode(2)
 		mapped := rich_probe_find(1, after)! + rich_probe_units(after)
 		C.vmd_rich_select(1, mapped, mapped)
-		assert C.vmd_rich_caret(1) == rich_probe_units(accepted[..app.source_caret()].replace('\r\n', '\n'))
-		assert C.vmd_rich_find(1, 'remove me'.to_wide()) >= 0
+		rich_probe_check(C.vmd_rich_caret(1) == rich_probe_units(accepted[..app.source_caret()].replace('\r\n', '\n')), 'RichEdit caret did not resolve to the Unicode Markdown source offset')!
+		rich_probe_check(C.vmd_rich_find(1, 'remove me'.to_wide()) >= 0, 'Source removed text from a pending deletion')!
 		println('PASS: RichEdit Source, read-only Read and editable Edit. Native table edit mapped back to Markdown, Unicode caret synchronized, native undo restored the cell, and pending deletion appeared as red strikeout while Source kept accepted text.')
 	}
 
@@ -236,7 +243,7 @@ $if desktop_richedit_probe ? {
 				'Edit'
 			}
 			advanced := C.vmd_rich_drag_scrollbar(source)
-			assert advanced > 0, 'Dragging the RichEdit native thumb must scroll in ${view}'
+			rich_probe_check(advanced > 0, 'Dragging the RichEdit native thumb did not scroll in ${view}')!
 			println('PASS: RichEdit ${view} native scrollbar drag advanced ${advanced} visual lines.')
 		}
 		for round in 0 .. 3 {
@@ -245,13 +252,13 @@ $if desktop_richedit_probe ? {
 				C.vmd_rich_mode(mode)
 				C.vmd_rich_source_text(content.to_wide())
 				rich_probe_load_preview(preview)!
-				assert C.vmd_rich_scroll(source) > 0, 'Native Page Down scroll must move the viewport'
+				rich_probe_check(C.vmd_rich_scroll(source) > 0, 'Native Page Down did not move the viewport')!
 				C.vmd_rich_select(source, 0x7fffffff, 0x7fffffff)
 				mut timings := []f64{cap: 90}
 				for i in 0 .. 90 {
 					timings << C.vmd_rich_timed_character(source, u16(int(`a`) + i % 26))
 				}
-				assert rich_probe_find(source, 'abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz')! >= 0
+				rich_probe_check(rich_probe_find(source, 'abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz')! >= 0, 'RichEdit did not retain the input sequence')!
 				timings.sort()
 				label := if source == 1 { 'Source' } else { 'Edit' }
 				println('RichEdit ${label} round ${round + 1} (${original.len} Markdown bytes): 90 WM_CHAR → repaint/compositor wait P95 ${timings[85]:.2f} ms')
