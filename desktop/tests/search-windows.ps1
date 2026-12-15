@@ -103,6 +103,42 @@ public static class SearchProbe {
         SendMessage(window, 0x000D, (IntPtr)text.Capacity, text);
         return text.ToString();
     }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Point { public int X, Y; }
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr GetProp(IntPtr window, string name);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr window, ref Point point);
+    public static bool CanvasShows(IntPtr root, bool highlight) {
+        IntPtr viewport = IntPtr.Zero;
+        EnumChildWindows(root, (window, data) => {
+            if (!IsWindowVisible(window) || GetProp(window, "UI2DocumentPresentedOffset") == IntPtr.Zero)
+                return true;
+            viewport = window;
+            return false;
+        }, IntPtr.Zero);
+        Point origin = new Point();
+        if (viewport == IntPtr.Zero || !GetClientRect(viewport, out var area) ||
+            !ClientToScreen(viewport, ref origin) || area.Right < 40 || area.Bottom < 40)
+            return false;
+        using (var image = new System.Drawing.Bitmap(area.Right, area.Bottom)) {
+            using (var graphics = System.Drawing.Graphics.FromImage(image))
+                graphics.CopyFromScreen(origin.X, origin.Y, 0, 0, image.Size);
+            var bg = image.GetPixel(5, 5);
+            bool dark = bg.R + bg.G + bg.B < 360;
+            int count = 0;
+            for (int y = 8; y < image.Height - 8; y += 2) {
+                for (int x = 20; x < image.Width - 20; x += 2) {
+                    var pixel = image.GetPixel(x, y);
+                    int rgb = pixel.ToArgb() & 0xffffff;
+                    int intensity = pixel.R + pixel.G + pixel.B;
+                    bool matches = highlight ? (rgb == 0xffe391 || rgb == 0x665020)
+                        : (dark ? intensity > 480 : intensity < 285);
+                    if (matches && ++count >= 24) return true;
+                }
+            }
+        }
+        return false;
+    }
     public static IntPtr Find(IntPtr root, string className, string text) {
         return Find(root, className, text, false);
     }
@@ -207,7 +243,7 @@ function Test-DocumentFlows($Executable, $Scratch) {
         [Windows.Forms.SendKeys]::SendWait('^3')
         [void](Wait-Until { [SearchProbe]::Text([SearchProbe]::Focus($root)).Contains('# File audit') } 'Ctrl+3 did not go to Source in Chinese.')
         [Windows.Forms.SendKeys]::SendWait('^2')
-        [void](Wait-Until { [SearchProbe]::Find($root, 'STATIC', 'Original paragraph.') } 'Ctrl+2 did not show rendered content in Chinese.')
+        [void](Wait-Until { [SearchProbe]::CanvasShows($root, $false) } 'Ctrl+2 did not show rendered content in Chinese.')
         if (![SearchProbe]::ActivateMenu($root, '语言', 'English')) { throw 'The English language menu was missing.' }
         [void](Wait-Until {
             [SearchProbe]::HasMenu($root, 'View', 'Read') -and
@@ -471,7 +507,7 @@ try {
         [Windows.Forms.SendKeys]::SendWait('{DOWN}{ENTER}')
         [void](Wait-Until {
             $proc.Refresh()
-            if ($proc.MainWindowTitle.StartsWith('Saved 中文.md')) { [SearchProbe]::Find($root, 'STATIC', '磁盘匹配') }
+            $proc.MainWindowTitle.StartsWith('Saved 中文.md') -and [SearchProbe]::CanvasShows($root, $true)
         } 'Read search did not open a new tab with the rendered result.')
         Write-Host 'PASS: Workspace search accepts arrows, Enter and Escape, preserves Source, Edit and Read, and selects the matching text.'
         if ($CaptureDirectory) {

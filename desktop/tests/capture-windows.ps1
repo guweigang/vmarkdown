@@ -585,8 +585,16 @@ function Test-CanvasEditInput([string]$exe, [string]$scratch) {
     if ($canvas -eq [IntPtr]::Zero) { throw 'The edit fixture did not open in the document canvas.' }
     [void][WindowCapture]::SetForegroundWindow($root)
     [WindowCapture]::SwitchView($root, 'Edit')
-    Start-Sleep -Milliseconds 450
-    $bounds = [WindowCapture]::Viewport($canvas)
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    $bounds = $null
+    do {
+      Start-Sleep -Milliseconds 100
+      $canvas = [WindowCapture]::DocumentCanvas($root)
+      if ($canvas -ne [IntPtr]::Zero) {
+        try { $bounds = [WindowCapture]::Viewport($canvas) } catch {}
+      }
+    } until ($bounds -or [DateTime]::UtcNow -ge $deadline)
+    if (!$bounds) { throw 'No rendered canvas remained after switching to Edit.' }
     [WindowCapture]::MovePointer($bounds.Left + 95, $bounds.Top + 47)
     Start-Sleep -Milliseconds 100
     [WindowCapture]::SetPointerDown($true)
