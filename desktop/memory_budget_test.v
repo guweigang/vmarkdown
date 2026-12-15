@@ -94,3 +94,28 @@ fn test_oversized_markdown_is_rejected_before_building_a_preview() {
 		assert err.msg() == tr(.document_size_limit)
 	}
 }
+
+fn build_and_discard_previews(source string) ! {
+	for _ in 0 .. 18 {
+		result := build_preview(source)!
+		assert result.structure.nodes.len > 1000
+	}
+}
+
+fn test_discarded_previews_release_ast_visitor_state() {
+	mut source := '# Memory test\n\n'
+	for i in 0 .. 400 {
+		source += '## Section ${i}\n\nParagraph with inline `code`.\n\n- First item\n- Second item\n\n'
+	}
+	build_and_discard_previews(source)!
+	gc_collect()
+	warm := gc_heap_usage()
+	for _ in 0 .. 3 {
+		build_and_discard_previews(source)!
+	}
+	gc_collect()
+	final := gc_heap_usage()
+	if warm.heap_size > 0 {
+		assert final.heap_size - final.free_bytes <= warm.heap_size - warm.free_bytes + 2 * 1024 * 1024
+	}
+}
