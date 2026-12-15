@@ -1,0 +1,96 @@
+--- a/windows/ui_windows.v
++++ b/windows/ui_windows.v
+@@ -26,4 +26,5 @@
+ 
+ #insert "@VMODROOT/windows/native_helpers_windows.h"
++#insert "@VMODROOT/windows/document_canvas_windows.h"
+ 
+ fn C.ui2_win_register_classes() int
+@@ -476,4 +477,6 @@
+ 	pending_scroll_x   map[string]int
+ 	pending_scroll_paint string
++	document_canvases map[string]Element
++	document_hit_handles map[u64]bool
+ 	run_config         WindowsRunConfig
+ 	rendering          bool
+@@ -791,4 +794,5 @@
+ 	st.label_frames = map[string]Rect{}
+ 	st.handle_keys = map[u64]string{}
++	st.document_hit_handles = map[u64]bool{}
+ 	st.action_ids = map[u64]string{}
+ 	st.change_ids = map[u64]string{}
+@@ -1359,4 +1363,7 @@
+ 	st.node_ids[key] = el.id
+ 	st.handle_keys[windows_handle_id(hwnd)] = key
++	if el.key.starts_with(windows_canvas_hit_prefix) {
++		st.document_hit_handles[windows_handle_id(hwnd)] = true
++	}
+ 	if el.kind == .label {
+ 		// A held label's static sends its own WM_CTLCOLORSTATIC, so it has to lead
+@@ -1399,9 +1406,20 @@
+ 		if el.kind == .scroll {
+ 			x_position, position := windows_layout_scroll(hwnd, el, key)
+-			windows_render_children(hwnd, el.children, key, -x_position, -position, mut active)
++			mut children := el.children
++			if el.children[0].key == windows_canvas_scene_key {
++				scene := el.children[0]
++				C.ui2_document_use_buffer(hwnd)
++				st.document_canvases[key] = scene
++				children = windows_canvas_native_children(el, scene)
++				C.ui2_win_invalidate(hwnd)
++			} else {
++				st.document_canvases.delete(key)
++			}
++			windows_render_children(hwnd, children, key, -x_position, -position, mut active)
+ 		} else {
+ 			windows_render_children(hwnd, el.children, key, 0, 0, mut active)
+ 		}
+ 	} else if el.kind == .scroll {
++		st.document_canvases.delete(key)
+ 		st.scroll_positions[key] = C.ui2_win_set_scroll(hwnd, 0, 0, 0)
+ 		if key in st.scroll_positions_x {
+@@ -1923,4 +1941,5 @@
+ 		st.scroll_positions.delete(key)
+ 		st.scroll_positions_x.delete(key)
++		st.document_canvases.delete(key)
+ 	}
+ }
+@@ -1929,4 +1948,5 @@
+ 	mut st := windows_state()
+ 	windows_release_all_node_resources()
++	windows_canvas_release_assets()
+ 	st.nodes = map[string]voidptr{}
+ 	st.root = unsafe { nil }
+@@ -1958,4 +1978,14 @@
+ 	}
+ 	C.ui2_win_invalidate_scroll(st.nodes[scroll_key] or { return })
++	// A native table scrollbar changes the clip transform of its painted
++	// content in the document viewport.
++	mut parent := st.node_parents[scroll_key] or { '' }
++	for parent.len > 0 {
++		if parent in st.document_canvases {
++			C.ui2_win_invalidate(st.nodes[parent] or { return })
++			break
++		}
++		parent = st.node_parents[parent] or { '' }
++	}
+ }
+ 
+@@ -2351,4 +2381,8 @@
+ 		}
+ 		win_wm_paint {
++			if st.document_hit_handles[windows_handle_id(hwnd)] or { false } {
++				C.ui2_document_validate(hwnd)
++				return 0
++			}
+ 			if hwnd == st.root {
+ 				box := st.node_boxes[''] or { BoxStyle{} }
+@@ -2358,4 +2392,8 @@
+ 			key := st.handle_keys[windows_handle_id(hwnd)] or {
+ 				return C.ui2_win_default_proc(hwnd, message, wparam, lparam)
++			}
++			if scene := st.document_canvases[key] {
++				C.ui2_document_paint(hwnd, scene.box.bg, windows_draw_canvas)
++				return 0
+ 			}
+ 			kind := st.node_kinds[key] or { Kind.screen }

@@ -341,13 +341,8 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 		layers << ui.draggable_view(selection_hit_id, ui.rect(0, 0, frame.width,
 			math.max(frame.height, lay.height)), ui.BoxStyle{ transparent: true }, [])
 	}
-	highlighted := highlight_code_view(content, lay, app.preview.code_syntax, app.preview_mount_y,
+	layers << highlight_code_view(content, lay, app.preview.code_syntax, app.preview_mount_y,
 		frame.height, ui.code_editor_theme(desktop_is_dark()))
-	$if windows {
-		layers << windows_reader_content(highlighted, app.preview_mount_y, frame.height)
-	} $else {
-		layers << highlighted
-	}
 	if range := active {
 		$if macos {
 			layers << draw_review_marks(decorations, visible, inset, colors, dark, range)
@@ -359,10 +354,8 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 	}
 	layers << selection_targets(visible, inset, app.mode == .edit)
 	$if windows {
-		// A Win32 hit-test HWND paints its ancestor's background over
-		// sibling windows. Let pointer events bubble from the document
-		// controls themselves to a common draggable parent.
-		layers = windows_reader_layers(layers, frame, lay.height, app.preview_mount_y)
+		return ui.windows_document_scroll(ui.text_view_scroll_id(preview_id), frame,
+			theme.background, lay.height, app.preview_mount_y, selection_hit_id, layers, editor)
 	}
 	layers << editor
 	$if !macos {

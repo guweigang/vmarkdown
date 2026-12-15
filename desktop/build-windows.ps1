@@ -49,6 +49,9 @@ try {
         }
         & git apply (Join-Path $PSScriptRoot 'ui-win32-scroll-frame.patch')
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows scroll frame update.' }
+        Copy-Item "$PSScriptRoot/windows-ui/document_canvas_windows.*" "$module/windows"
+        & git apply (Join-Path $PSScriptRoot 'ui-win32-document-canvas.patch')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows document canvas.' }
 
     } finally {
         Pop-Location
