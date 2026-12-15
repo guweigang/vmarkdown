@@ -10,13 +10,6 @@ public static class NativeDocumentProbe {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int length);
     [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
-    [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet=CharSet.Unicode)]
-    static extern IntPtr ReadMessage(IntPtr window, uint message, IntPtr length, StringBuilder buffer);
-    public static string Text(IntPtr window) {
-        var result = new StringBuilder(4096);
-        ReadMessage(window, 0x0D, (IntPtr)result.Capacity, result);
-        return result.ToString();
-    }
     public static IntPtr VisibleEditor(IntPtr root, string type) {
         IntPtr result = IntPtr.Zero;
         EnumChildWindows(root, (window, _) => {
@@ -78,13 +71,20 @@ try {
         [void](Wait-Until { [IO.File]::ReadAllText($fixture) -ceq $Expected } $Message)
     }
 
+    function Copy-ReadText {
+        Set-Clipboard -Value ''
+        Press-Key '^a'
+        Press-Key '^c'
+        return (Get-Clipboard -Raw)
+    }
+
     $rich = Find-Editor 'RichEdit50W'
     $readText = Wait-Until {
-        $candidate = [NativeDocumentProbe]::Text($rich)
+        $candidate = Copy-ReadText
         if ($candidate.Contains('cell')) { $candidate }
     } 'Read mode did not load the document into RichEdit'
     Type-Character $rich 'X'
-    if ([NativeDocumentProbe]::Text($rich) -cne $readText) { throw 'Read mode accepted typing' }
+    if ((Copy-ReadText) -cne $readText) { throw 'Read mode accepted typing' }
     Write-Host 'PASS: RichEdit Read shows the document and rejects typing.'
     Press-Key '^3'
     $source = Find-Editor 'Scintilla'
@@ -116,7 +116,7 @@ try {
     $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment @{ APPDATA = $profile.FullName }
     $root = Wait-Until { $process.Refresh(); $process.MainWindowHandle } 'The saved Markdown did not reopen'
     $reopened = Find-Editor 'RichEdit50W'
-    if (![NativeDocumentProbe]::Text($reopened).Contains('cellS')) {
+    if (!(Copy-ReadText).Contains('cellS')) {
         throw 'The reopened RichEdit view lost the saved cell value'
     }
     Write-Host 'PASS: packaged Scintilla Source and shared RichEdit Read/Edit, Unicode table caret, CRLF save, cross-mode undo/redo, close and reopen.'
