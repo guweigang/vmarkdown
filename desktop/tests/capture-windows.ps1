@@ -382,7 +382,8 @@ flowchart LR
 ```
 '@ | Set-Content -LiteralPath $diagram -Encoding utf8NoBOM
 $profile = (New-Item -ItemType Directory "$scratch/profile-mermaid").FullName
-$proc = Start-Process $exe -ArgumentList ('"' + $diagram + '"') -Environment @{APPDATA=$profile} -PassThru
+$rendererLog = Join-Path $scratch 'mermaid-stderr.txt'
+$proc = Start-Process $exe -ArgumentList ('"' + $diagram + '"') -Environment @{APPDATA=$profile} -RedirectStandardError $rendererLog -PassThru
 try {
   $until = [DateTime]::UtcNow.AddSeconds(24)
   do {
@@ -398,7 +399,21 @@ try {
   } while ([DateTime]::UtcNow -lt $until)
   [void][WindowCapture]::SetForegroundWindow($hwnd)
   Start-Sleep -Milliseconds 300
-  $imageRect = [WindowCapture]::ImageBounds($hwnd)
+  try {
+    $imageRect = [WindowCapture]::ImageBounds($hwnd)
+  } catch {
+    Get-Content $rendererLog
+    $windowRect = New-Object WindowCapture+Rect
+    if ([WindowCapture]::GetWindowRect($hwnd, [ref]$windowRect)) {
+      $screenBitmap = [Drawing.Bitmap]::new($windowRect.Right - $windowRect.Left, $windowRect.Bottom - $windowRect.Top)
+      $screenGraphics = [Drawing.Graphics]::FromImage($screenBitmap)
+      try {
+        $screenGraphics.CopyFromScreen($windowRect.Left, $windowRect.Top, 0, 0, $screenBitmap.Size)
+        $screenBitmap.Save("$out/windows-mermaid-window.png", [Drawing.Imaging.ImageFormat]::Png)
+      } finally { $screenGraphics.Dispose(); $screenBitmap.Dispose() }
+    }
+    throw
+  }
   $bitmap = [Drawing.Bitmap]::new($imageRect.Right - $imageRect.Left, $imageRect.Bottom - $imageRect.Top)
   $graphics = [Drawing.Graphics]::FromImage($bitmap)
   try {

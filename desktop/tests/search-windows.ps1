@@ -220,14 +220,13 @@ function Test-DocumentFlows($Executable, $Scratch) {
         $tab = Wait-Until { [SearchProbe]::FindHeaderTab($root, '打开验证.md') } 'The previous file tab was missing.'
         if (![SearchProbe]::OpenContextMenu($tab)) { throw 'Could not invoke the file tab context menu.' }
         [void](Wait-Until { [SearchProbe]::InMenu($root) } 'Windows did not show the native tab context menu.')
-        [Windows.Forms.SendKeys]::SendWait('{HOME}')
-        [Windows.Forms.SendKeys]::SendWait('{DOWN}')
+        [Windows.Forms.SendKeys]::SendWait('{DOWN 2}')
         [Windows.Forms.SendKeys]::SendWait('{ENTER}')
         [void](Wait-Until {
             $proc.Refresh()
             $proc.MainWindowTitle.StartsWith('打开验证.md') -and
                 [SearchProbe]::Find($root, 'UI2Container', 'Untitled', $true) -eq [IntPtr]::Zero
-        } 'Close Other Tabs did not keep the tab that received the right-click.')
+        } "Close Other Tabs did not keep the clicked tab. Window title: $($proc.MainWindowTitle)")
         Write-Host 'PASS: The Windows tab context menu applies Close Other Tabs to the clicked tab.'
 
         if (![SearchProbe]::ActivateMenu($root, 'Review', 'Set Reviewer Name')) { throw 'Set Reviewer Name was missing.' }

@@ -659,6 +659,9 @@ fn welcome_actions(left f64, y f64, width f64, theme ui.ComponentTheme) ui.Eleme
 }
 
 fn build() ui.Element {
+	$if windows {
+		receive_windows_mermaid()
+	}
 	mut window_model := unsafe { desktop }
 	mut app := window_model.current()
 	$if macos {

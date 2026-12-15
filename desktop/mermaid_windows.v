@@ -13,24 +13,23 @@ const mermaid_result_start = '<output id="vmd-diagram">'
 fn render_mermaid_diagram(source string, dark bool, path string) {
 	renderer := &(unsafe { desktop }).mermaid_renderer
 	spawn render_windows_mermaid_job(mermaid_resources(), source, dark, path, renderer.results)
-	ui.after(0.05, poll_windows_mermaid)
 }
 
-fn poll_windows_mermaid() {
+fn receive_windows_mermaid() {
 	renderer := &(unsafe { desktop }).mermaid_renderer
-	select {
-		result := <-renderer.results {
-			mermaid_rendered(result.width, result.height)
-		}
-		else {
-			ui.after(0.05, poll_windows_mermaid)
-		}
+	mut result := MermaidResult{}
+	if renderer.results.try_pop(mut result) == .success {
+		mermaid_rendered(result.width, result.height)
 	}
 }
 
 fn render_windows_mermaid_job(resources string, source string, dark bool, path string, results chan MermaidResult) {
-	result := render_windows_mermaid(resources, source, dark, path) or { MermaidResult{} }
+	result := render_windows_mermaid(resources, source, dark, path) or {
+		eprintln('Mermaid: ${err.msg()}')
+		MermaidResult{}
+	}
 	results <- result
+	ui.request_refresh()
 }
 
 fn mermaid_browser() !string {
@@ -96,10 +95,14 @@ fn render_windows_mermaid(resources string, source string, dark bool, output str
 	data := unsafe { &os.WProcess(process.wdata) }
 	deadline := time.ticks() + 16000
 	mut dom := strings.new_builder(8192)
+	mut diagnostic := ''
 	for {
 		chunk := read_windows_process_pipe(data.child_stdout_read)
 		dom.write_string(chunk)
-		read_windows_process_pipe(data.child_stderr_read)
+		stderr := read_windows_process_pipe(data.child_stderr_read)
+		if stderr != '' {
+			diagnostic = stderr.all_before_last('\n').all_after_last('\n')
+		}
 		if dom.len > max_mermaid_dom_bytes || time.ticks() > deadline {
 			process.signal_kill()
 			process.wait()
@@ -115,7 +118,7 @@ fn render_windows_mermaid(resources string, source string, dark bool, output str
 	process.wait()
 	result := dom.str().all_after(mermaid_result_start).all_before('</output>').split('|')
 	if result.len != 3 || result[0].f64() <= 0 || result[1].f64() <= 0 || result[2].len == 0 {
-		return error('Mermaid did not produce an image')
+		return error('renderer exited with code ${process.code}, DOM size ${dom.len}: ${diagnostic}')
 	}
 	png := base64.decode(result[2])
 	os.write_file_array(output, png)!
