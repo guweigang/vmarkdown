@@ -12,6 +12,18 @@ public static class NativeDocumentProbe {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern IntPtr GetWindowLongPtrW(IntPtr window, int index);
+    public static int VisibleEditorCount(IntPtr root) {
+        int count = 0;
+        EnumChildWindows(root, (window, _) => {
+            var name = new StringBuilder(128);
+            GetClassName(window, name, name.Capacity);
+            string kind = name.ToString();
+            if (IsWindowVisible(window) && (kind.Equals("Scintilla", StringComparison.OrdinalIgnoreCase)
+                || kind.Equals("RichEdit50W", StringComparison.OrdinalIgnoreCase))) count++;
+            return true;
+        }, IntPtr.Zero);
+        return count;
+    }
     public static IntPtr VisibleEditor(IntPtr root, string type) {
         IntPtr result = IntPtr.Zero;
         EnumChildWindows(root, (window, _) => {
@@ -78,7 +90,11 @@ try {
     }
 
     function Find-Editor([string]$Type) {
-        Wait-Until { [NativeDocumentProbe]::VisibleEditor($root, $Type) } "The visible $Type control did not mount"
+        $editor = Wait-Until { [NativeDocumentProbe]::VisibleEditor($root, $Type) } "The visible $Type control did not mount"
+        if ([NativeDocumentProbe]::VisibleEditorCount($root) -ne 1) {
+            throw 'More than one native document control is visible'
+        }
+        return $editor
     }
 
     function Check-Saved([string]$Expected, [string]$Message) {
