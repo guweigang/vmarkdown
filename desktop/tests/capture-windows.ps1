@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Archive,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$FastDragOnly
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -104,6 +105,11 @@ public static class WindowCapture {
         }, IntPtr.Zero);
         return result;
     }
+    public static string WindowClass(IntPtr window) {
+        var name = new System.Text.StringBuilder(128);
+        GetClassName(window, name, name.Capacity);
+        return name.ToString();
+    }
     public static int ScrollPosition(IntPtr window) { return VerticalScroll(window).Pos; }
     public static void ScrollToTop(IntPtr window) { SendMessageW(window, 0x115, (UIntPtr)6, IntPtr.Zero); }
     public static Rect ScrollBarBounds(IntPtr window) {
@@ -127,7 +133,7 @@ public static class WindowCapture {
         var origin = new Point();
         if (!GetClientRect(window, out var rect) || !ClientToScreen(window, ref origin))
             throw new InvalidOperationException("Could not capture the document viewport.");
-        return new Rect { Left = origin.X + 4, Top = origin.Y + 4,
+        return new Rect { Left = origin.X + 4, Top = origin.Y,
             Right = origin.X + rect.Right - 4, Bottom = origin.Y + rect.Bottom - 4 };
     }
     public static void RepaintViewport(IntPtr window) {
@@ -261,6 +267,118 @@ function Test-DocumentThumbDrag([IntPtr]$root, [string]$theme, [string]$mode, [s
   Write-Host ("PASS: {0}/{1} native thumb drag repaints before release. Input to scrollbar position P95 {2:F1} ms ({3} samples)." -f $theme, $mode, $p95, $samples.Count)
 }
 
+function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedClass, [string]$out) {
+  $scroll = [WindowCapture]::DocumentScroll($root)
+  $class = [WindowCapture]::WindowClass($scroll)
+  if ($scroll -eq [IntPtr]::Zero -or ($expectedClass -and $class -ne $expectedClass) -or
+      (!$expectedClass -and $class -eq 'RichEdit50W')) {
+    throw "Unexpected $label document viewport: $class"
+  }
+  Write-Host "${label}: $class"
+  [WindowCapture]::ScrollToTop($scroll)
+  Start-Sleep -Milliseconds 200
+  $thumb = [WindowCapture]::Thumb($scroll)
+  $bar = [WindowCapture]::ScrollBarBounds($scroll)
+  $x = [int](($thumb.Left + $thumb.Right) / 2)
+  $y = [int](($thumb.Top + $thumb.Bottom) / 2)
+  $travel = $bar.Bottom - ($thumb.Bottom - $thumb.Top) - $y - 25
+  $previous = [WindowCapture]::ScrollPosition($scroll)
+  $mismatches = 0
+  [WindowCapture]::MovePointer($x, $y)
+  [WindowCapture]::SetPointerDown($true)
+  try {
+    foreach ($checkpoint in 0.62, 0.18, 0.76, 0.25, 0.82, 0.34) {
+      foreach ($fraction in 0.90, 0.08, 0.67, 0.12, $checkpoint) {
+        [WindowCapture]::MovePointer($x, $y + [int]($travel * $fraction))
+        [Threading.Thread]::Sleep(7)
+      }
+      $deadline = [DateTime]::UtcNow.AddSeconds(3)
+      $position = [WindowCapture]::ScrollPosition($scroll)
+      while ($position -eq $previous -and [DateTime]::UtcNow -lt $deadline) {
+        [Threading.Thread]::Sleep(5)
+        $position = [WindowCapture]::ScrollPosition($scroll)
+      }
+      if ($position -eq $previous) { throw "The $label scrollbar did not track the pointer." }
+      $previous = $position
+      [Threading.Thread]::Sleep(50)
+      $before = Get-ViewportBitmap $scroll
+      try {
+        [WindowCapture]::RepaintViewport($scroll)
+        $after = Get-ViewportBitmap $scroll
+        try {
+          if ((Get-BitmapDigest $before) -ne (Get-BitmapDigest $after)) {
+            $before.Save("$out/$label-$position-dragging.png")
+            $after.Save("$out/$label-$position-repainted.png")
+            $mismatches++
+          }
+        } finally { $after.Dispose() }
+      } finally { $before.Dispose() }
+    }
+  } finally { [WindowCapture]::SetPointerDown($false) }
+  if ($mismatches) { throw "$label differed from a full repaint at $mismatches checkpoints." }
+  Write-Host "PASS: $label matched a full repaint at all six fast-drag checkpoints."
+}
+
+function Test-RapidDocumentScroll([string]$exe, [string]$workspace, [string]$fallback, [string]$scratch, [string]$out) {
+  $rich = Join-Path $workspace 'Long formatted document.md'
+  1..120 | ForEach-Object {
+    "## Section $_ · 章节"
+    ''
+    "Row $_ · Ordinary text, **bold text**, *italic text* and " + [char]96 + "code_$_" + [char]96 + " near the top of the viewport."
+    ''
+  } | Set-Content $rich -Encoding utf8NoBOM
+  $failures = [Collections.Generic.List[string]]::new()
+  foreach ($theme in @('light', 'dark')) {
+    foreach ($kind in @('richedit', 'fallback')) {
+      $fixture = if ($kind -eq 'richedit') { $rich } else { $fallback }
+      $profile = (New-Item -ItemType Directory "$scratch/profile-$theme-$kind/vmd" -Force).Parent.FullName
+      @{appearance=$theme; language='en'} | ConvertTo-Json | Set-Content "$profile/vmd/preferences.json" -Encoding utf8NoBOM
+      $ready = Join-Path $profile 'mode'
+      $app = Start-Process $exe -ArgumentList ('"' + $fixture + '"') -Environment @{APPDATA=$profile; VMD_NATIVE_DOCUMENT_READY=$ready} -PassThru
+      try {
+        $until = [DateTime]::UtcNow.AddSeconds(25)
+        do {
+          Start-Sleep -Milliseconds 125
+          $app.Refresh()
+          if ($app.HasExited) { throw "The app exited: $($app.ExitCode)" }
+        } until (($app.MainWindowHandle -ne [IntPtr]::Zero -and
+          $app.MainWindowTitle.StartsWith([IO.Path]::GetFileName($fixture))) -or [DateTime]::UtcNow -ge $until)
+        $root = $app.MainWindowHandle
+        if ($root -eq [IntPtr]::Zero) { throw "The $kind document did not open." }
+        $screen = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        [void][WindowCapture]::MoveWindow($root, $screen.X + 8, $screen.Y + 8,
+          [Math]::Min(1280, $screen.Width - 16), [Math]::Min(850, $screen.Height - 16), $true)
+        [void][WindowCapture]::SetForegroundWindow($root)
+        Start-Sleep -Milliseconds 800
+        $expected = if ($kind -eq 'richedit') { 'RichEdit50W' } else { '' }
+        foreach ($mode in @('read', 'edit')) {
+          $label = "$theme-$kind-$mode"
+          try {
+            if ($mode -eq 'edit') {
+              [Windows.Forms.SendKeys]::SendWait('^1')
+              Start-Sleep -Milliseconds 550
+            }
+            if ($kind -eq 'richedit') {
+              $vmdMode = if ($mode -eq 'read') { 'preview' } else { 'edit' }
+              if (!(Test-Path $ready) -or (Get-Content $ready -Raw) -notmatch "^${vmdMode}:") {
+                throw "The app did not enter native $mode mode."
+              }
+            }
+            Test-RapidThumbDrag $root $label $expected $out
+          } catch {
+            $failures.Add("${label}: $_")
+            Write-Warning $failures[-1]
+          }
+        }
+      } finally {
+        if (!$app.HasExited) { Stop-Process -Id $app.Id -Force; [void]$app.WaitForExit(5000) }
+        $app.Dispose()
+      }
+    }
+  }
+  if ($failures.Count) { throw ($failures -join [Environment]::NewLine) }
+}
+
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmarkdown-visual-" + [guid]::NewGuid())
 New-Item -ItemType Directory $scratch | Out-Null
 try {
@@ -306,6 +424,10 @@ Try `vmarkdown preview README.md` in the terminal.
     Add-Content $fixture -Encoding utf8NoBOM
 New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
 $out = (Resolve-Path -LiteralPath $OutputDirectory).Path
+if ($FastDragOnly) {
+  Test-RapidDocumentScroll $exe $workspace $fixture $scratch $out
+  return
+}
 foreach ($theme in @('light', 'dark')) {
   $profile = (New-Item -ItemType Directory "$scratch/profile-$theme").FullName
   New-Item -ItemType Directory "$profile/vmd" | Out-Null
