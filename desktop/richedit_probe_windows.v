@@ -273,7 +273,11 @@ $if desktop_richedit_probe ? {
 		}
 		rich_probe_fixture()!
 		if path := os.args[1] {
-			rich_probe_performance(path)!
+			$if desktop_scintilla_probe ? {
+				source_probe_compare(path)!
+			} $else {
+				rich_probe_performance(path)!
+			}
 		}
 	}
 }

@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$VerifyRendering,
     [switch]$VerifyDesktopTests,
-    [string]$RichEditProbeDocument
+    [string]$RichEditProbeDocument,
+    [switch]$CompareScintilla
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/..").Path
@@ -74,7 +75,9 @@ try {
 
     if ($RichEditProbeDocument) {
         $probe = Join-Path $output 'vmarkdown-richedit-probe.exe'
-        & $v -prod -cc msvc -cflags $sdkFlags -subsystem console -d desktop_richedit_probe -path "$modules|@vlib|@vmodules" -o $probe desktop
+        $probeFlags = @('-d', 'desktop_richedit_probe')
+        if ($CompareScintilla) { $probeFlags += @('-d', 'desktop_scintilla_probe') }
+        & $v -prod -cc msvc -cflags $sdkFlags -subsystem console @probeFlags -path "$modules|@vlib|@vmodules" -o $probe desktop
         if ($LASTEXITCODE -ne 0) { throw 'Could not build the RichEdit prototype.' }
         $stdout = Join-Path $output 'richedit-stdout.log'
         $stderr = Join-Path $output 'richedit-stderr.log'
@@ -86,8 +89,15 @@ try {
         $lines = Get-Content -LiteralPath $stdout
         $lines | Write-Host
         Get-Content -LiteralPath $stderr | Write-Host
-        if ($process.ExitCode -ne 0 -or @($lines -match '^PASS: RichEdit .* scrollbar drag').Count -ne 3 -or
-            @($lines -match 'compositor wait P95').Count -ne 6 -or
+        $modePassed = if ($CompareScintilla) {
+            @($lines -match '^Source comparison Scintilla round ').Count -eq 3 -and
+            @($lines -match '^Source comparison RichEdit round ').Count -eq 3 -and
+            [bool]($lines -match '^PASS: Scintilla preserved')
+        } else {
+            @($lines -match '^PASS: RichEdit .* scrollbar drag').Count -eq 3 -and
+            @($lines -match 'compositor wait P95').Count -eq 6
+        }
+        if ($process.ExitCode -ne 0 -or !$modePassed -or
             !($lines -match '^PASS: RichEdit Source, read-only Read')) {
             throw "The RichEdit native prototype did not complete all checks (exit $($process.ExitCode))."
         }

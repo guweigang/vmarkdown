@@ -3,7 +3,7 @@ name: Windows RichEdit experiment
 on:
   workflow_dispatch:
   push:
-    branches: [codex/windows-richedit-prototype]
+    branches: [codex/windows-richedit-prototype, codex/windows-scintilla-prototype]
     paths:
       - .github/workflows/windows-richedit-prototype.yml
       - desktop/**
@@ -34,7 +34,21 @@ jobs:
         run: |
           $fixture = Join-Path $env:RUNNER_TEMP 'vhttpd-readme.md'
           Invoke-WebRequest 'https://raw.githubusercontent.com/guweigang/vhttpd/c8c0b7adf28c7379a69d28f5365270971c8ab908/README.md' -OutFile $fixture
-          ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui -OutputDirectory dist -RichEditProbeDocument $fixture
+          $compare = $env:GITHUB_REF_NAME -eq 'codex/windows-scintilla-prototype'
+          if ($compare) {
+            $packages = @(
+              @{ Link = 'wscite570.zip'; Hash = '2a3913b267d1b243715751fa25231bf0dc0cee023823d12311358e08349133f9' },
+              @{ Link = 'scite570.zip'; Hash = 'ada5f87a6721b51f162709b339a8d15e11a566e14a6ee80ab7eafbba5a0dbd88' }
+            )
+            foreach ($package in $packages) {
+              $archive = Join-Path $env:RUNNER_TEMP $package.Link
+              Invoke-WebRequest "https://www.scintilla.org/$($package.Link)" -OutFile $archive
+              if ((Get-FileHash $archive).Hash -ne $package.Hash) { throw "Scintilla archive hash mismatch" }
+              Expand-Archive $archive .ci-deps
+            }
+            $env:VMD_PROBE_SCINTILLA = (Resolve-Path .ci-deps/wscite/Scintilla.dll).Path
+          }
+          ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui -OutputDirectory dist -RichEditProbeDocument $fixture -CompareScintilla:$compare
       - name: Upload the native experiment logs
         uses: actions/upload-artifact@v4
         if: always()
