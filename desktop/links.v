@@ -4,6 +4,39 @@ import net.urllib
 import os
 import ui
 
+fn windows_drive_path(path string) bool {
+	return path.len >= 3 && path[0].is_letter() && path[1] == `:` && path[2] in [`/`, `\\`]
+}
+
+fn local_file_url_path(url urllib.URL) ?string {
+	if url.host != '' && url.host.to_lower() != 'localhost' {
+		return none
+	}
+	if user := url.user {
+		if user.username != '' || user.password_set {
+			return none
+		}
+	}
+	mut path := url.path
+	$if windows {
+		// The URL parser leaves all three leading slashes when the host is empty.
+		if url.host == '' && path.starts_with('///') {
+			path = path[2..]
+		}
+		if path.starts_with('//') {
+			return none
+		}
+		// file:///C:/... has a URI slash before the Windows drive letter.
+		if path.starts_with('/') && windows_drive_path(path[1..]) {
+			path = path[1..]
+		}
+	}
+	if !os.is_abs_path(path) || path.contains('\x00') {
+		return none
+	}
+	return os.norm_path(path)
+}
+
 // A project link can put a relative filename right after file://. Decode
 // it as a path, while leaving absolute file URLs to the URL parser.
 fn relative_file_markdown_path(href string) ?string {
@@ -39,7 +72,12 @@ fn local_markdown_link(href string, document string) ?string {
 		}
 		return os.norm_path(os.join_path(os.dir(document), relative))
 	}
-	url := urllib.parse(href) or { return none }
+	raw_url := $if windows {
+		if windows_drive_path(href) { 'file:///' + href.replace('\\', '/') } else { href }
+	} $else {
+		href
+	}
+	url := urllib.parse(raw_url) or { return none }
 	if url.path == '' || url.path.contains('\x00')
 		|| os.file_ext(url.path).to_lower().trim_left('.') !in markdown_extensions {
 		return none
@@ -56,10 +94,7 @@ fn local_markdown_link(href string, document string) ?string {
 			}
 		}
 		'file' {
-			if (url.host != '' && url.host.to_lower() != 'localhost')
-				|| !os.is_abs_path(url.path) {
-				return none
-			}
+			return local_file_url_path(url)
 		}
 		else { return none }
 	}

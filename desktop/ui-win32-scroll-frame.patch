@@ -1,0 +1,63 @@
+--- a/windows/native_helpers_windows.h
++++ b/windows/native_helpers_windows.h
+@@ -1018,4 +1018,13 @@
+ }
+ 
++static inline int ui2_win_scroll_has_capture(void *hwnd) {
++	return hwnd != NULL && GetCapture() == (HWND)hwnd;
++}
++
++static inline void ui2_win_commit_scroll_frame(void *hwnd) {
++	RedrawWindow((HWND)hwnd, NULL, NULL,
++		RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
++}
++
+ static inline void ui2_win_invalidate_scroll(void *hwnd) {
+ 	ui2_win_paint_dark_scrollbars((HWND)hwnd);
+--- a/windows/ui_windows.v
++++ b/windows/ui_windows.v
+@@ -312,4 +312,8 @@
+ 
+ fn C.ui2_win_invalidate_scroll(hwnd voidptr)
++
++fn C.ui2_win_scroll_has_capture(hwnd voidptr) int
++
++fn C.ui2_win_commit_scroll_frame(hwnd voidptr)
+ 
+ fn C.ui2_win_set_dark_scrollbars(root voidptr, dark int)
+@@ -471,4 +475,5 @@
+ 	pending_scroll     map[string]int // Scroll element id -> offset to apply when it renders
+ 	pending_scroll_x   map[string]int
++	pending_scroll_paint string
+ 	run_config         WindowsRunConfig
+ 	rendering          bool
+@@ -809,4 +814,11 @@
+ 	windows_remove_stale(active)
+ 	st.rendering = false
++	if st.pending_scroll_paint.len > 0 {
++		id := st.pending_scroll_paint
++		st.pending_scroll_paint = ''
++		if hwnd := st.views[id] {
++			C.ui2_win_commit_scroll_frame(hwnd)
++		}
++	}
+ 	C.ui2_win_invalidate(st.root)
+ 	// Content can move under a cursor that stays put.
+@@ -816,4 +828,17 @@
+ pub fn windows_set_dark_scrollbars(dark bool) {
+ 	C.ui2_win_set_dark_scrollbars(windows_state().root, windows_bool(dark))
++}
++
++// windows_repaint_scroll_on_refresh commits a virtual viewport after its new
++// windows have been positioned and its previous windows removed.
++pub fn windows_repaint_scroll_on_refresh(id string) {
++	mut st := windows_state()
++	st.pending_scroll_paint = id
++	request_refresh()
++}
++
++pub fn windows_scroll_has_capture(id string) bool {
++	hwnd := windows_state().views[id] or { return false }
++	return C.ui2_win_scroll_has_capture(hwnd) != 0
+ }
+ 

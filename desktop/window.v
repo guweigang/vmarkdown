@@ -341,8 +341,8 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 		layers << ui.draggable_view(selection_hit_id, ui.rect(0, 0, frame.width,
 			math.max(frame.height, lay.height)), ui.BoxStyle{ transparent: true }, [])
 	}
-	layers << highlight_code_view(content, lay, app.preview.code_syntax, app.preview_mount_y, frame.height,
-		ui.code_editor_theme(desktop_is_dark()))
+	layers << highlight_code_view(content, lay, app.preview.code_syntax, app.preview_mount_y,
+		frame.height, ui.code_editor_theme(desktop_is_dark()))
 	if range := active {
 		$if macos {
 			layers << draw_review_marks(decorations, visible, inset, colors, dark, range)
@@ -354,11 +354,12 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 	}
 	layers << selection_targets(visible, inset, app.mode == .edit)
 	$if windows {
-		// A Win32 hit-test HWND paints its ancestor's background over
-		// sibling windows. Let pointer events bubble from the document
-		// controls themselves to a common draggable parent.
-		layers = [ui.draggable_view(selection_hit_id, ui.rect(0, 0, frame.width,
-			math.max(frame.height, lay.height)), ui.BoxStyle{ transparent: true }, layers)]
+		mut native := editor.clone()
+		if active != none {
+			native << draw_review_marks(decorations.filter(it.deletion), visible, inset, colors, dark)
+		}
+		return ui.windows_document_scroll(ui.text_view_scroll_id(preview_id), frame,
+			theme.background, lay.height, app.preview_mount_y, selection_hit_id, layers, native)
 	}
 	layers << editor
 	$if !macos {
@@ -595,14 +596,17 @@ fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.El
 		controls << ui.with_tooltip(ui.label('status', status, ui.rect(status_x, 13, status_width, 22),
 			ui.TextStyle{ color: theme.muted_foreground, size: 12, align: .center }), status)
 	}
+	surface := $if windows { theme.muted } $else { theme.background }
 	return ui.view('document-footer', ui.rect(x, y, width, footer_height),
-		ui.BoxStyle{ bg: theme.background, border_top: 1, border_color: theme.border }, controls)
+		ui.BoxStyle{ bg: surface, border_top: 1, border_color: theme.border }, controls)
 }
 
 fn (app &Desktop) outline_content(width f64, height f64, theme ui.ComponentTheme) ui.Element {
 	headings := app.headings()
-	mut rows := []ui.Element{cap: headings.len}
-	for i, heading in headings {
+	first, end := outline_visible_rows(headings.len, height, app.sidebar_offsets[int(SidebarTab.outline)])
+	mut rows := []ui.Element{cap: end - first + 1}
+	for i in first .. end {
+		heading := headings[i]
 		indent := math.min(f64(heading.level - 1) * 11, width / 3)
 		chosen := i == app.selected
 		row_width := width - 24
@@ -614,13 +618,13 @@ fn (app &Desktop) outline_content(width f64, height f64, theme ui.ComponentTheme
 			theme.muted_foreground
 		}
 		$if windows {
-			rows << windows_outline_row(i, heading.label, ui.rect(12, f64(i) * 28, row_width,
+			rows << windows_outline_row(i, heading.label, ui.rect(12, f64(i) * outline_row_height, row_width,
 				27), indent, chosen, color, theme)
 			continue
 		}
 		row_button := ui.button('heading:${i}', '', ui.rect(0, 0, row_width, 27),
 			ui.BoxStyle{ transparent: true }, ui.TextStyle{})
-		rows << ui.view('', ui.rect(12, f64(i) * 28, row_width, 27),
+		rows << ui.view('', ui.rect(12, f64(i) * outline_row_height, row_width, 27),
 			ui.BoxStyle{ radius: 5, bg: if chosen { theme.border } else { theme.muted } }, [
 				ui.label('', heading.label, ui.rect(9 + indent, 3, row_width - indent - 18, 21),
 					ui.TextStyle{ size: 13, color: color, bold: heading.level <= 2, align: .left }),
@@ -630,14 +634,26 @@ fn (app &Desktop) outline_content(width f64, height f64, theme ui.ComponentTheme
 				},
 			])
 	}
-	if rows.len == 0 {
+	if headings.len == 0 {
 		rows << ui.label('', tr(.no_headings), ui.rect(21, 3, width - 42, 22),
 			ui.TextStyle{ size: 12, color: theme.muted_foreground })
+	} else {
+		rows << ui.view('outline-extent', ui.rect(0, headings.len * outline_row_height - 1, 1, 1),
+			ui.BoxStyle{ transparent: true }, [])
 	}
 	return ui.scroll(outline_scroll_id, ui.rect(0, 0, width, height), theme.muted, rows)
 }
 
 fn welcome_action(id string, label string, frame ui.Rect, theme ui.ComponentTheme) []ui.Element {
+	$if windows {
+		palette := windows_review_palette(desktop_is_dark())
+		primary := id == 'open'
+		fill := if primary { theme.primary } else { palette.card }
+		border := if primary { theme.primary } else { palette.border }
+		color := if primary { palette.accent_fg } else { theme.foreground }
+		button := ui.button(id, label, frame, ui.BoxStyle{}, ui.TextStyle{ size: 14, align: .center })
+		return [windows_surface_button(button, windows_panel_box(fill, border, 4), color, primary)]
+	}
 	return [
 		control_glass(id, frame, theme),
 		ui.button(id, label, frame, ui.BoxStyle{ transparent: true, radius: frame.height / 2 },
@@ -659,6 +675,9 @@ fn welcome_actions(left f64, y f64, width f64, theme ui.ComponentTheme) ui.Eleme
 }
 
 fn build() ui.Element {
+	$if windows {
+		receive_windows_mermaid()
+	}
 	mut window_model := unsafe { desktop }
 	mut app := window_model.current()
 	$if macos {
@@ -693,11 +712,24 @@ fn build() ui.Element {
 		if window_model.search.visible {
 			elements << window_model.search.overlay(window_model.directory.root, window, theme)
 		}
+		$if windows {
+			if window_model.review_author_open {
+				elements << window_model.windows_review_author_view(window, theme)
+			}
+		}
 		return ui.view('desktop', window, ui.BoxStyle{ bg: theme.background }, elements)
 	}
 	width := app.document_width(workspace)
 	footer_y := math.max(header_height + 72.0, window.height - footer_height)
-	elements << app.document_view(app.content_frame(window), theme)
+	$if windows && desktop_native_document ? {
+		if view := windows_native_document_view(window_model, app, app.content_frame(window), theme) {
+			elements << view
+		} else {
+			elements << app.document_view(app.content_frame(window), theme)
+		}
+	} $else {
+		elements << app.document_view(app.content_frame(window), theme)
+	}
 	elements << app.footer(left, footer_y, width, theme)
 	if app.sidebar_visible {
 		divider := left + width
@@ -715,6 +747,11 @@ fn build() ui.Element {
 		elements << actions
 	} else {
 		elements << app.table_menu_elements(app.content_frame(window), window, theme, window_model.table_pointer)
+	}
+	$if windows {
+		if window_model.review_author_open {
+			elements << window_model.windows_review_author_view(window, theme)
+		}
 	}
 	return ui.view('desktop', window, ui.BoxStyle{ bg: theme.background }, elements)
 }

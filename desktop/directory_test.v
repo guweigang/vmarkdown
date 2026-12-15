@@ -177,8 +177,14 @@ fn test_directory_selection_has_a_neutral_rounded_background() {
 		styled := directory_tree_style(tree, dark)
 		row := styled.children[0].children.filter(it.accessibility_role == 'treeitem')[0]
 		assert row.id == ui.tree_view_row_action(directory_tree_id, '/design.md')
-		assert row.box.bg == if dark { u32(0x424145) } else { u32(0xe5e4e8) }
-		assert row.box.radius == 8
+		$if windows {
+			assert row.box.bg == windows_navigation_selection(dark)
+			assert row.box.radius == 4
+			assert row.children.last().frame.height == 16
+		} $else {
+			assert row.box.bg == if dark { u32(0x424145) } else { u32(0xe5e4e8) }
+			assert row.box.radius == 8
+		}
 	}
 }
 

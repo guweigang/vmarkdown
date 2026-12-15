@@ -130,7 +130,7 @@ fn workspace_search_disk_and_buffers(input WorkspaceSearchInput, cancel chan boo
 	process.run()
 	defer {
 		$if windows {
-			close_windows_rg_pipes(process)
+			close_windows_process_pipes(process)
 		}
 		process.close()
 	}

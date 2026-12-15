@@ -24,6 +24,16 @@ int main(void) {
 	HWND root = CreateWindowW(name, L"", WS_OVERLAPPEDWINDOW, 10, 10, 200, 200,
 		NULL, NULL, instance, NULL);
 	assert(root != NULL);
+	MSG message;
+	for (int pass = 0; pass < 90; pass++) {
+		ui2_win_post_refresh(root);
+	}
+	assert(PeekMessageW(&message, root, UI2_WM_REFRESH, UI2_WM_REFRESH, PM_REMOVE));
+	assert(!PeekMessageW(&message, root, UI2_WM_REFRESH, UI2_WM_REFRESH, PM_REMOVE));
+	ui2_win_begin_refresh();
+	ui2_win_post_refresh(root);
+	assert(PeekMessageW(&message, root, UI2_WM_REFRESH, UI2_WM_REFRESH, PM_REMOVE));
+	ui2_win_begin_refresh();
 	HWND back = CreateWindowW(name, L"", WS_CHILD | WS_VISIBLE, 4, 6, 80, 40,
 		root, NULL, instance, NULL);
 	HWND front = CreateWindowW(name, L"", WS_CHILD | WS_VISIBLE, 8, 9, 80, 40,

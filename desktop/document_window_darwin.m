@@ -1,6 +1,8 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <objc/runtime.h>
+#import "window_observers_darwin.h"
 #include <stdbool.h>
 
 typedef bool (*VMDConfirmWindowClose)(void);
@@ -24,7 +26,12 @@ static BOOL vmd_window_should_close(id delegate, SEL selector, NSWindow *window)
 }
 
 static NSApplicationTerminateReply vmd_application_should_terminate(id delegate, SEL selector, NSApplication *app) {
-    return VMDClosingWindow || vmd_confirm_window_close() ? NSTerminateNow : NSTerminateCancel;
+    if (!VMDClosingWindow && !vmd_confirm_window_close()) return NSTerminateCancel;
+    for (NSWindow *window in app.windows) {
+        VMDWindowObservers *observers = objc_getAssociatedObject(window, @selector(vmdWindowObservers));
+        [observers stop];
+    }
+    return NSTerminateNow;
 }
 
 static void vmd_configure_document_window(void *object, double minWidth, double minHeight, void *confirmClose) {
@@ -227,7 +234,7 @@ static void vmd_observe_document_keys(void *object, void *handler, void *reviewH
     VMDGetEditHistoryState = (VMDEditHistoryState)editHistoryState;
     NSEventModifierFlags modifiers = NSEventModifierFlagControl | NSEventModifierFlagOption
         | NSEventModifierFlagCommand;
-    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+    vmd_add_event_monitor(window, NSEventMaskKeyDown, ^NSEvent *(NSEvent *event) {
         if (event.window != window) {
             return event;
         }
@@ -282,7 +289,7 @@ static void vmd_observe_document_keys(void *object, void *handler, void *reviewH
             return nil;
         }
         return event;
-    }];
+    });
 }
 
 @interface VMDGlassBackdrop : NSView
@@ -394,23 +401,20 @@ static NSView *vmd_selection_glass_host(NSWindow *window) {
     return nil;
 }
 
-static void vmd_observe_selection_hover(void) {
-    static id monitor;
-    if (monitor) {
-        return;
-    }
-    // Observe the menu pointer before a native button handles it. The
-    // decoration stays out of hit testing, including during animation.
-    monitor = [NSEvent addLocalMonitorForEventsMatchingMask:
+static void vmd_observe_selection_hover(NSWindow *window) {
+    VMDWindowObservers *observers = vmd_window_observers(window);
+    if (!observers || observers->selectionHover) return;
+    observers->selectionHover = YES;
+    vmd_add_event_monitor(window,
         NSEventMaskMouseMoved | NSEventMaskMouseExited | NSEventMaskLeftMouseDragged |
-        NSEventMaskRightMouseDown handler:^NSEvent *(NSEvent *event) {
-        NSWindow *window = event.window ?: NSApp.keyWindow;
+        NSEventMaskRightMouseDown, ^NSEvent *(NSEvent *event) {
+        if (event.window != window) return event;
         VMDSelectionGlass *glass = (VMDSelectionGlass *)vmd_selection_glass_host(window).subviews.firstObject;
         if ([glass isKindOfClass:[VMDSelectionGlass class]]) {
             [glass updateHoverAtWindowPoint:event.locationInWindow];
         }
         return event;
-    }];
+    });
 }
 
 static void vmd_install_glass_material(NSView *host, CGFloat radius, BOOL selectionMenu, BOOL subdued) {
@@ -455,7 +459,7 @@ static void vmd_install_glass_material(NSView *host, CGFloat radius, BOOL select
     [backdrop addSubview:effect];
     [host addSubview:backdrop positioned:NSWindowBelow relativeTo:nil];
     if (selectionMenu) {
-        vmd_observe_selection_hover();
+        vmd_observe_selection_hover(host.window);
         [(VMDSelectionGlass *)backdrop updateHoverAtWindowPoint:host.window.mouseLocationOutsideOfEventStream];
     }
     [effect release];
@@ -561,8 +565,7 @@ static void vmd_observe_table_pointer(void *object, void *handler) {
         owner:content userInfo:nil];
     [content addTrackingArea:area];
     [area release];
-    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskMouseMoved | NSEventMaskMouseExited
-        handler:^NSEvent *(NSEvent *event) {
+    vmd_add_event_monitor(window, NSEventMaskMouseMoved | NSEventMaskMouseExited, ^NSEvent *(NSEvent *event) {
         if (event.window == window) {
             NSView *view = window.contentView;
             NSPoint point = [view convertPoint:event.locationInWindow fromView:nil];
@@ -570,12 +573,11 @@ static void vmd_observe_table_pointer(void *object, void *handler) {
             vmd_update_review_hover(window, vmd_review_sidebar(window), event.locationInWindow, window.isKeyWindow);
         }
         return event;
-    }];
-    [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidResignKeyNotification
-        object:window queue:nil usingBlock:^(NSNotification *notification) {
+    });
+    vmd_add_window_notification(window, NSWindowDidResignKeyNotification, ^(NSNotification *notification) {
         pointer(-1, -1);
         vmd_update_review_hover(window, nil, NSZeroPoint, NO);
-    }];
+    });
 }
 
 static void vmd_update_toolbar_glass(void *object) {
@@ -677,8 +679,7 @@ static void vmd_observe_tab_context_clicks(void *windowObject, void *handler) {
     if (!window) {
         return;
     }
-    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskRightMouseDown | NSEventMaskLeftMouseDown
-                                         handler:^NSEvent *(NSEvent *event) {
+    vmd_add_event_monitor(window, NSEventMaskRightMouseDown | NSEventMaskLeftMouseDown, ^NSEvent *(NSEvent *event) {
         if (event.window != window || (event.type == NSEventTypeLeftMouseDown &&
                                       !(event.modifierFlags & NSEventModifierFlagControl))) {
             return event;
@@ -691,7 +692,7 @@ static void vmd_observe_tab_context_clicks(void *windowObject, void *handler) {
             }
         }
         return event;
-    }];
+    });
 }
 
 static NSInteger vmd_run_tab_context_menu(void *eventObject, void *menuObject) {
@@ -703,4 +704,19 @@ static NSInteger vmd_run_tab_context_menu(void *eventObject, void *menuObject) {
     NSInteger tag = selection->selectedTag;
     [selection release];
     return tag;
+}
+
+static double vmd_seconds_since_input(void) {
+    return CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState,
+                                                  kCGAnyInputEventType);
+}
+
+static void vmd_schedule_memory_release(void (*release_memory)(void)) {
+    static BOOL pending;
+    if (pending) return;
+    pending = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        pending = NO;
+        release_memory();
+    });
 }

@@ -13,6 +13,7 @@ mut:
 	appearance           ui.ComponentThemeMode = .system
 	language             DesktopLanguage
 	system_language      DesktopLanguage = .english
+	review_author        string
 	following_appearance bool
 }
 
@@ -30,19 +31,18 @@ fn (prefs &DesktopPreferences) chinese() bool {
 }
 
 fn (mut prefs DesktopPreferences) follow_appearance() {
-	if prefs.appearance != .system || prefs.following_appearance {
-		return
-	}
-	prefs.following_appearance = true
-	// vlang/ui repaints after each timer callback, so the theme can follow macOS.
-	ui.after(2.0, fn () {
-		mut window := unsafe { desktop }
-		$if windows {
-			C.vmd_windows_title_bar(ui.native_window_handle(), window.preferences.dark())
+	$if !windows {
+		if prefs.appearance != .system || prefs.following_appearance {
+			return
 		}
-		window.preferences.following_appearance = false
-		window.preferences.follow_appearance()
-	})
+		prefs.following_appearance = true
+		// vlang/ui repaints after each timer callback.
+		ui.after(2.0, fn () {
+			mut window := unsafe { desktop }
+			window.preferences.following_appearance = false
+			window.preferences.follow_appearance()
+		})
+	}
 }
 
 fn (window &DesktopWindow) document_menus() []ui.Menu {
@@ -91,7 +91,7 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 				ui.MenuItem{ id: 'review:track', title: tr(.review_tracking), checked: window.current().review.tracking },
 				ui.MenuItem{ id: 'review:comment', title: tr(.review_comment), shortcut: primary + 'alt+m' },
 				ui.MenuItem{ id: 'review:suggest', title: tr(.review_suggest), shortcut: primary + 'alt+r' },
-				ui.MenuItem{ id: 'review:author', title: tr(.review_author), enabled: desktop_uses_appkit },
+				ui.MenuItem{ id: 'review:author', title: tr(.review_author), enabled: $if linux { false } $else { true } },
 				ui.MenuItem{ separator: true },
 				ui.MenuItem{ id: 'review:reload', title: tr(.review_reload), enabled: window.current().path != '' },
 			]
@@ -121,6 +121,8 @@ fn (window &DesktopWindow) install_menus() {
 	$if macos {
 		install_native_edit_menu()
 		localize_app_menu()
+	} $else $if windows {
+		C.vmd_windows_style_menu(ui.native_window_handle(), window.preferences.dark())
 	}
 }
 
@@ -140,7 +142,7 @@ fn (mut window DesktopWindow) handle_preferences(action string) bool {
 	$if macos {
 		apply_window_appearance(window.preferences.appearance)
 	} $else $if windows {
-		C.vmd_windows_title_bar(ui.native_window_handle(), window.preferences.dark())
+		apply_windows_appearance(window.preferences.dark())
 	}
 	window.preferences.follow_appearance()
 	if window.about_open {

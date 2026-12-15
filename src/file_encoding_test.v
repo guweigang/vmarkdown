@@ -15,7 +15,7 @@ fn test_markdown_encoding_auto_detects_utf8_and_gbk() {
 }
 
 fn test_save_markdown_file_if_unchanged_preserves_encoding_and_detects_conflicts() {
-	path := os.join_path(os.temp_dir(), 'vmarkdown-save-${os.getpid()}.md')
+	path := os.join_path(os.temp_dir(), 'vmarkdown-保存-${os.getpid()}.md')
 	defer {
 		os.rm(path) or {}
 	}

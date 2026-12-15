@@ -1,7 +1,82 @@
 #pragma once
 
 #include <windows.h>
+#include <commctrl.h>
 #include <dwmapi.h>
+#include <wchar.h>
+#include "menu_theme_windows.h"
+
+typedef bool (*vmd_windows_confirm_close_fn)(void);
+typedef void (*vmd_windows_theme_changed_fn)(void);
+
+static vmd_windows_confirm_close_fn vmd_windows_confirm_close;
+static vmd_windows_theme_changed_fn vmd_windows_theme_changed;
+static void (*vmd_windows_memory_release)(void);
+static const UINT_PTR VMD_WINDOWS_MEMORY_TIMER = 0x564d44;
+
+static inline bool vmd_windows_input_is_idle(void) {
+	LASTINPUTINFO input = { sizeof(LASTINPUTINFO), 0 };
+	return GetLastInputInfo(&input) && GetTickCount() - input.dwTime >= 2000;
+}
+
+static inline void vmd_windows_defer_memory_release(void *handle, void (*release_memory)(void)) {
+	if (handle != NULL && vmd_windows_memory_release == NULL &&
+		SetTimer((HWND)handle, VMD_WINDOWS_MEMORY_TIMER, 2000, NULL)) {
+		vmd_windows_memory_release = release_memory;
+	}
+}
+
+static LRESULT CALLBACK vmd_windows_document_proc(HWND window, UINT message, WPARAM wparam,
+		LPARAM lparam, UINT_PTR subclass, DWORD_PTR data) {
+	(void)data;
+	if (message == WM_TIMER && wparam == VMD_WINDOWS_MEMORY_TIMER) {
+		KillTimer(window, VMD_WINDOWS_MEMORY_TIMER);
+		void (*release_memory)(void) = vmd_windows_memory_release;
+		vmd_windows_memory_release = NULL;
+		if (release_memory != NULL) release_memory();
+		return 0;
+	}
+	if (message == WM_CLOSE) {
+		static bool confirming;
+		if (confirming) return 0;
+		confirming = true;
+		bool close = vmd_windows_confirm_close();
+		confirming = false;
+		if (!close) return 0;
+	}
+	if (message == WM_THEMECHANGED || (message == WM_SETTINGCHANGE && lparam != 0
+		&& _wcsicmp((const wchar_t *)lparam, L"ImmersiveColorSet") == 0)) {
+		vmd_windows_theme_changed();
+	}
+	if (message == WM_MEASUREITEM && vmd_measure_menu(window, (MEASUREITEMSTRUCT *)lparam)) return TRUE;
+	if (message == WM_DRAWITEM && vmd_draw_menu((DRAWITEMSTRUCT *)lparam)) return TRUE;
+	if (message == WM_NCPAINT && vmd_styled_menu != NULL) {
+		LRESULT result = DefSubclassProc(window, message, wparam, lparam);
+		vmd_paint_menu_bar_tail(window);
+		return result;
+	}
+	if (message == WM_NCDESTROY) {
+		KillTimer(window, VMD_WINDOWS_MEMORY_TIMER);
+		vmd_windows_memory_release = NULL;
+		vmd_clear_menu_rows();
+		if (vmd_menu_background != NULL) DeleteObject(vmd_menu_background);
+		vmd_menu_background = NULL;
+		RemoveWindowSubclass(window, vmd_windows_document_proc, subclass);
+	}
+	return DefSubclassProc(window, message, wparam, lparam);
+}
+
+static inline void vmd_windows_observe_document_window(void *handle,
+		vmd_windows_confirm_close_fn confirm_close, vmd_windows_theme_changed_fn theme_changed) {
+	if (handle == NULL) return;
+	vmd_windows_confirm_close = confirm_close;
+	vmd_windows_theme_changed = theme_changed;
+	SetWindowSubclass((HWND)handle, vmd_windows_document_proc, 1, 0);
+}
+
+static inline bool vmd_windows_confirm_discard(void *handle, const wchar_t *title, const wchar_t *text) {
+	return MessageBoxW((HWND)handle, text, title, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+}
 
 static inline void vmd_windows_title_bar(void *handle, bool dark) {
 	HWND window = (HWND)handle;

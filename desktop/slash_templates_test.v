@@ -40,7 +40,9 @@ fn test_slash_menu_is_compact_and_groups_templates_by_element_type() {
 	root := SlashMenu{}
 	assert root.labels(true) == ['标题', '列表', '行内元素', '区块']
 	assert slash_menu_width(root.labels(true), '') < 160
-	assert slash_menu_width(root.labels(false), '') < 180
+	// Headless Windows measures with the system fallback font.
+	max_width := $if windows { 220 } $else { 180 }
+	assert slash_menu_width(root.labels(false), '') < max_width
 	assert SlashMenu{ group: 2 }.labels(true).filter(it in ['链接', '图片']).len == 2
 	assert SlashMenu{ group: 3 }.labels(true).contains('表格')
 }

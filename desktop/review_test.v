@@ -45,7 +45,7 @@ fn test_contextual_review_drafts_persist_multiline_comments_and_replies() {
 	assert os.read_file(path)! == source
 	card := review_card_text(saved.entries[0].message, 0, 0, 250, ui.TextStyle{ size: 13 })
 	assert card.children.map(it.text) == ['First line.', 'Second paragraph.']
-	assert card.children[1].frame.y == 34
+	assert card.children[1].frame.y == 2 * card.children[0].frame.height
 }
 
 fn test_contextual_replacement_draft_preserves_markdown_and_defers_the_edit() {

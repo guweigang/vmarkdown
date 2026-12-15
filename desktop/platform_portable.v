@@ -6,8 +6,9 @@ import ui
 
 $if !macos {
 	struct PortablePreferences {
-		appearance string
-		language   string
+		appearance    string
+		language      string
+		review_author string
 	}
 
 	fn portable_config_file(name string) !string {
@@ -38,6 +39,7 @@ $if !macos {
 		config := json2.decode[PortablePreferences](body) or { return prefs }
 		prefs.appearance = ui.component_theme_mode_from_name(config.appearance) or { ui.ComponentThemeMode.system }
 		prefs.language = DesktopLanguage.from_string(config.language) or { DesktopLanguage.system }
+		prefs.review_author = config.review_author
 		return prefs
 	}
 
@@ -45,17 +47,21 @@ $if !macos {
 		path := portable_config_file('preferences.json') or { return }
 		os.mkdir_all(os.dir(path)) or { return }
 		os.write_file(path, json2.encode(PortablePreferences{
-			appearance: prefs.appearance.str()
-			language:   prefs.language.str()
+			appearance:    prefs.appearance.str()
+			language:      prefs.language.str()
+			review_author: prefs.review_author
 		})) or {}
 	}
 
 	fn confirm_discard(title string, text string) bool {
+		$if windows {
+			return windows_confirm_discard(title, text)
+		}
 		return ui.confirm(title, text)
 	}
 
 	fn confirm_destructive(title string, text string, _ string) bool {
-		return ui.confirm(title, text)
+		return confirm_discard(title, text)
 	}
 
 	fn desktop_image(path string) ui.TextViewImage {
@@ -67,8 +73,10 @@ $if !macos {
 		return []
 	}
 
-	fn render_mermaid_diagram(_ string, _ bool, _ string) {
-		mermaid_rendered(0, 0)
+	$if !windows {
+		fn render_mermaid_diagram(_ string, _ bool, _ string) {
+			mermaid_rendered(0, 0)
+		}
 	}
 
 	fn visual_has_marked_text() bool {

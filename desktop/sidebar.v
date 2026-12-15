@@ -6,6 +6,17 @@ import ui
 const sidebar_tabs_id = 'sidebar-tabs'
 const outline_scroll_id = 'outline-list'
 const review_scroll_id = 'review-panel-list'
+const outline_row_height = 28.0
+const outline_scroll_step = 4
+
+fn outline_visible_rows(count int, height f64, offset f64) (int, int) {
+	tops := math.max(0, count * outline_row_height - height)
+	top := math.min(tops, math.max(0, offset))
+	row := int(top / outline_row_height)
+	first := math.max(0, (row / outline_scroll_step - 1) * outline_scroll_step)
+	end := math.min(count, row + int(math.ceil(height / outline_row_height)) + outline_scroll_step * 2)
+	return first, end
+}
 
 enum SidebarTab {
 	outline
@@ -25,7 +36,7 @@ fn sidebar_selection_color(dark bool) u32 {
 
 fn sidebar_tab_theme(theme ui.ComponentTheme) ui.ComponentTheme {
 	$if windows {
-		return theme
+		return ui.ComponentTheme{ ...theme, background: theme.muted }
 	}
 	return ui.ComponentTheme{
 		...theme
@@ -37,8 +48,8 @@ fn sidebar_tab_theme(theme ui.ComponentTheme) ui.ComponentTheme {
 fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarConfig {
 	variant := $if windows { ui.TabVariant.underline } $else { ui.TabVariant.pill }
 	compact := width < 188
-	outline_icon := $if windows { '' } $else { 'list.bullet' }
-	review_icon := $if windows { '' } $else { 'bubble.left' }
+	outline_icon := 'list.bullet'
+	review_icon := 'bubble.left'
 	return ui.TabBarConfig{
 		id:                  sidebar_tabs_id
 		frame:               ui.rect(10, 6, math.max(0, width - 20),
@@ -47,7 +58,7 @@ fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarCo
 			ui.TabBarItem{
 				id:                  'outline'
 				icon:                outline_icon
-				label:               if compact && outline_icon != '' {
+				label:               if compact {
 					''
 				} else {
 					tr(.outline)
@@ -57,7 +68,7 @@ fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarCo
 			ui.TabBarItem{
 				id:                  'review'
 				icon:                review_icon
-				label:               if compact && review_icon != '' {
+				label:               if compact {
 					''
 				} else {
 					tr(.review_title)
@@ -100,6 +111,18 @@ fn (app &Desktop) sidebar(x f64, width f64, height f64, theme ui.ComponentTheme)
 	}
 	return ui.view('right-sidebar', ui.rect(x, header_height, width, height),
 		ui.BoxStyle{ bg: theme.muted, border_left: 1, border_color: theme.border }, children)
+}
+
+fn (mut app Desktop) track_outline_scroll() {
+	index := int(SidebarTab.outline)
+	previous := app.sidebar_offsets[index]
+	current := ui.scroll_offset(outline_scroll_id)
+	app.sidebar_offsets[index] = current
+	// Nearby rows are already mounted, so sub-row scrolling needs no rebuild.
+	step := outline_scroll_step * outline_row_height
+	if int(previous / step) != int(current / step) {
+		ui.request_refresh()
+	}
 }
 
 fn (mut app Desktop) capture_sidebar_scroll() {

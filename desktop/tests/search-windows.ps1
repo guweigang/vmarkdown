@@ -1,6 +1,9 @@
 param(
     [Parameter(Mandatory)][string]$Archive,
-    [string]$CaptureDirectory
+    [string]$CaptureDirectory,
+    [switch]$DocumentFlows,
+    [switch]$ReviewPanel,
+    [switch]$MemoryBudget
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -11,6 +14,7 @@ using System.Text;
 using System.Runtime.InteropServices;
 
 public static class SearchProbe {
+    [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr process, uint flags);
     public delegate bool ChildCallback(IntPtr window, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window, ChildCallback callback, IntPtr data);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
@@ -18,6 +22,10 @@ public static class SearchProbe {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wparam, StringBuilder data);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll", EntryPoint="SendMessageW")] public static extern IntPtr Message(IntPtr window, uint message, IntPtr wparam, IntPtr data);
+    [DllImport("user32.dll", EntryPoint="PostMessageW")] public static extern bool Post(IntPtr window, uint message, IntPtr wparam, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(ChildCallback callback, IntPtr data);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
     [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet=CharSet.Unicode)] public static extern IntPtr PutText(IntPtr window, uint message, IntPtr wparam, string text);
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref ThreadInfo info);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
@@ -39,12 +47,44 @@ public static class SearchProbe {
         return -1;
     }
     public static bool SetAppearance(IntPtr window, string title) {
-        var bar = GetMenu(window);
-        var appearance = GetSubMenu(bar, MenuPosition(bar, "Appearance"));
-        var position = MenuPosition(appearance, title);
+        return ActivateMenu(window, "Appearance", title);
+    }
+    public static bool OpenContextMenu(IntPtr window) {
+        if (!GetWindowRect(window, out var rect)) return false;
+        int x = (rect.Left + rect.Right) / 2;
+        int y = (rect.Top + rect.Bottom) / 2;
+        return Post(window, 0x007b, window, (IntPtr)((y << 16) | (x & 0xffff)));
+    }
+    static IntPtr FindMenu(IntPtr window, string[] sections, int count) {
+        var menu = GetMenu(window);
+        for (var i = 0; i < count; i++) {
+            var position = MenuPosition(menu, sections[i]);
+            if (position < 0) return IntPtr.Zero;
+            menu = GetSubMenu(menu, position);
+        }
+        return menu;
+    }
+    public static bool HasMenu(IntPtr window, string section, string title) {
+        return MenuPosition(FindMenu(window, new[] { section }, 1), title) >= 0;
+    }
+    public static bool ActivateMenu(IntPtr window, params string[] sections) {
+        var menu = FindMenu(window, sections, sections.Length - 1);
+        var position = MenuPosition(menu, sections[sections.Length - 1]);
         if (position < 0) return false;
-        Message(window, 0x0111, (IntPtr)GetMenuItemID(appearance, position), IntPtr.Zero);
+        Message(window, 0x0111, (IntPtr)GetMenuItemID(menu, position), IntPtr.Zero);
         return true;
+    }
+    public static IntPtr OwnedDialog(IntPtr root) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((window, data) => {
+            if (!IsWindowVisible(window) || GetWindow(window, 4) != root) return true;
+            var name = new StringBuilder(32);
+            GetClassName(window, name, name.Capacity);
+            if (name.ToString() != "#32770") return true;
+            found = window;
+            return false;
+        }, IntPtr.Zero);
+        return found;
     }
     [StructLayout(LayoutKind.Sequential)]
     struct ThreadInfo {
@@ -56,20 +96,53 @@ public static class SearchProbe {
         var info = new ThreadInfo { size = (uint)Marshal.SizeOf<ThreadInfo>() };
         return GetGUIThreadInfo(GetWindowThreadProcessId(window, IntPtr.Zero), ref info) ? info.focus : IntPtr.Zero;
     }
+    public static bool InMenu(IntPtr window) {
+        var info = new ThreadInfo { size = (uint)Marshal.SizeOf<ThreadInfo>() };
+        return GetGUIThreadInfo(GetWindowThreadProcessId(window, IntPtr.Zero), ref info)
+            && (info.flags & 0x14) != 0;
+    }
     public static string Text(IntPtr window) {
         var text = new StringBuilder(2048);
         SendMessage(window, 0x000D, (IntPtr)text.Capacity, text);
         return text.ToString();
     }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Point { public int X, Y; }
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr GetProp(IntPtr window, string name);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr window, ref Point point);
+    public static Rect CanvasBounds(IntPtr root) {
+        IntPtr viewport = IntPtr.Zero;
+        EnumChildWindows(root, (window, data) => {
+            if (!IsWindowVisible(window) || GetProp(window, "UI2DocumentPresentedOffset") == IntPtr.Zero)
+                return true;
+            viewport = window;
+            return false;
+        }, IntPtr.Zero);
+        Point origin = new Point();
+        if (viewport == IntPtr.Zero || !GetClientRect(viewport, out var area) ||
+            !ClientToScreen(viewport, ref origin))
+            return new Rect();
+        return new Rect { Left = origin.X, Top = origin.Y, Right = origin.X + area.Right, Bottom = origin.Y + area.Bottom };
+    }
     public static IntPtr Find(IntPtr root, string className, string text) {
         return Find(root, className, text, false);
     }
     public static IntPtr Find(IntPtr root, string className, string text, bool exact) {
+        return Find(root, className, text, exact, int.MaxValue);
+    }
+    public static IntPtr FindHeaderTab(IntPtr root, string title) {
+        if (!GetWindowRect(root, out var rootBounds)) return IntPtr.Zero;
+        return Find(root, "UI2Container", title, true, rootBounds.Top + 100);
+    }
+    private static IntPtr Find(IntPtr root, string className, string text, bool exact, int maxTop) {
         IntPtr found = IntPtr.Zero;
         EnumChildWindows(root, (window, data) => {
             var name = new StringBuilder(128);
             GetClassName(window, name, name.Capacity);
             if (IsWindowVisible(window) && name.ToString().Equals(className, StringComparison.OrdinalIgnoreCase)) {
+                if (maxTop != int.MaxValue && (!GetWindowRect(window, out var bounds) || bounds.Top >= maxTop))
+                    return true;
                 string caption = Text(window);
                 if (exact ? caption == text : caption.Contains(text)) { found = window; return false; }
             }
@@ -79,6 +152,35 @@ public static class SearchProbe {
     }
 }
 '@
+
+function Test-CanvasPaint([IntPtr]$Root, [switch]$Highlight) {
+    $area = [SearchProbe]::CanvasBounds($Root)
+    $width = $area.Right - $area.Left
+    $height = $area.Bottom - $area.Top
+    if ($width -lt 40 -or $height -lt 40) { return $false }
+    $image = [Drawing.Bitmap]::new($width, $height)
+    $graphics = [Drawing.Graphics]::FromImage($image)
+    try {
+        $graphics.CopyFromScreen($area.Left, $area.Top, 0, 0, $image.Size)
+        $background = $image.GetPixel(5, 5)
+        $dark = ($background.R + $background.G + $background.B) -lt 360
+        $count = 0
+        for ($y = 8; $y -lt $height - 8; $y += 2) {
+            for ($x = 20; $x -lt $width - 20; $x += 2) {
+                $pixel = $image.GetPixel($x, $y)
+                $rgb = $pixel.ToArgb() -band 0xffffff
+                $intensity = $pixel.R + $pixel.G + $pixel.B
+                $match = if ($Highlight) { $rgb -in (0xffe391, 0x665020) }
+                    elseif ($dark) { $intensity -gt 480 } else { $intensity -lt 285 }
+                if ($match) {
+                    $count++
+                    if ($count -ge 24) { return $true }
+                }
+            }
+        }
+        return $false
+    } finally { $graphics.Dispose(); $image.Dispose() }
+}
 
 function Wait-Until([scriptblock]$Condition, [string]$Failure) {
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
@@ -90,6 +192,188 @@ function Wait-Until([scriptblock]$Condition, [string]$Failure) {
         Start-Sleep -Milliseconds 150
     } while ([DateTime]::UtcNow -lt $deadline)
     throw $Failure
+}
+
+function Test-DocumentFlows($Executable, $Scratch) {
+    $profile = (New-Item -ItemType Directory "$Scratch/doc-profile").FullName
+    $fixture = Join-Path $Scratch '打开验证.md'
+    $original = "# File audit`n`nOriginal paragraph."
+    $saved = $original + ' 中文 0.3.0.'
+    $original | Set-Content -LiteralPath $fixture -Encoding utf8NoBOM -NoNewline
+    $proc = Start-Process $Executable -Environment @{APPDATA=$profile} -PassThru
+    try {
+        $root = Wait-Until {
+            $proc.Refresh()
+            if (!$proc.HasExited) { $proc.MainWindowHandle }
+        } 'A new Windows window did not appear.'
+        [void][SearchProbe]::SetForegroundWindow($root)
+        [Windows.Forms.SendKeys]::SendWait('^w')
+        $open = Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Open…', $true) } 'Closing the blank tab did not show the welcome Open button.'
+        [void][SearchProbe]::Post($open, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        $picker = Wait-Until { [SearchProbe]::OwnedDialog($root) } 'The welcome Open button did not open the native file picker.'
+        [void][SearchProbe]::SetForegroundWindow($picker)
+        Set-Clipboard -Value $fixture
+        [Windows.Forms.SendKeys]::SendWait('%n')
+        [Windows.Forms.SendKeys]::SendWait('^a')
+        [Windows.Forms.SendKeys]::SendWait('^v')
+        [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+        [void](Wait-Until { $proc.Refresh(); $proc.MainWindowTitle.StartsWith('打开验证.md') } 'The file picker did not open the selected Markdown in a tab.')
+        Write-Host 'PASS: Welcome Open opens a Unicode Markdown filename through the native file picker.'
+
+        [void][SearchProbe]::SetForegroundWindow($root)
+        [Windows.Forms.SendKeys]::SendWait('^3')
+        $source = Wait-Until {
+            $h = [SearchProbe]::Focus($root)
+            if ([SearchProbe]::Text($h).Contains('Original paragraph.')) { $h }
+        } 'Source did not receive focus after Ctrl+3.'
+        [void][SearchProbe]::Message($source, 0x00B1, [IntPtr]::Zero, [IntPtr](-1))
+        [void][SearchProbe]::PutText($source, 0x00C2, [IntPtr]1, $saved)
+        [void][SearchProbe]::Post($root, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+        $prompt = Wait-Until { [SearchProbe]::OwnedDialog($root) } 'Closing the dirty window did not ask before discarding changes.'
+        $keep = [SearchProbe]::GetDlgItem($prompt, 7)
+        if ($keep -eq [IntPtr]::Zero) { throw 'The discard confirmation had no No button.' }
+        [void][SearchProbe]::Message($keep, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        [void](Wait-Until {
+            !$proc.HasExited -and [SearchProbe]::OwnedDialog($root) -eq [IntPtr]::Zero -and
+                [SearchProbe]::Text($source).Contains('中文 0.3.0.')
+        } 'Cancelling close did not preserve the unsaved edit.')
+        if ((Get-Content -LiteralPath $fixture -Raw) -ne $original) { throw 'Cancelling close wrote the edit to disk.' }
+
+        [void][SearchProbe]::SetForegroundWindow($root)
+        [Windows.Forms.SendKeys]::SendWait('^s')
+        $saveError = [SearchProbe]::Find($root, 'STATIC', 'Could not save the file')
+        if ($saveError -ne [IntPtr]::Zero) { throw [SearchProbe]::Text($saveError) }
+        [void](Wait-Until { (Get-Content -LiteralPath $fixture -Raw).Replace("`r`n", "`n") -eq $saved } 'Ctrl+S did not save the exact Unicode edit and ordinary periods.')
+        [Windows.Forms.SendKeys]::SendWait('^w')
+        [void](Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Open…', $true) } 'The saved tab did not close.')
+        if (![SearchProbe]::ActivateMenu($root, 'File', 'Open Recent', '打开验证.md')) { throw 'The saved document was absent from Open Recent.' }
+        [void](Wait-Until { $proc.Refresh(); $proc.MainWindowTitle.StartsWith('打开验证.md') } 'Open Recent did not reopen the saved tab.')
+        Write-Host 'PASS: The dirty window asks before closing. Cancel preserves the edit, and saving and reopening preserve the file.'
+
+        if (![SearchProbe]::ActivateMenu($root, 'Language', '简体中文')) { throw 'The Chinese language menu was missing.' }
+        [void](Wait-Until {
+            [SearchProbe]::HasMenu($root, '视图', '浏览') -and
+                [SearchProbe]::Find($root, 'UI2Container', '浏览', $true) -ne [IntPtr]::Zero
+        } 'The Chinese footer and View menu did not update together.')
+        [Windows.Forms.SendKeys]::SendWait('^3')
+        [void](Wait-Until { [SearchProbe]::Text([SearchProbe]::Focus($root)).Contains('# File audit') } 'Ctrl+3 did not go to Source in Chinese.')
+        [Windows.Forms.SendKeys]::SendWait('^2')
+        [void](Wait-Until { (Test-CanvasPaint $root) } 'Ctrl+2 did not show rendered content in Chinese.')
+        if (![SearchProbe]::ActivateMenu($root, '语言', 'English')) { throw 'The English language menu was missing.' }
+        [void](Wait-Until {
+            [SearchProbe]::HasMenu($root, 'View', 'Read') -and
+                [SearchProbe]::Find($root, 'UI2Container', 'Read', $true) -ne [IntPtr]::Zero
+        } 'The English footer and View menu did not update together.')
+        Write-Host 'PASS: Windows updates the footer and native View menu when switching Chinese and English.'
+
+        [Windows.Forms.SendKeys]::SendWait('^t')
+        [void](Wait-Until { $proc.Refresh(); $proc.MainWindowTitle.StartsWith('Untitled') } 'Ctrl+T did not create a second tab.')
+        $tab = Wait-Until { [SearchProbe]::FindHeaderTab($root, '打开验证.md') } 'The previous file tab was missing.'
+        if (![SearchProbe]::OpenContextMenu($tab)) { throw 'Could not invoke the file tab context menu.' }
+        [void](Wait-Until { [SearchProbe]::InMenu($root) } 'Windows did not show the native tab context menu.')
+        [Windows.Forms.SendKeys]::SendWait('{DOWN 2}')
+        [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+        [void](Wait-Until {
+            $proc.Refresh()
+            $proc.MainWindowTitle.StartsWith('打开验证.md') -and
+                [SearchProbe]::Find($root, 'UI2Container', 'Untitled', $true) -eq [IntPtr]::Zero
+        } "Close Other Tabs did not keep the clicked tab. Window title: $($proc.MainWindowTitle)")
+        Write-Host 'PASS: The Windows tab context menu applies Close Other Tabs to the clicked tab.'
+
+        if (![SearchProbe]::ActivateMenu($root, 'Review', 'Set Reviewer Name')) { throw 'Set Reviewer Name was missing.' }
+        $reviewer = Wait-Until {
+            $h = [SearchProbe]::Focus($root)
+            if ($h -ne [IntPtr]::Zero -and [SearchProbe]::Text($h) -ne '') { $h }
+        } 'The reviewer name field did not receive focus.'
+        [void][SearchProbe]::Message($reviewer, 0x00B1, [IntPtr]::Zero, [IntPtr](-1))
+        [void][SearchProbe]::PutText($reviewer, 0x00C2, [IntPtr]1, 'Windows 审阅者')
+        [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+        $preferences = Join-Path $profile 'vmd/preferences.json'
+        [void](Wait-Until {
+            (Get-Content -LiteralPath $preferences -Raw | ConvertFrom-Json).review_author -eq 'Windows 审阅者'
+        } 'Windows did not persist the Unicode reviewer name.')
+
+        [Windows.Forms.SendKeys]::SendWait('^3')
+        $source = Wait-Until {
+            $h = [SearchProbe]::Focus($root)
+            if ([SearchProbe]::Text($h).Contains('# File audit')) { $h }
+        } 'Source did not restore focus before starting review.'
+        $end = [SearchProbe]::Text($source).Length
+        [void][SearchProbe]::Message($source, 0x00B1, [IntPtr]$end, [IntPtr]$end)
+        if (![SearchProbe]::ActivateMenu($root, 'Review', 'Track Changes')) { throw 'Track Changes was missing.' }
+        $editor = Wait-Until {
+            $h = [SearchProbe]::Focus($root)
+            $text = [SearchProbe]::Text($h)
+            if ($text.StartsWith('Original paragraph.') -and $text.Contains('中文 0.3.0.')) { $h }
+        } 'Track Changes did not enter Edit at the selected paragraph.'
+        $end = [SearchProbe]::Text($editor).Length
+        [void][SearchProbe]::Message($editor, 0x00B1, [IntPtr]$end, [IntPtr]$end)
+        [void][SearchProbe]::PutText($editor, 0x00C2, [IntPtr]1, ' Reviewed.')
+        if (![SearchProbe]::ActivateMenu($root, 'Review', 'Show Review')) { throw 'Show Review was missing.' }
+        $accept = Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Accept', $true) } 'The tracked edit did not appear as a pending revision.'
+        $review = Get-Content -LiteralPath "$fixture.review.json" -Raw | ConvertFrom-Json
+        if ($review.entries[0].author -ne 'Windows 审阅者') { throw 'The revision did not use the configured reviewer name.' }
+        if ((Get-Content -LiteralPath $fixture -Raw).Replace("`r`n", "`n") -ne $saved) { throw 'Pending review wrote directly to the Markdown file.' }
+        [void][SearchProbe]::Message($accept, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        [void](Wait-Until { (Get-Content -LiteralPath $fixture -Raw).Replace("`r`n", "`n") -eq ($saved + ' Reviewed.') } 'Accept did not write the tracked change to the Markdown file.')
+        Write-Host 'PASS: A pending Windows revision leaves Markdown intact until accepted.'
+    } finally {
+        if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
+            Stop-Process -InputObject $proc -Force
+            $proc.WaitForExit()
+        }
+        $proc.Dispose()
+    }
+}
+
+function Test-ContinuousEdit($Executable, $Scratch) {
+    $profile = (New-Item -ItemType Directory "$Scratch/burst-profile").FullName
+    $fixture = Join-Path $Scratch 'Rapid typing.md'
+    $body = 'Typing anchor before body.'
+    "# Rapid typing`n`n$body" | Set-Content -LiteralPath $fixture -Encoding utf8NoBOM
+    1..150 | ForEach-Object { "`n## Section $_`n`nA paragraph with ordinary text and **formatted text**." } |
+        Add-Content -LiteralPath $fixture -Encoding utf8NoBOM
+    $proc = Start-Process $Executable -ArgumentList ('"' + $fixture + '"') -Environment @{APPDATA=$profile} -PassThru
+    try {
+        $root = Wait-Until {
+            $proc.Refresh()
+            if ($proc.MainWindowTitle.StartsWith('Rapid typing.md')) { $proc.MainWindowHandle }
+        } 'The typing benchmark document did not open.'
+        [void][SearchProbe]::SetForegroundWindow($root)
+        [Windows.Forms.SendKeys]::SendWait('^3')
+        $source = Wait-Until {
+            $h = [SearchProbe]::Focus($root)
+            if ([SearchProbe]::Text($h).Contains($body)) { $h }
+        } 'Source did not focus for the typing benchmark.'
+        $position = [SearchProbe]::Text($source).IndexOf($body) + $body.Length
+        [void][SearchProbe]::Message($source, 0x00B1, [IntPtr]$position, [IntPtr]$position)
+        [Windows.Forms.SendKeys]::SendWait('^1')
+        $editor = Wait-Until {
+            $h = [SearchProbe]::Focus($root)
+            if ([SearchProbe]::Text($h) -eq $body) { $h }
+        } 'Edit did not focus the paragraph at the Source caret.'
+        $samples = @(1..90 | ForEach-Object {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            [void][SearchProbe]::PutText($editor, 0x00C2, [IntPtr]1, 'x')
+            $timer.Elapsed.TotalMilliseconds
+        } | Sort-Object)
+        $expected = $body + ('x' * 90)
+        if ([SearchProbe]::Text($editor) -ne $expected) { throw 'The native editor lost or reordered rapid input.' }
+        [void][SearchProbe]::Message($editor, 0x010D, [IntPtr]::Zero, [IntPtr]::Zero)
+        [void][SearchProbe]::PutText($editor, 0x00C2, [IntPtr]1, '中文')
+        [void][SearchProbe]::Message($editor, 0x010E, [IntPtr]::Zero, [IntPtr]::Zero)
+        [Windows.Forms.SendKeys]::SendWait('^3')
+        [void](Wait-Until { [SearchProbe]::Text([SearchProbe]::Focus($root)).Contains($expected + '中文') } 'The committed composition text did not reach Source.')
+        [Windows.Forms.SendKeys]::SendWait('^s')
+        [void](Wait-Until { (Get-Content -LiteralPath $fixture -Raw).Contains($expected + '中文') } 'Saving did not include the typing burst and its committed text.')
+        Write-Host ("PASS: 90 Windows rendered edits and a composition commit saved in order. Native input-handler P95 {0:F1} ms." -f $samples[85])
+    } finally {
+        if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
+            Stop-Process -InputObject $proc -Force
+            $proc.WaitForExit()
+        }
+        $proc.Dispose()
+    }
 }
 
 function Get-SearchBounds([IntPtr]$Handle) {
@@ -156,11 +440,242 @@ function Test-SearchPaint($Root, $Theme, $SecondSelected, $Path) {
     }
 }
 
+
+function Test-ReviewPanel($Executable, $Scratch, $CaptureDirectory) {
+    $workspace = (New-Item -ItemType Directory "$Scratch/Design workspace").FullName
+    $nested = (New-Item -ItemType Directory "$workspace/Notes").FullName
+    $profile = (New-Item -ItemType Directory "$Scratch/review-profile/vmd").Parent.FullName
+    '{"language":"english"}' | Set-Content "$profile/vmd/preferences.json" -Encoding utf8NoBOM
+    $fixture = Join-Path $nested 'Review.md'
+    $other = Join-Path $workspace 'Overview.md'
+    $source = "# Design review`n`nThe project uses a local cache for quick navigation.`n`nKeep the document readable while reviewing changes."
+    [IO.File]::WriteAllText($fixture, $source)
+    [IO.File]::WriteAllText($other, "# Overview")
+    $hash = (Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash.ToLowerInvariant()
+    $definitions = @(
+        @{ id = 'change'; kind = 1; exact = 'local cache'; author = 'Alice'; replacement = 'shared cache'; message = '' },
+        @{ id = 'note'; kind = 0; exact = 'quick navigation'; author = 'Morgan'; replacement = ''; message = 'Could we document how this behaves offline?' },
+        @{ id = 'mark'; kind = 3; exact = 'Keep the document readable'; author = 'Alice'; replacement = ''; message = '' }
+    )
+    $entries = foreach ($entry in $definitions) {
+        $exact = $entry.exact
+        $start = $source.IndexOf($exact)
+        $entry.Remove('exact')
+        $entry.state = 0
+        $entry.anchor = @{ start = $start; exact = $exact; base = $hash }
+        $entry.replies = @()
+        $entry
+    }
+    @{ version = 1; entries = @($entries) } | ConvertTo-Json -Depth 6 |
+        Set-Content -LiteralPath "$fixture.review.json" -Encoding utf8NoBOM
+
+    $arguments = '"' + $workspace + '" "' + $other + '" "' + $fixture + '"'
+    $proc = Start-Process $Executable -ArgumentList $arguments -Environment @{APPDATA=$profile} -PassThru
+    try {
+        $root = Wait-Until {
+            $proc.Refresh()
+            if ($proc.MainWindowTitle.StartsWith('Review.md')) { $proc.MainWindowHandle }
+        } 'Review document did not open.'
+        $screen = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        [void][SearchProbe]::MoveWindow($root, $screen.X + 8, $screen.Y + 8,
+            [Math]::Min(1160, $screen.Width - 16), [Math]::Min(760, $screen.Height - 16), $true)
+        [void][SearchProbe]::SetForegroundWindow($root)
+        if (![SearchProbe]::ActivateMenu($root, 'Review', 'Show Review')) { throw 'Show Review was missing.' }
+        if ($CaptureDirectory) { $out = (New-Item -ItemType Directory -Force $CaptureDirectory).FullName }
+        foreach ($theme in @('Light', 'Dark')) {
+            if (![SearchProbe]::SetAppearance($root, $theme)) { throw "Appearance > $theme was unavailable." }
+            foreach ($section in @('Changes', 'Comments', 'Marks')) {
+                $target = Wait-Until {
+                    $h = [SearchProbe]::Find($root, 'BUTTON', $section, $true)
+                    if ($h -eq [IntPtr]::Zero -and $section -eq 'Comments') { $h = [SearchProbe]::Find($root, 'BUTTON', 'Notes', $true) }
+                    $h
+                } "The $section selector did not mount."
+                [void][SearchProbe]::Message($target, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+                $caption = @{ Changes = 'Accept'; Comments = 'Reply'; Marks = 'Delete' }[$section]
+                [void](Wait-Until { [SearchProbe]::Find($root, 'BUTTON', $caption, $true) } "The $section card did not show $caption.")
+                $locate = Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Locate', $true) } "The $section card had no valid anchor."
+                $changeBounds = Get-SearchBounds ([SearchProbe]::Find($root, 'BUTTON', 'Changes', $true))
+                $locateBounds = Get-SearchBounds $locate
+                $author = if ($section -eq 'Comments') { 'Morgan' } else { 'Alice' }
+                $authorHandle = Wait-Until { [SearchProbe]::Find($root, 'STATIC', $author, $true) } "The $author card label did not mount."
+                $authorBounds = Get-SearchBounds $authorHandle
+                $tab = Wait-Until { [SearchProbe]::FindHeaderTab($root, 'Review.md') } 'The active document tab did not mount.'
+                $tabBounds = Get-SearchBounds $tab
+                $window = Get-SearchBounds $root
+                [Windows.Forms.Cursor]::Position = [Drawing.Point]::new($window.Left + 30, $window.Top + 60)
+                Start-Sleep -Milliseconds 300
+                $bitmap = [Drawing.Bitmap]::new($window.Right - $window.Left, $window.Bottom - $window.Top)
+                $graphics = [Drawing.Graphics]::FromImage($bitmap)
+                try {
+                    $graphics.CopyFromScreen($window.Left, $window.Top, 0, 0, $bitmap.Size)
+                    $name = "$theme-$section".ToLowerInvariant()
+                    if ($out) { $bitmap.Save("$out/windows-$name.png", [Drawing.Imaging.ImageFormat]::Png) }
+                    $cardColor = if ($theme -eq 'Light') { 0xffffff } else { 0x303030 }
+                    $found = 0
+                    for ($y = $locateBounds.Bottom - $window.Top + 3; $y -lt $locateBounds.Bottom - $window.Top + 27; $y++) {
+                        for ($x = $changeBounds.Left - $window.Left + 2; $x -lt $locateBounds.Right - $window.Left; $x++) {
+                            if (($bitmap.GetPixel($x, $y).ToArgb() -band 0xffffff) -eq $cardColor) { $found++ }
+                        }
+                    }
+                    if ($found -lt 150) { throw "$theme $section lacks its painted card background ($found pixels)." }
+                    foreach ($label in @($authorBounds, $tabBounds)) {
+                        $ink = 0
+                        for ($y = $label.Top - $window.Top + 2; $y -lt $label.Bottom - $window.Top - 2; $y++) {
+                            for ($x = $label.Left - $window.Left + 5; $x -lt $label.Right - $window.Left - 15; $x++) {
+                                $p = $bitmap.GetPixel($x, $y)
+                                $brightness = (3 * $p.R + 6 * $p.G + $p.B) / 10
+                                if (($theme -eq 'Light' -and $brightness -lt 95) -or ($theme -eq 'Dark' -and $brightness -gt 160)) { $ink++ }
+                            }
+                        }
+                        if ($ink -lt 20) { throw "$theme $section has a mounted label that was painted over." }
+                    }
+                } finally {
+                    $graphics.Dispose()
+                    $bitmap.Dispose()
+                }
+                Write-Host "PASS: $theme $section draws an opaque card and exposes its actions."
+            }
+        }
+        [void][SearchProbe]::Message($locate, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        $pixel = [Drawing.Bitmap]::new(1, 1)
+        $painter = [Drawing.Graphics]::FromImage($pixel)
+        try {
+            [void](Wait-Until {
+                $painter.CopyFromScreen($changeBounds.Left + 6, $locateBounds.Bottom + 4, 0, 0, $pixel.Size)
+                ($pixel.GetPixel(0, 0).ToArgb() -band 0xffffff) -eq 0x283b46
+            } 'Locate did not give the selected mark a distinct card surface.')
+        } finally {
+            $painter.Dispose()
+            $pixel.Dispose()
+        }
+    } finally {
+        if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
+            Stop-Process -InputObject $proc -Force
+            $proc.WaitForExit()
+        }
+        $proc.Dispose()
+    }
+}
+
+function Test-DocumentMemory($Executable, $Scratch) {
+    $profile = (New-Item -ItemType Directory (Join-Path $Scratch 'memory-profile')).FullName
+    $folder = (New-Item -ItemType Directory (Join-Path $Scratch 'memory-documents')).FullName
+    $paths = @(foreach ($i in 1..18) {
+        $path = Join-Path $folder ('Memory-{0:d2}.md' -f $i)
+        $paragraph = if ($i % 2) { 'A [linked document](./Memory-02.md).' } else { 'A **styled document**.' }
+        $body = "# Document $i`n`n" + ("## Section`n`nMeasured paragraph. $paragraph`n`n- Item one`n- Item two`n`n" * 700)
+        [IO.File]::WriteAllText($path, $body)
+        $path
+    })
+    $proc = Start-Process $Executable -Environment @{ APPDATA = $profile } -PassThru
+    try {
+        $root = Wait-Until { $proc.Refresh(); $proc.MainWindowHandle } 'The memory stress window did not open.'
+        [void][SearchProbe]::SetForegroundWindow($root)
+        [Windows.Forms.SendKeys]::SendWait('^w')
+        $sample = {
+            param($Stage, $Round)
+            $proc.Refresh()
+            if ($proc.HasExited) { throw "VMarkdown exited during the $Stage sample." }
+            $measurement = [pscustomobject]@{
+                privateMiB = [Math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
+                workingMiB = [Math]::Round($proc.WorkingSet64 / 1MB, 1)
+                gdi = [SearchProbe]::GetGuiResources($proc.Handle, 0)
+                user = [SearchProbe]::GetGuiResources($proc.Handle, 1)
+            }
+            Write-Host "memory $Stage round=$Round $($measurement | ConvertTo-Json -Compress)"
+            $measurement
+        }
+        $baseline = & $sample 'start' 0
+        $closed = @()
+        foreach ($round in 1..4) {
+            foreach ($path in $paths) {
+                [void][SearchProbe]::SetForegroundWindow($root)
+                [Windows.Forms.SendKeys]::SendWait('^o')
+                $picker = Wait-Until { [SearchProbe]::OwnedDialog($root) } 'The native Markdown picker did not open.'
+                [void][SearchProbe]::SetForegroundWindow($picker)
+                Set-Clipboard -Value $path
+                [Windows.Forms.SendKeys]::SendWait('%n')
+                [Windows.Forms.SendKeys]::SendWait('^a')
+                [Windows.Forms.SendKeys]::SendWait('^v')
+                [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+                $name = [IO.Path]::GetFileName($path)
+                [void](Wait-Until {
+                    $proc.Refresh()
+                    $proc.MainWindowTitle.StartsWith($name)
+                } "The native picker did not open $name.")
+            }
+            [void][SearchProbe]::SetForegroundWindow($root)
+            foreach ($mode in @('^3', '^1', '^2')) {
+                [Windows.Forms.SendKeys]::SendWait($mode)
+                Start-Sleep -Milliseconds 300
+            }
+            $openSample = & $sample 'open' $round
+            if ($openSample.gdi -gt ($baseline.gdi + 1200) -or $openSample.user -gt ($baseline.user + 1200)) {
+                throw 'The large document mounted too many Windows GUI resources.'
+            }
+            foreach ($i in 1..$paths.Count) {
+                $proc.Refresh()
+                $title = $proc.MainWindowTitle
+                if ($title -notmatch '^Memory-\d{2}\.md') { throw "Expected a document before close $i, found window title '$title'." }
+                [Windows.Forms.SendKeys]::SendWait('^w')
+                [void](Wait-Until {
+                    $proc.Refresh()
+                    $proc.MainWindowTitle -ne $title
+                } "Closing $title did not activate the next tab or welcome page.")
+            }
+            [void](Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Open…', $true) } 'File tabs remained open after Ctrl+W.')
+            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            Start-Sleep -Seconds 4
+            $proc.Refresh()
+            while (!$proc.HasExited -and $proc.PrivateMemorySize64 -gt 160MB -and [DateTime]::UtcNow -lt $deadline) {
+                Start-Sleep -Milliseconds 500
+                $proc.Refresh()
+            }
+            $closed += & $sample 'closed' $round
+            if ($closed[-1].privateMiB -gt 160) {
+                throw 'Windows private memory did not settle after the documents closed.'
+            }
+        }
+        if ($baseline.gdi -eq 0 -or $baseline.user -eq 0) {
+            throw 'Could not read the Windows GDI and USER handle counters.'
+        }
+        if ($closed[-1].gdi -gt ($closed[0].gdi + 24) -or $closed[-1].user -gt ($closed[0].user + 24)) {
+            throw 'Windows GUI handles grew across repeated close cycles.'
+        }
+        if ($closed[-1].privateMiB -gt ($closed[0].privateMiB + 96)) {
+            throw 'Windows private memory continued growing across repeated close cycles.'
+        }
+        if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(10000) -or $proc.ExitCode -ne 0) {
+            throw 'VMarkdown did not exit cleanly after the memory stress test.'
+        }
+        Write-Host 'PASS: 72 Markdown opens and closes, three document modes, bounded GUI handles, and clean exit.'
+    } finally {
+        if (!$proc.HasExited) {
+            Stop-Process -InputObject $proc -Force
+            $proc.WaitForExit()
+        }
+        $proc.Dispose()
+    }
+}
+
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmd-search-" + [guid]::NewGuid())
 New-Item -ItemType Directory $scratch | Out-Null
 try {
     Expand-Archive -LiteralPath $Archive -DestinationPath "$scratch/extracted"
     $exe = "$scratch/extracted/VMarkdown-Desktop-windows-x64/VMarkdown-Desktop.exe"
+    if ($MemoryBudget) {
+        Test-DocumentMemory $exe $scratch
+        return
+    }
+    if ($ReviewPanel) {
+        Test-ReviewPanel $exe $scratch $CaptureDirectory
+        return
+    }
+    if ($DocumentFlows) {
+        Test-DocumentFlows $exe $scratch
+        Test-ContinuousEdit $exe $scratch
+        return
+    }
     $folder = (New-Item -ItemType Directory "$scratch/workspace").FullName
     $profile = (New-Item -ItemType Directory "$scratch/profile").FullName
     $dirty = Join-Path $folder 'Draft.md'
@@ -233,7 +748,7 @@ try {
         [Windows.Forms.SendKeys]::SendWait('{DOWN}{ENTER}')
         [void](Wait-Until {
             $proc.Refresh()
-            if ($proc.MainWindowTitle.StartsWith('Saved 中文.md')) { [SearchProbe]::Find($root, 'STATIC', '磁盘匹配') }
+            $proc.MainWindowTitle.StartsWith('Saved 中文.md') -and (Test-CanvasPaint $root -Highlight)
         } 'Read search did not open a new tab with the rendered result.')
         Write-Host 'PASS: Workspace search accepts arrows, Enter and Escape, preserves Source, Edit and Read, and selects the matching text.'
         if ($CaptureDirectory) {
@@ -265,9 +780,10 @@ try {
                 Test-SearchPaint $root $theme $false $null
                 Write-Host "PASS: $theme search renders readable 队列 highlights and a distinct selection border moved by Down and Up."
             }
-            $search = [SearchProbe]::Focus($root)
+            $search = Wait-Until { [SearchProbe]::Find($root, 'EDIT', '队列', $true) } 'The search field no longer contained the previous query after theme changes.'
             [void][SearchProbe]::Message($search, 0x00B1, [IntPtr]::Zero, [IntPtr](-1))
             [void][SearchProbe]::PutText($search, 0x00C2, [IntPtr]1, 'viewport-check')
+            if ([SearchProbe]::Text($search) -ne 'viewport-check') { throw 'The native search field did not accept the long-list query.' }
             [void](Wait-Until { [SearchProbe]::Find($root, 'STATIC', '90 matches') } 'The long search result list did not load.')
             [Windows.Forms.SendKeys]::SendWait('{DOWN 50}')
             [void](Wait-Until { [SearchProbe]::Find($root, 'UI2Container', 'viewport-check 51') } 'Keyboard navigation did not mount the selected result.')

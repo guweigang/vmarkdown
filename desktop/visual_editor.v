@@ -353,6 +353,11 @@ fn (mut app Desktop) reject_visual_change(before string) {
 }
 
 fn (app &Desktop) restore_visual_selection() {
+	$if windows && desktop_native_document ? {
+		if windows_native_reveal(app, true) {
+			return
+		}
+	}
 	mut selection := ui.TextSelection{}
 	if block := app.preview.visual_blocks[app.visual.active] {
 		position := app.preview.doc.text[block.range.start..block.rendered_position(app.source_caret())].runes().len

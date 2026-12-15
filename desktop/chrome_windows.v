@@ -8,17 +8,136 @@ import ui
 
 fn C.vmd_windows_title_bar(voidptr, bool)
 fn C.vmd_windows_window_icon(voidptr)
+fn C.vmd_windows_observe_document_window(voidptr, fn () bool, fn ())
+fn C.vmd_windows_confirm_discard(voidptr, &u16, &u16) bool
+fn C.vmd_windows_style_menu(voidptr, bool)
+
+fn windows_confirm_discard(title string, text string) bool {
+	wide_title := title.to_wide()
+	wide_text := text.to_wide()
+	defer {
+		unsafe {
+			free(wide_title)
+			free(wide_text)
+		}
+	}
+	return C.vmd_windows_confirm_discard(ui.native_window_handle(), wide_title, wide_text)
+}
+
+fn configure_windows_document_window() {
+	handle := ui.native_window_handle()
+	C.vmd_windows_window_icon(handle)
+	apply_windows_appearance((unsafe { desktop }).preferences.dark())
+	C.vmd_windows_observe_document_window(handle, confirm_workspace_close, windows_system_theme_changed)
+}
+
+fn windows_system_theme_changed() {
+	mut window := unsafe { desktop }
+	if window.preferences.appearance == .system {
+		apply_windows_appearance(window.preferences.dark())
+		window.install_menus()
+	}
+}
+
+fn apply_windows_appearance(dark bool) {
+	C.vmd_windows_title_bar(ui.native_window_handle(), dark)
+	ui.windows_set_dark_scrollbars(dark)
+	ui.request_refresh()
+}
+
+const windows_tab_menu_prefix = 'windows-tab-menu:'
+
+fn (window &DesktopWindow) windows_tab_menus(element ui.Element) ui.Element {
+	mut menu := element.menu.clone()
+	mut box := element.box
+	if element.id.starts_with(tabs_id + ':') {
+		for index, document in window.documents {
+			if element.id != ui.tab_bar_tab_action(tabs_id, document.id) {
+				continue
+			}
+			if index == window.active {
+				box = ui.BoxStyle{ ...box, radius: 6, border_left: 1, border_top: 1 }
+			}
+			for scope in [TabCloseScope.tab, .others, .left, .right] {
+				if window.tab_close_targets(index, scope).len > 0 {
+					label := match scope {
+						.tab { UiText.close_tab }
+						.others { UiText.close_other_tabs }
+						.left { UiText.close_tabs_left }
+						.right { UiText.close_tabs_right }
+					}
+					menu << ui.MenuEntry{
+						id:    windows_tab_menu_prefix + scope.str() + ':' + document.id
+						title: tr(label)
+					}
+				}
+			}
+			if window.can_show_file_in_tree(document) {
+				menu << ui.MenuEntry{
+					id:    windows_tab_menu_prefix + 'show:' + document.id
+					title: tr(.show_file_in_tree)
+				}
+			}
+			break
+		}
+	}
+	if menu.len == element.menu.len && element.children.len == 0 {
+		return element
+	}
+	return ui.Element{
+		...element
+		box:      box
+		menu:     menu
+		children: element.children.map(window.windows_tab_menus(it))
+	}
+}
+
+fn (mut window DesktopWindow) handle_windows_tab_menu(action string) bool {
+	if !action.starts_with(windows_tab_menu_prefix) {
+		return false
+	}
+	command := action.all_after(windows_tab_menu_prefix)
+	id := command.all_after(':')
+	for index, document in window.documents {
+		if document.id != id {
+			continue
+		}
+		match command.all_before(':') {
+			'show' {
+				window.activate_tab(index)
+				window.show_file_in_tree()
+			}
+			'tab' { window.confirm_close_tabs(index, .tab) }
+			'others' { window.confirm_close_tabs(index, .others) }
+			'left' { window.confirm_close_tabs(index, .left) }
+			'right' { window.confirm_close_tabs(index, .right) }
+			else {}
+		}
+		break
+	}
+	return true
+}
 
 fn windows_desktop_theme(base ui.ComponentTheme, dark bool) ui.ComponentTheme {
 	return ui.ComponentTheme{
 		...base
-		background:       if dark { u32(0x202020) } else { u32(0xffffff) }
-		foreground:       if dark { u32(0xf5f5f5) } else { u32(0x1b1b1b) }
-		muted:            if dark { u32(0x272727) } else { u32(0xf5f5f5) }
-		muted_foreground: if dark { u32(0xc5c5c5) } else { u32(0x595959) }
-		border:           if dark { u32(0x3b3b3b) } else { u32(0xe0e0e0) }
-		primary:          if dark { u32(0x60cdff) } else { u32(0x005fb8) }
+		background:         if dark { u32(0x202020) } else { u32(0xffffff) }
+		foreground:         if dark { u32(0xf5f5f5) } else { u32(0x1b1b1b) }
+		muted:              if dark { u32(0x272727) } else { u32(0xf5f5f5) }
+		muted_foreground:   if dark { u32(0xc5c5c5) } else { u32(0x595959) }
+		border:             if dark { u32(0x3b3b3b) } else { u32(0xe0e0e0) }
+		primary:            if dark { u32(0x60cdff) } else { u32(0x005fb8) }
+		primary_foreground: if dark { u32(0x13252d) } else { u32(0xffffff) }
 	}
+}
+
+fn windows_navigation_selection(dark bool) u32 {
+	return if dark { u32(0x363636) } else { u32(0xe8e8e8) }
+}
+
+fn windows_navigation_indicator(height f64, accent u32) ui.Element {
+	return ui.view('', ui.rect(2, (height - 16) / 2, 2, 16),
+		ui.BoxStyle{ bg: accent, radius: 1 }, [])
 }
 
 fn windows_chrome_button(id string, label string, symbol string, frame ui.Rect, selected bool, theme ui.ComponentTheme) ui.Element {
@@ -34,11 +153,30 @@ fn windows_chrome_button(id string, label string, symbol string, frame ui.Rect, 
 			valign:      .middle
 		})
 	} else {
-		icon := if symbol == 'sidebar.left' { 'folder' } else { symbol }
-		content << ui.Element{
-			...ui.image('', 'symbol:' + icon, ui.rect((frame.width - 18) / 2, (frame.height - 18) / 2,
-				18, 18))
-			text_style: ui.TextStyle{ color: color }
+		// Use glyphs shared by the system icon fonts on Windows 10 and 11.
+		glyph := match symbol {
+			'sidebar.left' { '\ue8b7' } // Folder
+			'ellipsis' { '\ue712' }
+			'plus' { '\ue710' }
+			'magnifyingglass' { '\ue721' }
+			'list.bullet' { '\uea37' }
+			'doc.on.doc' { '\ue8c8' }
+			'xmark' { '\ue711' }
+			else { '' }
+		}
+		if glyph != '' {
+			content << ui.label('', glyph, ui.rect(0, 0, frame.width, frame.height), ui.TextStyle{
+				font_family: 'Segoe MDL2 Assets'
+				size:        15
+				color:       color
+				align:       .center
+				valign:      .middle
+			})
+		} else {
+			content << ui.Element{
+				...ui.image('', 'symbol:' + symbol, ui.rect((frame.width - 18) / 2, (frame.height - 18) / 2, 18, 18))
+				text_style: ui.TextStyle{ color: color }
+			}
 		}
 	}
 	if selected {
@@ -46,7 +184,7 @@ fn windows_chrome_button(id string, label string, symbol string, frame ui.Rect, 
 			ui.BoxStyle{ bg: theme.primary, radius: 1 }, [])
 	}
 	return ui.with_tooltip(ui.Element{
-		...ui.button_view(id, frame, ui.BoxStyle{ bg: theme.muted, transparent: !selected, radius: 4 },
+		...ui.button_view(id, frame, ui.BoxStyle{ bg: windows_navigation_selection(desktop_is_dark()), transparent: !selected, radius: 4 },
 			content)
 		accessibility_label: label
 	}, label)
@@ -72,12 +210,16 @@ fn windows_outline_row(index int, label string, frame ui.Rect, indent f64, selec
 	width := math.max(0, frame.width - x - 8)
 	style := ui.TextStyle{ font_family: 'Segoe UI', size: 12, color: color, valign: .middle }
 	text := windows_single_line(label, width, style)
+	mut children := [ui.label('', text, ui.rect(x, 0, width, frame.height), style)]
+	if selected {
+		children << windows_navigation_indicator(frame.height, theme.primary)
+	}
 	return ui.with_tooltip(ui.Element{
 		...ui.button_view('heading:' + index.str(), frame, ui.BoxStyle{
-			bg:          theme.border
+			bg:          windows_navigation_selection(desktop_is_dark())
 			radius:      4
 			transparent: !selected
-		}, [ui.label('', text, ui.rect(x, 0, width, frame.height), style)])
+		}, children)
 		accessibility_label: label
 	}, label)
 }
@@ -94,4 +236,22 @@ fn windows_single_line(text string, width f64, style ui.TextStyle) string {
 		}
 	}
 	return '…'
+}
+
+$if gcboehm ? {
+	fn C.vmd_windows_input_is_idle() bool
+	fn C.vmd_windows_defer_memory_release(voidptr, fn ())
+
+	fn desktop_input_is_idle() bool {
+		$if desktop_native_document ? {
+			if C.vmd_native_document_is_composing() {
+				return false
+			}
+		}
+		return C.vmd_windows_input_is_idle()
+	}
+
+	fn defer_desktop_memory_release(callback fn ()) {
+		C.vmd_windows_defer_memory_release(ui.native_window_handle(), callback)
+	}
 }

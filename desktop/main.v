@@ -8,10 +8,19 @@ const app_name = 'VMarkdown'
 const preview_id = 'document'
 
 fn main() {
+	$if windows && desktop_native_document ? {
+		enable_windows_native_document()
+	}
 	mut window := unsafe { desktop }
 	window.preferences = load_desktop_preferences()
+	window.review_author = window.preferences.review_author
 	window.recent_files = load_recent_files()
 	for path in os.args[1..] {
+		$if windows && desktop_native_document ? {
+			if path == '--native-document' {
+				continue
+			}
+		}
 		if os.is_dir(path) {
 			window.directory.open(path) or { window.empty.set_status(.directory_failed, err.msg()) }
 		} else {
@@ -30,8 +39,7 @@ fn main() {
 			observe_review_clicks()
 			apply_window_appearance(window.preferences.appearance)
 		} $else $if windows {
-			C.vmd_windows_window_icon(ui.native_window_handle())
-			C.vmd_windows_title_bar(ui.native_window_handle(), window.preferences.dark())
+			configure_windows_document_window()
 		}
 		save_recent_files(window.recent_files)
 		window.preferences.follow_appearance()
@@ -62,6 +70,10 @@ fn main() {
 			return
 		}
 		mut app := window.current()
+		if id == outline_scroll_id {
+			app.track_outline_scroll()
+			return
+		}
 		if id == ui.text_view_scroll_id(preview_id) && app.mode != .source {
 			app.track_preview_scroll()
 			if app.mode == .edit && app.table_regions.len > 0 {
@@ -127,6 +139,11 @@ fn run_document_menu_key(event ui.KeyEvent) bool {
 
 fn on_action(action string) {
 	mut window := unsafe { desktop }
+	$if windows {
+		if window.handle_windows_review_author(action) || window.handle_windows_tab_menu(action) {
+			return
+		}
+	}
 	if window.handle_about_action(action) {
 		return
 	}
@@ -159,6 +176,8 @@ fn on_action(action string) {
 			$if macos {
 				chrome := window.visual_edit_chrome(app)
 				app.update_native_visual_edit(window, before, chrome)
+			} $else $if windows {
+				app.update_windows_visual_edit(mut window, before)
 			} $else {
 				app.apply_visual_input(window, before)
 				if app.review.tracking && app.visual.pending_lines == 0 {
@@ -286,6 +305,11 @@ fn on_action(action string) {
 		'save' {
 			if app.mode == .edit {
 				app.capture_view()
+			}
+			$if windows && desktop_native_document ? {
+				if app.mode == .source {
+					windows_native_sync(mut app, false)
+				}
 			}
 			if app.has_saved_suggestions() {
 				app.set_status(.review_changes_saved, '')

@@ -11,6 +11,9 @@ import ui
 
 const max_remote_image_bytes = 24 * 1024 * 1024
 const max_image_requests = 4
+const max_document_remote_images = 32
+const max_cached_remote_images = 128
+const max_pending_remote_images = 64
 
 struct ImageDownload {
 	url  string
@@ -20,6 +23,8 @@ struct ImageDownload {
 struct RemoteImages {
 mut:
 	completed map[string]ui.TextViewImage
+	budget    CacheBudget
+	revision  int
 	requested map[string]bool
 	queue     []string
 	in_flight int
@@ -52,10 +57,7 @@ fn local_image_path(src string, document string) ?string {
 	}
 	if src.to_lower().starts_with('file:') {
 		url := urllib.parse(src) or { return none }
-		if (url.host != '' && url.host.to_lower() != 'localhost') || !os.is_abs_path(url.path) {
-			return none
-		}
-		return os.norm_path(url.path)
+		return local_file_url_path(url)
 	}
 	if !os.is_abs_path(src) {
 		url := urllib.parse(src) or { return none }
@@ -73,9 +75,15 @@ fn local_image_path(src string, document string) ?string {
 fn (mut app Desktop) resolve_images() {
 	mut window := unsafe { desktop }
 	mut resolved := map[string]ui.TextViewImage{}
+	mut remote_count := 0
 	for url in app.preview.image_urls {
 		if remote_image_url(url) {
+			if remote_count >= max_document_remote_images || url.len > 4096 {
+				continue
+			}
+			remote_count++
 			if image := window.remote_images.completed[url] {
+				window.remote_images.budget.touch(url, url.len, max_cached_remote_images, 1024 * 1024)
 				resolved[url] = image
 			} else {
 				window.remote_images.request(url)
@@ -127,7 +135,7 @@ fn size_preview_images(node ui.TextViewNode, images map[string]ui.TextViewImage)
 }
 
 fn (mut images RemoteImages) request(url string) {
-	if url in images.requested {
+	if url in images.requested || images.queue.len >= max_pending_remote_images {
 		return
 	}
 	images.requested[url] = true
@@ -150,10 +158,17 @@ fn (mut images RemoteImages) start_requests() {
 fn collect_remote_images() {
 	mut window := unsafe { desktop }
 	mut images := &window.remote_images
+	revision := images.revision
 	for {
 		select {
 			result := <-images.results {
 				images.completed[result.url] = desktop_image(result.path)
+				for victim in images.budget.touch(result.url, result.url.len, max_cached_remote_images,
+					1024 * 1024) {
+					images.completed.delete(victim)
+					images.requested.delete(victim)
+				}
+				images.revision++
 				images.in_flight--
 			}
 			else {
@@ -162,6 +177,9 @@ fn collect_remote_images() {
 		}
 	}
 	images.start_requests()
+	if images.revision != revision {
+		ui.request_refresh()
+	}
 	if images.in_flight > 0 {
 		ui.after(0.1, collect_remote_images)
 	}

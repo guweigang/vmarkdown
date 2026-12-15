@@ -119,10 +119,14 @@ fn atomic_write_markdown_file_bytes(path string, bytes []u8) ! {
 			os.rm(temporary) or {}
 		}
 	}
-	mode := if attributes := os.stat(path) { int(attributes.mode & 0o777) } else { 0o666 }
 	os.write_file_array(temporary, bytes)!
-	os.chmod(temporary, mode)!
-	os.mv(temporary, path)!
+	$if windows {
+		replace_markdown_file_windows(temporary, path)!
+	} $else {
+		mode := if attributes := os.stat(path) { int(attributes.mode & 0o777) } else { 0o666 }
+		os.chmod(temporary, mode)!
+		os.mv(temporary, path)!
+	}
 }
 
 fn decode_markdown_as(payload []u8, encoding MarkdownEncoding, bom bool, original []u8) !MarkdownFile {

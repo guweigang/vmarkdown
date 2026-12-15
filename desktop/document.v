@@ -49,8 +49,11 @@ fn build_preview(source string) !DesktopPreview {
 }
 
 fn build_preview_document(source string) !DesktopPreview {
+	if source.len > desktop_document_bytes {
+		return error(tr(.document_size_limit))
+	}
 	preview := desktop_preview_html(source)!
-	ast := vmarkdown.parse_with_options(preview.markdown, desktop_parse_options)!
+	ast := vmarkdown.parse_with_limits(preview.markdown, desktop_parse_options, desktop_preview_limits)!
 	source_outline := headings_from_ast(ast)
 	locations := source_outline.filter(!inside_preview_html_block(it.source_offset,
 		it.source_offset, preview.source_blocks))
@@ -180,7 +183,7 @@ fn without_preview_html_blocks(node ui.TextViewNode, blocks []vmarkdown.SourceSp
 
 fn source_headings(source string) ![]OutlineHeading {
 	markdown, _ := project_block_citations(source)
-	return headings_from_ast(vmarkdown.parse_with_options(markdown, desktop_parse_options)!)
+	return headings_from_ast(vmarkdown.parse_with_limits(markdown, desktop_parse_options, desktop_preview_limits)!)
 }
 
 fn headings_from_ast(doc vmarkdown.Document) []OutlineHeading {
@@ -235,52 +238,58 @@ enum DesktopMode {
 @[heap]
 struct Desktop {
 mut:
-	mode_focus_pending  ?ui.TextSelection
-	id                  string
-	untitled_number     int
-	path                string
-	directory_entry     string
-	original            vmarkdown.MarkdownFile
-	source              string
-	preview             DesktopPreview
-	source_outline      []OutlineHeading
-	copied_code_block   ?int
-	reader_layout       ?ReaderLayout
-	blank_reader_layout ?ReaderLayout
-	reader_pages        ReaderPages
-	reader_scroll       ?f64
-	mode                DesktopMode
-	visual              VisualEditor
-	table_menu          ?VisualTableMenu
-	table_regions       []TableMenuRegion
-	table_hover         int = -1
-	slash_menu          ?SlashMenu
-	snippet             ?MarkdownSnippet
-	sidebar_visible     bool = true
-	sidebar_tab         SidebarTab
-	sidebar_offsets     [2]f64
-	outline_resize      SidebarResize
-	status              UiText
-	status_detail       string
-	selected            int = -1
-	preview_y           f64
-	preview_mount_y     f64
-	preview_source      string
-	editor_y            f64
-	editor_mount_y      f64
-	source_editor_view  ?SourceEditorView
-	source_highlight    ?SourceHighlight
-	search_highlight    ?ui.TextViewRange
-	editor_selection    ui.TextSelection
-	source_vertical     ?SourceVerticalTarget
-	reveal_source       bool
-	returns             []ReferencePosition
-	images              map[string]ui.TextViewImage
-	mermaid_images      map[int]ui.TextViewImage
-	mermaid_doc         ui.TextViewDocument
-	image_layout_doc    ui.TextViewDocument
-	review              ReviewPane
-	task_history        PreviewTaskHistory
+	mode_focus_pending      ?ui.TextSelection
+	id                      string
+	untitled_number         int
+	path                    string
+	directory_entry         string
+	original                vmarkdown.MarkdownFile
+	source                  string
+	last_active             u64
+	preview_suspended       bool
+	suspended_blank         ?EditBlankPosition
+	suspended_read_position ?ReaderAnchor
+	preview                 DesktopPreview
+	source_outline          []OutlineHeading
+	copied_code_block       ?int
+	reader_layout           ?ReaderLayout
+	blank_reader_layout     ?ReaderLayout
+	reader_pages            ReaderPages
+	reader_scroll           ?f64
+	mode                    DesktopMode
+	visual                  VisualEditor
+	table_menu              ?VisualTableMenu
+	table_regions           []TableMenuRegion
+	table_hover             int = -1
+	slash_menu              ?SlashMenu
+	snippet                 ?MarkdownSnippet
+	sidebar_visible         bool = true
+	sidebar_tab             SidebarTab
+	sidebar_offsets         [2]f64
+	outline_resize          SidebarResize
+	status                  UiText
+	status_detail           string
+	selected                int = -1
+	preview_y               f64
+	preview_mount_y         f64
+	reader_mount_top        f64
+	reader_mount_bottom     f64
+	preview_source          string
+	editor_y                f64
+	editor_mount_y          f64
+	source_editor_view      ?SourceEditorView
+	source_highlight        ?SourceHighlight
+	search_highlight        ?ui.TextViewRange
+	editor_selection        ui.TextSelection
+	source_vertical         ?SourceVerticalTarget
+	reveal_source           bool
+	returns                 []ReferencePosition
+	images                  map[string]ui.TextViewImage
+	mermaid_images          map[int]ui.TextViewImage
+	mermaid_doc             ui.TextViewDocument
+	image_layout_doc        ui.TextViewDocument
+	review                  ReviewPane
+	task_history            PreviewTaskHistory
 }
 
 fn (app &Desktop) title() string {
@@ -312,7 +321,11 @@ fn (app &Desktop) plain_text() !string {
 
 fn (mut app Desktop) open_document(path string) ! {
 	absolute := os.real_path(path)
-	original := vmarkdown.read_markdown_file(absolute)!
+	original := read_desktop_document(absolute)!
+	app.load_document(absolute, original)!
+}
+
+fn (mut app Desktop) load_document(absolute string, original vmarkdown.MarkdownFile) ! {
 	preview := build_preview(original.text)!
 	app.path = absolute
 	app.reader_pages = ReaderPages{}
@@ -382,6 +395,9 @@ fn (mut app Desktop) replace_preview(preview DesktopPreview) {
 }
 
 fn (mut app Desktop) install_preview(preview DesktopPreview) {
+	app.preview_suspended = false
+	app.suspended_blank = none
+	app.suspended_read_position = none
 	app.copied_code_block = none
 	app.table_menu = none
 	app.visual.vertical_goal = none

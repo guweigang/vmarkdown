@@ -26,10 +26,15 @@ fn outline_width_limits(window_width f64) (f64, f64) {
 
 fn (resize &SidebarResize) outline_width(window_width f64) f64 {
 	minimum, maximum := outline_width_limits(window_width)
+	default_width := $if windows {
+		math.max(248.0, math.min(292.0, window_width * 0.235))
+	} $else {
+		math.min(278.0, window_width * 0.235)
+	}
 	desired := if resize.preferred > 0 {
 		resize.preferred
 	} else {
-		math.min(278.0, window_width * 0.235)
+		default_width
 	}
 	return math.max(minimum, math.min(desired, maximum))
 }

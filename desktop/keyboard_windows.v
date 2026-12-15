@@ -12,6 +12,21 @@ fn discard_windows_text_char(control voidptr, enter bool) {
 }
 
 fn handle_native_text_shortcut(event ui.KeyEvent) {
+	mut window := unsafe { desktop }
+	if window.review_author_open {
+		action := match event.code {
+			.enter, .kp_enter { 'reviewer-name-save' }
+			.escape { 'reviewer-name-cancel' }
+			else { '' }
+		}
+		if action != '' {
+			control := C.vmd_windows_focused_control()
+			C.vmd_windows_discard_char(control, if event.code == .escape { 27 } else { 13 })
+			window.handle_windows_review_author(action)
+			ui.consume_key()
+		}
+		return
+	}
 	if event.ctrl && !event.alt && !event.cmd {
 		control := C.vmd_windows_focused_control()
 		if run_document_menu_key(event) {

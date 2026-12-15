@@ -38,8 +38,12 @@ jobs:
           path: .ci-deps/ui
           persist-credentials: false
       - name: Build, package and launch the extracted executable
+        id: package
         shell: pwsh
         run: ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui -OutputDirectory dist -VerifyRendering
+      - name: Stress-test memory and GUI resources
+        shell: pwsh
+        run: ./desktop/tests/search-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip -MemoryBudget
       - name: Verify native workspace search
         id: search
         shell: pwsh
@@ -51,6 +55,7 @@ jobs:
           path: dist/windows-search-captures/*.png
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         with:
           name: VMarkdown-Desktop-windows-x64
           path: |
@@ -58,6 +63,7 @@ jobs:
             dist/VMarkdown-Desktop-windows-x64.zip.sha256
           if-no-files-found: error
       - name: Capture the Windows app in light and dark
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         id: capture
         shell: pwsh
         run: ./desktop/tests/capture-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip -OutputDirectory dist/windows-captures
@@ -67,3 +73,36 @@ jobs:
           name: VMarkdown-Desktop-windows-captures
           path: dist/windows-captures/*.png
           if-no-files-found: warn
+      - name: Verify native file, save, close and language flows
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        shell: pwsh
+        run: ./desktop/tests/search-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip -DocumentFlows
+
+  windows-unit:
+    name: Windows desktop unit tests (${{ matrix.shard }})
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - name: Disable line ending conversion
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - uses: ./.github/actions/setup-pinned-v
+      - name: Check out vlang/ui
+        uses: actions/checkout@v4
+        with:
+          repository: vlang/ui
+          ref: e48e1a328f4a82eb617dde71e12e0aefd5292ecb
+          path: .ci-deps/ui
+          persist-credentials: false
+      - name: Run the desktop unit test shard
+        shell: pwsh
+        run: >-
+          ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui
+          -OutputDirectory dist -VerifyDesktopTests -TestShard ${{ matrix.shard }} -TestShardCount 4
