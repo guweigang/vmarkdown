@@ -1,4 +1,4 @@
-name: Windows rapid scrollbar baseline
+name: Windows rapid scrollbar comparison
 on:
   push:
     branches: [codex/windows-native-document-replay]
@@ -18,13 +18,23 @@ jobs:
           ref: 00be6f1c3db53869d2ab4cc5c637e716b562cd8d
           path: vhttpd-fixture
           persist-credentials: false
+      - name: Wait for the candidate package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for ($attempt = 0; $attempt -lt 60; $attempt++) {
+            $names = gh api repos/${{ github.repository }}/actions/runs/49527311066/artifacts --jq '.artifacts[].name'
+            if ($names -contains 'VMarkdown-Desktop-windows-native-experiment') { exit 0 }
+            Start-Sleep -Seconds 4
+          }
+          throw 'The candidate package did not become available.'
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 49522808013
+          run-id: 49527311066
           name: VMarkdown-Desktop-windows-native-experiment
           path: package
-      - run: ./desktop/tests/capture-windows.ps1 -Archive package/VMarkdown-Desktop-windows-x64.zip -OutputDirectory captures -FastDragOnly -ScrollFixture vhttpd-fixture/README.md
+      - run: ./desktop/tests/capture-windows.ps1 -Archive package/VMarkdown-Desktop-windows-x64.zip -OutputDirectory captures -FastDragOnly -FallbackOnly -ScrollFixture vhttpd-fixture/README.md
       - uses: actions/upload-artifact@v4
         if: always()
         with:

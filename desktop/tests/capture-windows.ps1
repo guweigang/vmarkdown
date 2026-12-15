@@ -115,6 +115,15 @@ public static class WindowCapture {
         return name.ToString();
     }
     public static int ScrollPosition(IntPtr window) { return VerticalScroll(window).Pos; }
+    public static int TallestPaintSurface(IntPtr viewport) {
+        int maximum = 0;
+        for (var window = GetWindow(viewport, 5); window != IntPtr.Zero; window = GetWindow(window, 2)) {
+            if (IsWindowVisible(window) && GetWindowRect(window, out var rect) && rect.Right > rect.Left)
+                maximum = Math.Max(maximum, rect.Bottom - rect.Top);
+        }
+        return maximum;
+    }
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint relation);
     public static int ScrollTrackPosition(IntPtr window) { return VerticalScroll(window).Track; }
     public static IntPtr PointerWindow(int x, int y) { return WindowFromPoint(new Point {X = x, Y = y}); }
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
@@ -292,6 +301,12 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
   $previous = [WindowCapture]::ScrollPosition($scroll)
   $mismatches = 0
   $compared = 0
+  $viewport = [WindowCapture]::Viewport($scroll)
+  $maxSurface = 4 * ($viewport.Bottom - $viewport.Top)
+  $surface = [WindowCapture]::TallestPaintSurface($scroll)
+  if (!$expectedClass -and $surface -gt $maxSurface) {
+    throw "$label uses a $surface px content HWND for a $($viewport.Bottom - $viewport.Top) px viewport."
+  }
   $far = $false
   $samples = [Collections.Generic.List[double]]::new()
   [WindowCapture]::MovePointer($x, $y)
@@ -342,8 +357,8 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
             continue
           }
           $compared++
-          if ($compared -eq 1 -or ($position -gt 32768 -and !(Test-Path "$out/$label-deep.png"))) {
-            $before.Save("$out/$label-deep.png")
+          if ($position -gt 32768) {
+            $before.Save("$out/$label-$position.png")
           }
           if ((Get-BitmapDigest $before) -ne (Get-BitmapDigest $after)) {
             $before.Save("$out/$label-$position-dragging.png")
