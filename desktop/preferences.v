@@ -140,7 +140,7 @@ fn (mut window DesktopWindow) handle_preferences(action string) bool {
 	$if macos {
 		apply_window_appearance(window.preferences.appearance)
 	} $else $if windows {
-		C.vmd_windows_title_bar(ui.native_window_handle(), window.preferences.dark())
+		apply_windows_appearance(window.preferences.dark())
 	}
 	window.preferences.follow_appearance()
 	if window.about_open {

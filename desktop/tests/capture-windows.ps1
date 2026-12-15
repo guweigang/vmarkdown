@@ -100,6 +100,12 @@ public static class WindowCapture {
     }
     public static int ScrollPosition(IntPtr window) { return VerticalScroll(window).Pos; }
     public static void ScrollToTop(IntPtr window) { SendMessageW(window, 0x115, (UIntPtr)6, IntPtr.Zero); }
+    public static Rect ScrollBarBounds(IntPtr window) {
+        var info = new ScrollBarInfo { Size = (uint)Marshal.SizeOf<ScrollBarInfo>() };
+        if (!GetScrollBarInfo(window, -5, ref info))
+            throw new InvalidOperationException("Native vertical scrollbar not found.");
+        return info.Bounds;
+    }
     public static Rect Thumb(IntPtr window) {
         var info = new ScrollBarInfo { Size = (uint)Marshal.SizeOf<ScrollBarInfo>() };
         if (!GetScrollBarInfo(window, -5, ref info) || info.ThumbBottom <= info.ThumbTop)
@@ -193,6 +199,19 @@ function Test-DocumentThumbDrag([IntPtr]$root, [string]$theme, [string]$mode, [s
   if ($scroll -eq [IntPtr]::Zero) { throw 'The long document has no native scrollbar.' }
   [WindowCapture]::ScrollToTop($scroll)
   Start-Sleep -Milliseconds 400
+  if ($theme -eq 'dark') {
+    $bar = [WindowCapture]::ScrollBarBounds($scroll)
+    $sample = [Drawing.Bitmap]::new(1, 1)
+    $brush = [Drawing.Graphics]::FromImage($sample)
+    try {
+      $brush.CopyFromScreen([int](($bar.Left + $bar.Right) / 2),
+        [int](($bar.Top + 3 * $bar.Bottom) / 4), 0, 0, $sample.Size)
+      $track = $sample.GetPixel(0, 0)
+      if ($track.R -gt 75 -or $track.G -gt 75 -or $track.B -gt 75) {
+        throw "The native scrollbar track is still light in dark $mode."
+      }
+    } finally { $brush.Dispose(); $sample.Dispose() }
+  }
   $thumb = [WindowCapture]::Thumb($scroll)
   $x = [int](($thumb.Left + $thumb.Right) / 2)
   $y = [int](($thumb.Top + $thumb.Bottom) / 2)

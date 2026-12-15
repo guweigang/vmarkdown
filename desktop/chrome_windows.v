@@ -26,16 +26,21 @@ fn windows_confirm_discard(title string, text string) bool {
 fn configure_windows_document_window() {
 	handle := ui.native_window_handle()
 	C.vmd_windows_window_icon(handle)
-	C.vmd_windows_title_bar(handle, (unsafe { desktop }).preferences.dark())
+	apply_windows_appearance((unsafe { desktop }).preferences.dark())
 	C.vmd_windows_observe_document_window(handle, confirm_workspace_close, windows_system_theme_changed)
 }
 
 fn windows_system_theme_changed() {
 	window := unsafe { desktop }
 	if window.preferences.appearance == .system {
-		C.vmd_windows_title_bar(ui.native_window_handle(), window.preferences.dark())
-		ui.request_refresh()
+		apply_windows_appearance(window.preferences.dark())
 	}
+}
+
+fn apply_windows_appearance(dark bool) {
+	C.vmd_windows_title_bar(ui.native_window_handle(), dark)
+	ui.windows_set_dark_scrollbars(dark)
+	ui.request_refresh()
 }
 
 const windows_tab_menu_prefix = 'windows-tab-menu:'
