@@ -8,6 +8,7 @@
 #include "Scintilla.h"
 
 #define VMD_DOCUMENT_EVENT (WM_APP + 218)
+#define VMD_DOCUMENT_MOUNT (WM_APP + 219)
 
 typedef void (*VmdNativeDocumentEvent)(int);
 typedef bool (*VmdNativeDocumentKey)(int, bool, bool, bool);
@@ -17,6 +18,36 @@ static HWND vmd_document_host, vmd_document_source, vmd_document_rich, vmd_docum
 static HMODULE vmd_scintilla_module, vmd_richedit_module;
 static int vmd_document_quiet, vmd_document_composing, vmd_document_pending;
 static WPARAM vmd_document_suppress_char;
+static HWND vmd_document_root;
+static void (*vmd_document_mount)(void);
+static bool vmd_document_mount_pending;
+
+static LRESULT CALLBACK vmd_native_document_root_proc(HWND window, UINT message, WPARAM wparam,
+		LPARAM lparam, UINT_PTR id, DWORD_PTR data) {
+	(void)data;
+	if (message == VMD_DOCUMENT_MOUNT) {
+		vmd_document_mount_pending = false;
+		vmd_document_mount();
+		return 0;
+	}
+	if (message == WM_NCDESTROY && vmd_document_root == window) {
+		vmd_document_root = NULL;
+		vmd_document_mount_pending = false;
+		RemoveWindowSubclass(window, vmd_native_document_root_proc, id);
+	}
+	return DefSubclassProc(window, message, wparam, lparam);
+}
+
+static inline void vmd_native_document_schedule(void *root, void (*mount)(void)) {
+	HWND window = (HWND)root;
+	if (!window || vmd_document_mount_pending) return;
+	if (vmd_document_root != window) {
+		if (!SetWindowSubclass(window, vmd_native_document_root_proc, 34, 0)) return;
+		vmd_document_root = window;
+	}
+	vmd_document_mount = mount;
+	vmd_document_mount_pending = PostMessageW(window, VMD_DOCUMENT_MOUNT, 0, 0) != 0;
+}
 
 static inline LRESULT vmd_scintilla(UINT message, WPARAM first, LPARAM second) {
 	return SendMessageW(vmd_document_source, message, first, second);
@@ -141,11 +172,16 @@ static inline bool vmd_native_document_bind(void *host, int mode, bool read_only
 	vmd_scintilla(SCI_SETMARGINTYPEN, 0, SC_MARGIN_NUMBER);
 	SendMessageW(vmd_document_rich, EM_SETREADONLY, mode == 2, 0);
 	SendMessageW(vmd_document_rich, EM_SETBKGNDCOLOR, 0, background);
-	RECT client;
+	RECT client, current;
 	GetClientRect(window, &client);
 	if (IsWindowVisible(other)) ShowWindow(other, SW_HIDE);
-	SetWindowPos(target, NULL, 0, 0, client.right, client.bottom,
-		SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+	if (!IsWindowVisible(target) || !GetWindowRect(target, &current)
+		|| current.right - current.left != client.right
+		|| current.bottom - current.top != client.bottom) {
+		SetWindowPos(target, NULL, 0, 0, client.right, client.bottom,
+			SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+		InvalidateRect(window, NULL, TRUE);
+	}
 	vmd_document_quiet--;
 	return true;
 }
