@@ -14,7 +14,7 @@ static inline void ui2_document_validate(void *window) {
 	ValidateRect((HWND)window, NULL);
 }
 
-static inline void ui2_document_paint(void *window, unsigned int background, ui2_document_draw_fn draw) {
+static inline void ui2_document_paint(void *window, unsigned int background, unsigned long long revision, ui2_document_draw_fn draw) {
 	HWND hwnd = (HWND)window;
 	PAINTSTRUCT paint;
 	HDC target = BeginPaint(hwnd, &paint);
@@ -30,6 +30,7 @@ static inline void ui2_document_paint(void *window, unsigned int background, ui2
 		SetBkMode(dc, TRANSPARENT);
 		ui2_win_fill_background(dc, &client, background, 0);
 		int document_offset = draw(window, dc, client.right, client.bottom);
+		int presented = 0;
 		if (buffered) {
 			int saved = SaveDC(target);
 			for (HWND child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
@@ -42,14 +43,19 @@ static inline void ui2_document_paint(void *window, unsigned int background, ui2
 					ExcludeClipRect(target, bounds.left, bounds.top, bounds.right, bounds.bottom);
 				}
 			}
-			if (BitBlt(target, 0, 0, client.right, client.bottom, buffer, 0, 0, SRCCOPY) && document_offset >= 0) {
-				SetPropW(hwnd, L"UI2DocumentPresentedOffset", (HANDLE)(INT_PTR)(document_offset + 1));
-			}
+			presented = BitBlt(target, 0, 0, client.right, client.bottom, buffer, 0, 0, SRCCOPY);
 			if (saved != 0) RestoreDC(target, saved);
 			SelectObject(buffer, old);
 		}
 		if (bitmap != NULL) DeleteObject(bitmap);
 		if (buffer != NULL) DeleteDC(buffer);
+		EndPaint(hwnd, &paint);
+		ui2_win_paint_dark_scrollbars(hwnd);
+		if (presented && document_offset >= 0) {
+			SetPropW(hwnd, L"UI2DocumentPresentedOffset", (HANDLE)(INT_PTR)(document_offset + 1));
+			SetPropW(hwnd, L"UI2DocumentPresentedScene", (HANDLE)(UINT_PTR)revision);
+		}
+		return;
 	}
 	EndPaint(hwnd, &paint);
 }
