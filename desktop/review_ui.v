@@ -517,19 +517,21 @@ fn review_card_actions(entry ReviewEntry, can_accept bool, width f64, y f64, the
 
 fn review_card_text(text string, x f64, y f64, width f64, style ui.TextStyle) ui.Element {
 	lines := ui.wrap_text_to_width(text, style, math.max(1, width))
+	line_height := $if windows { 22.0 } $else { 17.0 }
 	mut rows := []ui.Element{cap: lines.len}
 	for i, line in lines {
 		if line != '' {
-			rows << ui.label('', line, ui.rect(0, f64(i) * 17, width, 17), style)
+			rows << ui.label('', line, ui.rect(0, f64(i) * line_height, width, line_height), style)
 		}
 	}
-	return ui.view('', ui.rect(x, y, width, f64(lines.len) * 17), ui.BoxStyle{ transparent: true },
+	return ui.view('', ui.rect(x, y, width, f64(lines.len) * line_height), ui.BoxStyle{ transparent: true },
 		rows)
 }
 
 fn review_card_diff(before string, after string, frame ui.Rect, theme ui.ComponentTheme, dark bool) ui.Element {
 	mut children := []ui.Element{}
 	mut y := 4.0
+	line_height := $if windows { 22.0 } $else { 18.0 }
 	for i, passage in [before, after] {
 		if passage == '' {
 			continue
@@ -540,9 +542,9 @@ fn review_card_diff(before string, after string, frame ui.Rect, theme ui.Compone
 		} else {
 			if dark { u32(0x9cd3ae) } else { u32(0x2d7051) }
 		}
-		children << ui.label('', if removed { '−' } else { '+' }, ui.rect(6, y, 16, 18),
+		children << ui.label('', if removed { '−' } else { '+' }, ui.rect(6, y, 16, line_height),
 			ui.TextStyle{ size: 12, bold: true, color: color, align: .center })
-		children << ui.with_tooltip(ui.label('', passage, ui.rect(24, y, frame.width - 31, 18),
+		children << ui.with_tooltip(ui.label('', passage, ui.rect(24, y, frame.width - 31, line_height),
 			ui.TextStyle{
 				size:  12
 				color: if removed {
@@ -552,7 +554,7 @@ fn review_card_diff(before string, after string, frame ui.Rect, theme ui.Compone
 				}
 			}),
 			passage)
-		y += 20
+		y += line_height + 2
 	}
 	diff_frame := ui.rect(frame.x, frame.y, frame.width, y + 4)
 	$if windows {
@@ -611,6 +613,9 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 		name_width := math.max(0, row_width - 43 - locate_width)
 		metadata := if state == '' { title } else { '${title} · ${state}' }
 		name_x := $if windows { 40.0 } $else { 32.0 }
+		name_height := $if windows { 20.0 } $else { 17.0 }
+		metadata_y := $if windows { 28.0 } $else { 24.0 }
+		metadata_height := $if windows { 18.0 } $else { 14.0 }
 		mut children := []ui.Element{}
 		$if windows {
 			children << ui.view('review-icon-background', ui.rect(8, 6, 23, 23),
@@ -618,9 +623,9 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 		}
 		children << [
 			review_card_icon(entry.kind, dark),
-			ui.with_tooltip(ui.label('', entry.author, ui.rect(name_x, 7, math.max(0, name_width - (name_x - 32)), 17),
+			ui.with_tooltip(ui.label('', entry.author, ui.rect(name_x, 7, math.max(0, name_width - (name_x - 32)), name_height),
 				ui.TextStyle{ size: 12, bold: true, color: theme.foreground }), entry.author),
-			ui.with_tooltip(ui.label('', metadata, ui.rect(name_x, 24, row_width - name_x - 11, 14),
+			ui.with_tooltip(ui.label('', metadata, ui.rect(name_x, metadata_y, row_width - name_x - 11, metadata_height),
 				ui.TextStyle{ size: 10.5, color: theme.muted_foreground }), metadata),
 		]
 		if can_locate {
@@ -629,7 +634,9 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 				ui.BoxStyle{ transparent: true }, ui.TextStyle{ size: 11, color: theme.primary })
 		}
 		content_width := math.max(0.0, row_width - 24)
-		mut content_y := 45.0
+		mut content_y := $if windows { 52.0 } $else { 45.0 }
+		quote_height := $if windows { 20.0 } $else { 17.0 }
+		reply_height := $if windows { 20.0 } $else { 16.0 }
 		if entry.kind == .replacement {
 			before, after := review_replacement_caption(entry)
 			diff := review_card_diff(before, after, ui.rect(12, content_y, content_width, 0), theme, dark)
@@ -638,9 +645,9 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 		} else {
 			children << ui.view('', ui.rect(13, content_y + 2, 2, 13),
 				ui.BoxStyle{ bg: review_accent(entry.kind, dark), opacity: 0.55, radius: 1 }, [])
-			children << ui.with_tooltip(ui.label('', entry.anchor.exact, ui.rect(19, content_y, content_width - 7, 17),
+			children << ui.with_tooltip(ui.label('', entry.anchor.exact, ui.rect(19, content_y, content_width - 7, quote_height),
 				ui.TextStyle{ size: 11, color: theme.muted_foreground }), entry.anchor.exact)
-			content_y += 20
+			content_y += quote_height + 3
 			if entry.kind == .comment && entry.message != '' {
 				body := review_card_text(entry.message, 12, content_y + 2, content_width,
 					ui.TextStyle{ size: 13, color: theme.foreground })
@@ -650,9 +657,9 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 		}
 		for reply in entry.replies {
 			content_y += 9
-			children << ui.label('', reply.author, ui.rect(23, content_y, row_width - 61, 16),
+			children << ui.label('', reply.author, ui.rect(23, content_y, row_width - 61, reply_height),
 				ui.TextStyle{ size: 11, bold: true, color: theme.muted_foreground })
-			body := review_card_text(reply.text, 23, content_y + 16, content_width - 11,
+			body := review_card_text(reply.text, 23, content_y + reply_height, content_width - 11,
 				ui.TextStyle{ size: 12, color: theme.foreground })
 			children << body
 			children << ui.view('', ui.rect(13, content_y + 2, 1, body.frame.height + 11),
@@ -663,7 +670,7 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 					ui.TextStyle{ size: 12, color: theme.muted_foreground })
 				accessibility_label: tr(.review_delete_reply)
 			}, tr(.review_delete_reply))
-			content_y += 16 + body.frame.height
+			content_y += reply_height + body.frame.height
 		}
 		children << review_card_actions(entry, can_locate && entry.kind == .replacement, row_width,
 			content_y + 7, theme)
@@ -708,11 +715,14 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 					layers << ui.Element{
 						...ui.view('', ui.rect(1, 1, row_width - 2, card_height - 2), ui.BoxStyle{
 							gradient: ui.linear_gradient(90,
-								ui.GradientStop{ color: color, opacity: if dark {
-									0.11
-								} else {
-									0.045
-								} },
+								ui.GradientStop{
+									color:   color
+									opacity: if dark {
+										0.11
+									} else {
+										0.045
+									}
+								},
 								ui.GradientStop{
 									color:    color
 									position: 1
@@ -767,13 +777,15 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 	}
 	section_width := math.max(0, (width - 28) / 3)
 	section_height := $if windows { 30.0 } $else { ui.tab_bar_height(.pill, .small) }
+	section_font := $if windows { 10.5 } $else { 12.0 }
+	short_comments := $if windows { width < 214 } $else { width < 190 }
 	tab_theme := sidebar_tab_theme(theme)
 	mut controls := []ui.Element{cap: 4}
 	for i, section in [ReviewSection.revisions, .comments, .marks] {
 		caption := match section {
 			.revisions { UiText.review_section_revisions }
 			.comments {
-				if width < 190 {
+				if short_comments {
 					UiText.review_section_comments_short
 				} else {
 					UiText.review_section_comments
@@ -787,7 +799,7 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 				ui.rect(10 + i * (section_width + 4), 2, section_width, section_height),
 				ui.BoxStyle{ bg: tab_theme.primary, radius: section_height / 2, transparent: !selected },
 				ui.TextStyle{
-					size:  12
+					size:  section_font
 					align: .center
 					color: if selected {
 						tab_theme.primary_foreground

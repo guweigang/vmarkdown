@@ -48,7 +48,7 @@ fn windows_surface_button(button ui.Element, box ui.BoxStyle, color u32, selecte
 fn windows_review_section(button ui.Element, selected bool, theme ui.ComponentTheme) ui.Element {
 	palette := windows_review_palette(desktop_is_dark())
 	return if selected {
-		windows_surface_button(button, windows_panel_box(palette.selected, theme.primary, 4),
+		windows_surface_button(button, windows_panel_box(palette.selected, palette.border, 4),
 			theme.foreground, true)
 	} else {
 		windows_surface_button(button, windows_panel_box(palette.card, palette.border, 4),
