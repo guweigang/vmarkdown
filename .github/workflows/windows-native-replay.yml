@@ -15,60 +15,6 @@ jobs:
         with:
           name: VMarkdown-Desktop-windows-native-experiment
           path: dist
-          run-id: 49516412697
+          run-id: 49519391349
           github-token: ${{ github.token }}
-      - name: Capture the initial window without invoking the editor
-        shell: pwsh
-        run: |
-          Expand-Archive dist/VMarkdown-Desktop-windows-x64.zip dist/probe
-          $fixture = "$PWD/dist/probe/native.md"
-          [IO.File]::WriteAllText($fixture, "# Heading 📗`r`n`r`n| Left | Right |`r`n| --- | --- |`r`n| one | cell |`r`n")
-          $exe = "$PWD/dist/probe/VMarkdown-Desktop-windows-x64/VMarkdown-Desktop.exe"
-          $process = Start-Process $exe -ArgumentList ('--native-document "' + $fixture + '"') -PassThru
-          try {
-            Start-Sleep -Seconds 3
-            $process.Refresh()
-            Write-Host "Main window: $($process.MainWindowHandle), title: $($process.MainWindowTitle), responding: $($process.Responding)"
-            Add-Type -TypeDefinition @'
-            using System;
-            using System.Text;
-            using System.Runtime.InteropServices;
-            public static class ProbeTree {
-                [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L,T,R,B; }
-                delegate bool Visitor(IntPtr h,IntPtr d);
-                [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h,Visitor v,IntPtr d);
-                [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder s,int n);
-                [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect r);
-                [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-                [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h,int n);
-                [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
-                [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr h,uint m,IntPtr w,IntPtr l,uint f,uint t,out UIntPtr r);
-                public static void Show(IntPtr root) {
-                    EnumChildWindows(root,(h,d)=>{
-                        var name = new StringBuilder(128);
-                        GetClassName(h,name,128);
-                        var tag = name.ToString();
-                        if (tag != "UI2Container" && tag != "Scintilla" && !tag.StartsWith("RichEdit",StringComparison.OrdinalIgnoreCase)) return true;
-                        Rect rect;GetWindowRect(h,out rect);
-                        UIntPtr result;var ok = SendMessageTimeoutW(h,0xE,IntPtr.Zero,IntPtr.Zero,2,300,out result);
-                        Console.WriteLine($"{tag} {h} parent={GetParent(h)} vis={IsWindowVisible(h)} {rect.L},{rect.T},{rect.R},{rect.B} len={result} ok={ok} readonly={(GetWindowLongPtrW(h,-16).ToInt64() & 0x800) != 0}");
-                        return true;
-                    },IntPtr.Zero);
-                }
-            }
-          '@
-            [ProbeTree]::Show($process.MainWindowHandle)
-            Add-Type -AssemblyName System.Drawing
-            $image = New-Object Drawing.Bitmap 1100, 760
-            $graphics = [Drawing.Graphics]::FromImage($image)
-            try {
-              $graphics.CopyFromScreen(0,0,0,0,$image.Size)
-              $image.Save("$PWD/dist/startup.png",[Drawing.Imaging.ImageFormat]::Png)
-            } finally { $graphics.Dispose(); $image.Dispose() }
-          } finally { if (!$process.HasExited) { Stop-Process -Id $process.Id -Force } }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: native-window-diagnostics
-          path: dist/*.png
-          if-no-files-found: ignore
+      - run: ./desktop/tests/native-document-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip
