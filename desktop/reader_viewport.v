@@ -23,7 +23,13 @@ fn reader_viewport(layout ui.TextViewLayout, offset f64, height f64) ui.TextView
 
 fn (mut app Desktop) track_preview_scroll() {
 	if app.reader_scroll != none {
-		return
+		$if windows {
+			// Win32 only reports user scrolling here. An offset queued while
+			// measuring a page must not override a newer thumb position.
+			app.reader_scroll = none
+		} $else {
+			return
+		}
 	}
 	app.preview_y = ui.scroll_offset(ui.text_view_scroll_id(preview_id))
 	height := app.content_frame(ui.bounds()).height
