@@ -32,7 +32,11 @@ function Wait-Until([scriptblock]$Condition, [string]$Failure) {
     $end = [DateTime]::UtcNow.AddSeconds(12)
     do {
         $value = & $Condition
-        if ($value) { return $value }
+        if ($value -is [IntPtr]) {
+            if ($value -ne [IntPtr]::Zero) { return $value }
+        } elseif ($value) {
+            return $value
+        }
         Start-Sleep -Milliseconds 75
     } while ([DateTime]::UtcNow -lt $end)
     throw $Failure
