@@ -8,7 +8,11 @@ permissions:
   actions: read
 jobs:
   pinyin:
-    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -37,6 +41,7 @@ jobs:
             if (!$app.HasExited) { Stop-Process -Id $app.Id -Force }
           }
       - name: Discover and install the actual Microsoft Pinyin input service
+        timeout-minutes: 6
         shell: pwsh
         run: |
           Get-WinUserLanguageList | Format-List LanguageTag, InputMethodTips
@@ -60,5 +65,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pinyin-screenshots
+          name: pinyin-screenshots-${{ matrix.runner }}
           path: ime-screenshots
