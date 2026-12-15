@@ -6,7 +6,7 @@ $if !ui_custom_rendering ? {
 	fn C.ui2_document_validate(voidptr)
 	fn C.ui2_win_canvas_dpi(voidptr) u32
 	fn C.ui2_document_use_buffer(voidptr)
-	fn C.ui2_document_paint(voidptr, u32, fn (voidptr, voidptr, int, int))
+	fn C.ui2_document_paint(voidptr, u32, fn (voidptr, voidptr, int, int) int)
 	fn C.ui2_document_push_clip(voidptr, int, int, int, int) int
 	fn C.ui2_document_pop_clip(voidptr, int)
 	fn C.ui2_document_box(voidptr, int, int, int, int, u32, f64, int, f64, u32, f64, f64, f64, f64, &C.ui2_win_shape)
@@ -172,10 +172,10 @@ $if !ui_custom_rendering ? {
 		C.ui2_document_pop_clip(dc, saved)
 	}
 
-	fn windows_draw_canvas(hwnd voidptr, dc voidptr, width int, height int) {
+	fn windows_draw_canvas(hwnd voidptr, dc voidptr, width int, height int) int {
 		st := windows_state()
-		key := st.handle_keys[windows_handle_id(hwnd)] or { return }
-		scene := st.document_canvases[key] or { return }
+		key := st.handle_keys[windows_handle_id(hwnd)] or { return -1 }
+		scene := st.document_canvases[key] or { return -1 }
 		requested := f64(st.scroll_positions[key] or { 0 })
 		// A large jump can arrive before the next page has been laid out. Paint
 		// the last complete page until the replacement scene is ready.
@@ -187,6 +187,7 @@ $if !ui_custom_rendering ? {
 		for child in scene.children {
 			windows_canvas_draw(hwnd, dc, child, 0, -offset, rect(0, 0, width, height))
 		}
+		return int(offset)
 	}
 
 	// Keep native action, focus, accessibility and horizontal scrollbar targets.

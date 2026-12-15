@@ -31,7 +31,7 @@
  		if el.kind == .scroll {
  			x_position, position := windows_layout_scroll(hwnd, el, key)
 -			windows_render_children(hwnd, el.children, key, -x_position, -position, mut active)
-+			mut children := el.children
++			mut children := el.children.clone()
 +			if el.children[0].key == windows_canvas_scene_key {
 +				scene := el.children[0]
 +				C.ui2_document_use_buffer(hwnd)

@@ -354,8 +354,12 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 	}
 	layers << selection_targets(visible, inset, app.mode == .edit)
 	$if windows {
+		mut native := editor.clone()
+		if active != none {
+			native << draw_review_marks(decorations.filter(it.deletion), visible, inset, colors, dark)
+		}
 		return ui.windows_document_scroll(ui.text_view_scroll_id(preview_id), frame,
-			theme.background, lay.height, app.preview_mount_y, selection_hit_id, layers, editor)
+			theme.background, lay.height, app.preview_mount_y, selection_hit_id, layers, native)
 	}
 	layers << editor
 	$if !macos {

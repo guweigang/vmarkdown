@@ -8,7 +8,7 @@ static inline void ui2_document_use_buffer(void *window) {
 	if (style & WS_EX_COMPOSITED) SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & ~WS_EX_COMPOSITED);
 }
 
-typedef void (*ui2_document_draw_fn)(void *, void *, int, int);
+typedef int (*ui2_document_draw_fn)(void *, void *, int, int);
 
 static inline void ui2_document_validate(void *window) {
 	ValidateRect((HWND)window, NULL);
@@ -29,7 +29,7 @@ static inline void ui2_document_paint(void *window, unsigned int background, ui2
 		HDC dc = buffered ? buffer : target;
 		SetBkMode(dc, TRANSPARENT);
 		ui2_win_fill_background(dc, &client, background, 0);
-		draw(window, dc, client.right, client.bottom);
+		int document_offset = draw(window, dc, client.right, client.bottom);
 		if (buffered) {
 			int saved = SaveDC(target);
 			for (HWND child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
@@ -42,7 +42,9 @@ static inline void ui2_document_paint(void *window, unsigned int background, ui2
 					ExcludeClipRect(target, bounds.left, bounds.top, bounds.right, bounds.bottom);
 				}
 			}
-			BitBlt(target, 0, 0, client.right, client.bottom, buffer, 0, 0, SRCCOPY);
+			if (BitBlt(target, 0, 0, client.right, client.bottom, buffer, 0, 0, SRCCOPY) && document_offset >= 0) {
+				SetPropW(hwnd, L"UI2DocumentPresentedOffset", (HANDLE)(INT_PTR)(document_offset + 1));
+			}
 			if (saved != 0) RestoreDC(target, saved);
 			SelectObject(buffer, old);
 		}
