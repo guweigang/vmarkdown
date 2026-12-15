@@ -189,6 +189,29 @@ function Test-DocumentFlows($Executable, $Scratch) {
                 [SearchProbe]::Find($root, 'UI2Container', 'Read', $true) -ne [IntPtr]::Zero
         } 'The English footer and View menu did not update together.')
         Write-Host 'PASS: Windows updates the footer and native View menu when switching Chinese and English.'
+
+        [Windows.Forms.SendKeys]::SendWait('^3')
+        $source = Wait-Until {
+            $h = [SearchProbe]::Focus($root)
+            if ([SearchProbe]::Text($h).Contains('# File audit')) { $h }
+        } 'Source did not restore focus before starting review.'
+        $end = [SearchProbe]::Text($source).Length
+        [void][SearchProbe]::Message($source, 0x00B1, [IntPtr]$end, [IntPtr]$end)
+        if (![SearchProbe]::ActivateMenu($root, 'Review', 'Track Changes')) { throw 'Track Changes was missing.' }
+        $editor = Wait-Until {
+            $h = [SearchProbe]::Focus($root)
+            $text = [SearchProbe]::Text($h)
+            if ($text.StartsWith('Original paragraph.') -and $text.Contains('中文 0.3.0.')) { $h }
+        } 'Track Changes did not enter Edit at the selected paragraph.'
+        $end = [SearchProbe]::Text($editor).Length
+        [void][SearchProbe]::Message($editor, 0x00B1, [IntPtr]$end, [IntPtr]$end)
+        [void][SearchProbe]::PutText($editor, 0x00C2, [IntPtr]1, ' Reviewed.')
+        if (![SearchProbe]::ActivateMenu($root, 'Review', 'Show Review')) { throw 'Show Review was missing.' }
+        $accept = Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Accept', $true) } 'The tracked edit did not appear as a pending revision.'
+        if ((Get-Content -LiteralPath $fixture -Raw).Replace("`r`n", "`n") -ne $saved) { throw 'Pending review wrote directly to the Markdown file.' }
+        [void][SearchProbe]::Message($accept, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        [void](Wait-Until { (Get-Content -LiteralPath $fixture -Raw).Replace("`r`n", "`n") -eq ($saved + ' Reviewed.') } 'Accept did not write the tracked change to the Markdown file.')
+        Write-Host 'PASS: A pending Windows revision leaves Markdown intact until accepted.'
     } finally {
         if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
             Stop-Process -InputObject $proc -Force

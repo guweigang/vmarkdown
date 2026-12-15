@@ -12,8 +12,10 @@ fn local_file_url_path(url urllib.URL) ?string {
 	if url.host != '' && url.host.to_lower() != 'localhost' {
 		return none
 	}
-	if url.user != none {
-		return none
+	if user := url.user {
+		if user.username != '' || user.password_set {
+			return none
+		}
 	}
 	mut path := url.path
 	$if windows {
