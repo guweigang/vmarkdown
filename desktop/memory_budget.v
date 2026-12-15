@@ -47,7 +47,13 @@ fn read_desktop_document(path string) !vmarkdown.MarkdownFile {
 	mut file := os.open(path)!
 	defer { file.close() }
 	mut bytes := []u8{len: int(size) + 1}
-	count := file.read_bytes_into(0, mut bytes)!
+	count := file.read_bytes_into(0, mut bytes) or {
+		if err is os.Eof {
+			0
+		} else {
+			return err
+		}
+	}
 	if count > desktop_document_bytes {
 		return error(tr(.document_size_limit))
 	}

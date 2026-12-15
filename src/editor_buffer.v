@@ -36,6 +36,7 @@ struct MarkdownEditor {
 mut:
 	lines                 []string
 	saved_text            string
+	saved_lines           []string
 	cursor_x              int
 	cursor_y              int
 	mode                  EditorMode
@@ -56,8 +57,9 @@ fn new_markdown_editor(text string) MarkdownEditor {
 		lines = ['']
 	}
 	return MarkdownEditor{
-		lines:      lines
-		saved_text: text
+		lines:       lines
+		saved_text:  text
+		saved_lines: lines.clone()
 	}
 }
 
@@ -149,14 +151,20 @@ fn (mut ed MarkdownEditor) end_insert_session() {
 fn (mut ed MarkdownEditor) apply_history(mut change EditorChange, redo bool) {
 	replacement := if redo { change.after } else { change.before }
 	count := if redo { change.before.len } else { change.after.len }
-	ed.lines.delete_many(change.start, count)
-	ed.lines.insert(change.start, replacement)
+	if count == replacement.len {
+		for offset, line in replacement {
+			ed.lines[change.start + offset] = line
+		}
+	} else {
+		ed.lines.delete_many(change.start, count)
+		ed.lines.insert(change.start, replacement)
+	}
 	cursor := change.cursor
 	change.cursor = EditorCursor{ x: ed.cursor_x, y: ed.cursor_y }
 	ed.cursor_x = cursor.x
 	ed.cursor_y = cursor.y
 	ed.clamp_cursor()
-	ed.dirty = ed.text() != ed.saved_text
+	ed.dirty = ed.lines != ed.saved_lines
 }
 
 fn (mut ed MarkdownEditor) undo() {
@@ -189,6 +197,7 @@ fn (mut ed MarkdownEditor) redo() {
 
 fn (mut ed MarkdownEditor) mark_saved() {
 	ed.saved_text = ed.text()
+	ed.saved_lines = ed.lines.clone()
 	ed.dirty = false
 	ed.status = 'written'
 }

@@ -119,3 +119,14 @@ fn test_discarded_previews_release_ast_visitor_state() {
 		assert final.heap_size - final.free_bytes <= warm.heap_size - warm.free_bytes + 2 * 1024 * 1024
 	}
 }
+
+fn test_bounded_document_open_accepts_an_empty_markdown_file() {
+	path := os.join_path(os.temp_dir(), 'vmd-empty-${os.getpid()}.md')
+	os.write_file(path, '')!
+	defer { os.rm(path) or {} }
+	mut window := DesktopWindow{}
+	window.open_tab(path)!
+	assert window.documents.len == 1
+	assert window.current().source == ''
+	assert !window.current().dirty()
+}
