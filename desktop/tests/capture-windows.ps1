@@ -1,6 +1,10 @@
 param(
     [Parameter(Mandatory)][string]$Archive,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$FastDragOnly,
+    [string]$ScrollFixture,
+    [switch]$FallbackOnly,
+    [switch]$CanvasOnly
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -50,7 +54,7 @@ public static class WindowCapture {
         for (var i = 0; i < GetMenuItemCount(menu); i++) {
             var buffer = new System.Text.StringBuilder(128);
             GetMenuString(menu, (uint)i, buffer, buffer.Capacity, 0x400);
-            if (buffer.ToString().Replace("&", "") == title) return i;
+            if (buffer.ToString().Split('\t')[0].Replace("&", "") == title) return i;
         }
         return -1;
     }
@@ -84,6 +88,8 @@ public static class WindowCapture {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(
         IntPtr window, System.Text.StringBuilder name, int capacity);
 
+    [DllImport("dwmapi.dll")] public static extern int DwmFlush();
+
     private static ScrollInfo VerticalScroll(IntPtr window) {
         var info = new ScrollInfo { Size = (uint)Marshal.SizeOf<ScrollInfo>(), Mask = 0x17 };
         GetScrollInfo(window, 1, ref info);
@@ -104,7 +110,52 @@ public static class WindowCapture {
         }, IntPtr.Zero);
         return result;
     }
+    public static string WindowClass(IntPtr window) {
+        var name = new System.Text.StringBuilder(128);
+        GetClassName(window, name, name.Capacity);
+        return name.ToString();
+    }
     public static int ScrollPosition(IntPtr window) { return VerticalScroll(window).Pos; }
+    public static int TallestPaintSurface(IntPtr viewport) {
+        int maximum = 0;
+        for (var window = GetWindow(viewport, 5); window != IntPtr.Zero; window = GetWindow(window, 2)) {
+            if (IsWindowVisible(window) && GetWindowRect(window, out var rect) && rect.Right > rect.Left)
+                maximum = Math.Max(maximum, rect.Bottom - rect.Top);
+        }
+        return maximum;
+    }
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint relation);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern IntPtr GetProp(IntPtr window, string name);
+    public static int PresentedOffset(IntPtr window) {
+        return (int)GetProp(window, "UI2DocumentPresentedOffset").ToInt64() - 1;
+    }
+    public static IntPtr DocumentCanvas(IntPtr root) {
+        IntPtr result = IntPtr.Zero;
+        EnumChildWindows(root, (window, data) => {
+            if (!IsWindowVisible(window) || PresentedOffset(window) < 0) return true;
+            result = window;
+            return false;
+        }, IntPtr.Zero);
+        return result;
+    }
+    public static int VisibleDescendants(IntPtr root, string kind) {
+        var count = 0;
+        EnumChildWindows(root, (window, data) => {
+            if (IsWindowVisible(window) && WindowClass(window).Equals(kind, StringComparison.OrdinalIgnoreCase)) count++;
+            return true;
+        }, IntPtr.Zero);
+        return count;
+    }
+    public static void SwitchView(IntPtr window, string title) {
+        var menu = GetMenu(window);
+        var view = GetSubMenu(menu, MenuPosition(menu, "View"));
+        var index = MenuPosition(view, title);
+        if (index < 0) throw new InvalidOperationException("View menu item not found: " + title);
+        SendMessageW(window, 0x111, (UIntPtr)GetMenuItemID(view, index), IntPtr.Zero);
+    }
+    public static int ScrollTrackPosition(IntPtr window) { return VerticalScroll(window).Track; }
+    public static IntPtr PointerWindow(int x, int y) { return WindowFromPoint(new Point {X = x, Y = y}); }
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     public static void ScrollToTop(IntPtr window) { SendMessageW(window, 0x115, (UIntPtr)6, IntPtr.Zero); }
     public static Rect ScrollBarBounds(IntPtr window) {
         var info = new ScrollBarInfo { Size = (uint)Marshal.SizeOf<ScrollBarInfo>() };
@@ -127,7 +178,7 @@ public static class WindowCapture {
         var origin = new Point();
         if (!GetClientRect(window, out var rect) || !ClientToScreen(window, ref origin))
             throw new InvalidOperationException("Could not capture the document viewport.");
-        return new Rect { Left = origin.X + 4, Top = origin.Y + 4,
+        return new Rect { Left = origin.X + 4, Top = origin.Y,
             Right = origin.X + rect.Right - 4, Bottom = origin.Y + rect.Bottom - 4 };
     }
     public static void RepaintViewport(IntPtr window) {
@@ -170,6 +221,26 @@ function Get-ViewportBitmap([IntPtr]$scroll) {
 }
 
 function Assert-VisiblePng([IntPtr]$root, [string]$label, [string]$out) {
+  $canvas = [WindowCapture]::DocumentCanvas($root)
+  if ($label -notlike '*-about-logo' -and $canvas -ne [IntPtr]::Zero) {
+    $bitmap = Get-ViewportBitmap $canvas
+    try {
+      $bitmap.Save("$out/windows-$label.png", [Drawing.Imaging.ImageFormat]::Png)
+      for ($y = 2; $y -lt $bitmap.Height - 2; $y++) {
+        for ($x = 16; $x -lt $bitmap.Width - 30; $x++) {
+          $pixel = $bitmap.GetPixel($x, $y)
+          if ($pixel.R -lt 220 -or $pixel.G -gt 100 -or $pixel.B -gt 90) { continue }
+          # The fixture is an orange rectangle, with a transparent margin.
+          $middle = $bitmap.GetPixel($x + 18, $y + 1)
+          $margin = $bitmap.GetPixel($x - 2, $y)
+          $background = $bitmap.GetPixel($x - 9, $y)
+          if ($middle.ToArgb() -eq $pixel.ToArgb() -and $margin.ToArgb() -eq $background.ToArgb() -and
+              $margin.ToArgb() -ne $pixel.ToArgb()) { return }
+        }
+      }
+      throw "The canvas did not paint the orange PNG with a transparent margin in $label."
+    } finally { $bitmap.Dispose() }
+  }
   $rect = [WindowCapture]::ImageBounds($root)
   $bitmap = [Drawing.Bitmap]::new($rect.Right - $rect.Left + 2, $rect.Bottom - $rect.Top)
   $graphics = [Drawing.Graphics]::FromImage($bitmap)
@@ -261,6 +332,197 @@ function Test-DocumentThumbDrag([IntPtr]$root, [string]$theme, [string]$mode, [s
   Write-Host ("PASS: {0}/{1} native thumb drag repaints before release. Input to scrollbar position P95 {2:F1} ms ({3} samples)." -f $theme, $mode, $p95, $samples.Count)
 }
 
+function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedClass, [string]$out) {
+  $scroll = [WindowCapture]::DocumentScroll($root)
+  $class = [WindowCapture]::WindowClass($scroll)
+  if ($scroll -eq [IntPtr]::Zero -or ($expectedClass -and $class -ne $expectedClass) -or
+      (!$expectedClass -and $class -eq 'RichEdit50W')) {
+    throw "Unexpected $label document viewport: $class"
+  }
+  Write-Host "${label}: $class"
+  if ($CanvasOnly) {
+    if ([WindowCapture]::PresentedOffset($scroll) -lt 0) { throw "$label did not present a document canvas." }
+    if ([WindowCapture]::VisibleDescendants($scroll, 'Static') -ne 0) { throw "$label still mounts native text or image windows." }
+  }
+  [WindowCapture]::ScrollToTop($scroll)
+  Start-Sleep -Milliseconds 200
+  $thumb = [WindowCapture]::Thumb($scroll)
+  $bar = [WindowCapture]::ScrollBarBounds($scroll)
+  $x = [int](($thumb.Left + $thumb.Right) / 2)
+  $y = [int](($thumb.Top + $thumb.Bottom) / 2)
+  $travel = $bar.Bottom - ($thumb.Bottom - $thumb.Top) - $y - 25
+  $previous = [WindowCapture]::ScrollPosition($scroll)
+  $mismatches = 0
+  $compared = 0
+  $viewport = [WindowCapture]::Viewport($scroll)
+  $maxSurface = 4 * ($viewport.Bottom - $viewport.Top)
+  $surface = [WindowCapture]::TallestPaintSurface($scroll)
+  if (!$expectedClass -and $surface -gt $maxSurface) {
+    throw "$label uses a $surface px content HWND for a $($viewport.Bottom - $viewport.Top) px viewport."
+  }
+  $far = $false
+  $samples = [Collections.Generic.List[double]]::new()
+  [WindowCapture]::MovePointer($x, $y)
+  Start-Sleep -Milliseconds 100
+  $pointerClass = [WindowCapture]::WindowClass([WindowCapture]::PointerWindow($x, $y))
+  Write-Host "Thumb $x,$y, travel $travel, window under it: $pointerClass"
+  [WindowCapture]::SetPointerDown($true)
+  Start-Sleep -Milliseconds 140
+  try {
+    foreach ($checkpoint in 0.62, 0.18, 0.76, 0.25, 0.82, 0.34) {
+      foreach ($fraction in 0.90, 0.08, 0.67, 0.12, $checkpoint) {
+        [WindowCapture]::MovePointer($x, $y + [int]($travel * $fraction))
+        [Threading.Thread]::Sleep(7)
+      }
+      $timer = [Diagnostics.Stopwatch]::StartNew()
+      $deadline = [DateTime]::UtcNow.AddSeconds(3)
+      if ($CanvasOnly) {
+        do {
+          [void][WindowCapture]::DwmFlush()
+          $position = [WindowCapture]::ScrollPosition($scroll)
+          $presented = [WindowCapture]::PresentedOffset($scroll)
+          if ($position -ne $previous -and $presented -eq $position) { break }
+          Start-Sleep -Milliseconds 8
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if ($position -eq $previous -or $presented -ne $position) {
+          throw "$label did not paint the new scroll position while the button was down. Position=$position presented=$presented"
+        }
+        $samples.Add($timer.Elapsed.TotalMilliseconds)
+      }
+      $position = [WindowCapture]::ScrollPosition($scroll)
+      while ($position -eq $previous -and [DateTime]::UtcNow -lt $deadline) {
+        [Threading.Thread]::Sleep(5)
+        $position = [WindowCapture]::ScrollPosition($scroll)
+      }
+      if ($position -eq $previous) {
+        throw "The $label scrollbar did not track the pointer. POS=$position TRACK=$([WindowCapture]::ScrollTrackPosition($scroll))"
+      }
+      if (!$CanvasOnly) { $samples.Add($timer.Elapsed.TotalMilliseconds) }
+      if ($position -gt 32768) { $far = $true }
+      $previous = $position
+      # A thumb may cross several viewport batches in one burst. Wait for
+      # the last position to settle before comparing the same logical frame.
+      $settled = 0
+      while ($settled -lt 3 -and [DateTime]::UtcNow -lt $deadline) {
+        [Threading.Thread]::Sleep(45)
+        $next = [WindowCapture]::ScrollPosition($scroll)
+        $settled = if ($next -eq $position -and
+          (!$CanvasOnly -or [WindowCapture]::PresentedOffset($scroll) -eq $next)) { $settled + 1 } else { 0 }
+        $position = $next
+      }
+      [void][WindowCapture]::DwmFlush()
+      $position = [WindowCapture]::ScrollPosition($scroll)
+      $before = Get-ViewportBitmap $scroll
+      try {
+        [WindowCapture]::RepaintViewport($scroll)
+        [void][WindowCapture]::DwmFlush()
+        $after = Get-ViewportBitmap $scroll
+        try {
+          $repaintPosition = [WindowCapture]::ScrollPosition($scroll)
+          if ($repaintPosition -ne $position) {
+            Write-Host "${label}: position moved during the comparison ($position to $repaintPosition)."
+            continue
+          }
+          $compared++
+          if ($CanvasOnly) {
+            $theme = $label.Split('-')[0]
+            Assert-TextPixels $before $theme ([Drawing.Rectangle]::new(0, 0, $before.Width, $before.Height)) 260 'rendered document text'
+          }
+          if ($position -gt 32768) {
+            $before.Save("$out/$label-$position.png")
+          }
+          if ((Get-BitmapDigest $before) -ne (Get-BitmapDigest $after)) {
+            $before.Save("$out/$label-$position-dragging.png")
+            $after.Save("$out/$label-$position-repainted.png")
+            $mismatches++
+          }
+        } finally { $after.Dispose() }
+      } finally { $before.Dispose() }
+    }
+  } finally { [WindowCapture]::SetPointerDown($false) }
+  if ($mismatches) { throw "$label differed from a full repaint at $mismatches checkpoints." }
+  if ($compared -lt 3) { throw "$label never reached enough stable positions for a pixel comparison ($compared)." }
+  if (!$expectedClass -and !$far) { throw "$label never crossed the Win32 signed 16-bit coordinate range." }
+  $latencies = @($samples | Sort-Object)
+  $p95 = $latencies[[int][Math]::Ceiling($latencies.Count * 0.95) - 1]
+  $metric = if ($CanvasOnly) { 'presented position' } else { 'thumb position' }
+  Write-Host ("PASS: {0} matched a full repaint at {1} checkpoints. {2} P95 {3:F1} ms." -f $label, $compared, $metric, $p95)
+}
+
+function Test-RapidDocumentScroll([string]$exe, [string]$workspace, [string]$fallback, [string]$scratch, [string]$out) {
+  $rich = Join-Path $workspace 'Long formatted document.md'
+  1..120 | ForEach-Object {
+    "## Section $_ · 章节"
+    ''
+    "Row $_ · Ordinary text, **bold text**, *italic text* and " + [char]96 + "code_$_" + [char]96 + " near the top of the viewport."
+    ''
+  } | Set-Content $rich -Encoding utf8NoBOM
+  $failures = [Collections.Generic.List[string]]::new()
+  foreach ($theme in @('light', 'dark')) {
+    $kinds = if ($FallbackOnly -or $CanvasOnly) { @('fallback') } else { @('richedit', 'fallback') }
+    foreach ($kind in $kinds) {
+      $fixture = if ($kind -eq 'richedit') { $rich } else { $fallback }
+      $profile = (New-Item -ItemType Directory "$scratch/profile-$theme-$kind/vmd" -Force).Parent.FullName
+      @{appearance=$theme; language='en'} | ConvertTo-Json | Set-Content "$profile/vmd/preferences.json" -Encoding utf8NoBOM
+      $ready = Join-Path $profile 'mode'
+      $app = Start-Process $exe -ArgumentList ('"' + $fixture + '"') -Environment @{APPDATA=$profile; VMD_NATIVE_DOCUMENT_READY=$ready} -PassThru
+      try {
+        $until = [DateTime]::UtcNow.AddSeconds(25)
+        do {
+          Start-Sleep -Milliseconds 125
+          $app.Refresh()
+          if ($app.HasExited) { throw "The app exited: $($app.ExitCode)" }
+        } until (($app.MainWindowHandle -ne [IntPtr]::Zero -and
+          $app.MainWindowTitle.StartsWith([IO.Path]::GetFileName($fixture))) -or [DateTime]::UtcNow -ge $until)
+        $root = $app.MainWindowHandle
+        if ($root -eq [IntPtr]::Zero) { throw "The $kind document did not open." }
+        $screen = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        [void][WindowCapture]::MoveWindow($root, $screen.X + 8, $screen.Y + 8,
+          [Math]::Min(1280, $screen.Width - 16), [Math]::Min(850, $screen.Height - 16), $true)
+        [void][WindowCapture]::SetForegroundWindow($root)
+        Start-Sleep -Milliseconds 800
+        $expected = if ($kind -eq 'richedit') { 'RichEdit50W' } else { '' }
+        foreach ($mode in @('read', 'edit')) {
+          $label = "$theme-$kind-$mode"
+          try {
+            if ($mode -eq 'edit') {
+              [WindowCapture]::SwitchView($root, 'Edit')
+              Start-Sleep -Milliseconds 550
+            }
+            if ($kind -eq 'richedit') {
+              $vmdMode = if ($mode -eq 'read') { 'preview' } else { 'edit' }
+              if (!(Test-Path $ready) -or (Get-Content $ready -Raw) -notmatch "^${vmdMode}:") {
+                throw "The app did not enter native $mode mode."
+              }
+            }
+            Test-RapidThumbDrag $root $label $expected $out
+          } catch {
+            $failures.Add("${label}: $_")
+            Write-Warning $failures[-1]
+          }
+        }
+        if ($CanvasOnly) {
+          [WindowCapture]::SwitchView($root, 'Source')
+          $until = [DateTime]::UtcNow.AddSeconds(15)
+          do {
+            Start-Sleep -Milliseconds 150
+            $source = [WindowCapture]::VisibleDescendants($root, 'Scintilla')
+          } until (($source -eq 1 -and (Test-Path $ready) -and (Get-Content $ready -Raw) -match '^source:') -or [DateTime]::UtcNow -ge $until)
+          if ($source -ne 1 -or !(Test-Path $ready) -or (Get-Content $ready -Raw) -notmatch '^source:') {
+            $failures.Add("$theme could not return to the native Scintilla source editor.")
+          } else {
+            Write-Host "PASS: $theme returned from the Markdown viewport to Scintilla."
+          }
+        }
+      } finally {
+        if (!$app.HasExited) { Stop-Process -Id $app.Id -Force; [void]$app.WaitForExit(5000) }
+        $app.Dispose()
+      }
+    }
+  }
+  if ($failures.Count) { throw ($failures -join [Environment]::NewLine) }
+}
+
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmarkdown-visual-" + [guid]::NewGuid())
 New-Item -ItemType Directory $scratch | Out-Null
 try {
@@ -306,6 +568,24 @@ Try `vmarkdown preview README.md` in the terminal.
     Add-Content $fixture -Encoding utf8NoBOM
 New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
 $out = (Resolve-Path -LiteralPath $OutputDirectory).Path
+if ($FastDragOnly) {
+  if ($ScrollFixture) {
+    $fixture = (Resolve-Path -LiteralPath $ScrollFixture).Path
+  } else {
+    1..230 | ForEach-Object {
+      ''
+      "## Deep section $_"
+      ''
+      "Rendered row $_ uses **bold**, " + [char]96 + "code_$_" + [char]96 + ", and a line that wraps in the narrow document pane."
+      ''
+      ([string][char]96 * 3) + 'sh'
+      'echo "keep syntax highlighted while dragging"'
+      [string][char]96 * 3
+    } | Add-Content $fixture -Encoding utf8NoBOM
+  }
+  Test-RapidDocumentScroll $exe $workspace $fixture $scratch $out
+  return
+}
 foreach ($theme in @('light', 'dark')) {
   $profile = (New-Item -ItemType Directory "$scratch/profile-$theme").FullName
   New-Item -ItemType Directory "$profile/vmd" | Out-Null
@@ -393,14 +673,29 @@ try {
     $hwnd = $proc.MainWindowHandle
     if ($hwnd -eq [IntPtr]::Zero) { continue }
     try {
-      $null = [WindowCapture]::ImageBounds($hwnd)
-      break
+      $canvas = [WindowCapture]::DocumentCanvas($hwnd)
+      if ($canvas -eq [IntPtr]::Zero) {
+        $null = [WindowCapture]::ImageBounds($hwnd)
+        break
+      }
+      $diagramFrame = Get-ViewportBitmap $canvas
+      try {
+        $found = 0
+        for ($y = 0; $y -lt $diagramFrame.Height -and $found -lt 25; $y += 4) {
+          for ($x = 0; $x -lt $diagramFrame.Width -and $found -lt 25; $x += 4) {
+            $pixel = $diagramFrame.GetPixel($x, $y)
+            if ($pixel.R -ge 170 -and $pixel.R -lt 230 -and $pixel.G -lt 110 -and $pixel.B -lt 90) { $found++ }
+          }
+        }
+        if ($found -ge 25) { break }
+      } finally { $diagramFrame.Dispose() }
     } catch {}
   } while ([DateTime]::UtcNow -lt $until)
   [void][WindowCapture]::SetForegroundWindow($hwnd)
   Start-Sleep -Milliseconds 300
   try {
-    $imageRect = [WindowCapture]::ImageBounds($hwnd)
+    $canvas = [WindowCapture]::DocumentCanvas($hwnd)
+    $imageRect = if ($canvas -ne [IntPtr]::Zero) { [WindowCapture]::Viewport($canvas) } else { [WindowCapture]::ImageBounds($hwnd) }
   } catch {
     Get-Content $rendererLog
     $windowRect = New-Object WindowCapture+Rect

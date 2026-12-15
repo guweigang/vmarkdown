@@ -43,8 +43,9 @@ $if !ui_custom_rendering ? {
 
 	fn windows_canvas_font(hwnd voidptr, style TextStyle, text string, wide &u16) voidptr {
 		mut assets := unsafe { windows_canvas_assets }
-		fallback := if text.bytes().any(it >= 128) { text } else { '' }
-		key := '${C.ui2_win_canvas_dpi(hwnd)}:${style.font_family}:${style.size}:${style.bold}:${style.italic}:${style.underline}:${style.strikethrough}:${fallback}'
+		fallback := windows_font_glyph_key(text)
+		family_name := windows_font_family(style.font_family)
+		key := '${C.ui2_win_canvas_dpi(hwnd)}:${family_name}:${style.size}:${style.bold}:${style.italic}:${style.underline}:${style.strikethrough}:${fallback}'
 		if font := assets.fonts[key] {
 			return font
 		}
@@ -56,7 +57,7 @@ $if !ui_custom_rendering ? {
 			}
 			assets.fonts.clear()
 		}
-		family := style.font_family.to_wide()
+		family := family_name.to_wide()
 		font := C.ui2_win_create_font(hwnd, style.size, family, windows_bool(style.bold),
 			windows_bool(style.italic), windows_bool(style.underline), windows_bool(style.strikethrough),
 			wide)
