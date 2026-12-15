@@ -1,0 +1,37 @@
+name: Windows RichEdit experiment
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/windows-richedit-prototype]
+    paths:
+      - .github/workflows/windows-richedit-prototype.yml
+      - desktop/**
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Preserve dependency patch line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - uses: ./.github/actions/setup-pinned-v
+      - uses: actions/checkout@v4
+        with:
+          repository: vlang/ui
+          ref: e48e1a328f4a82eb617dde71e12e0aefd5292ecb
+          path: .ci-deps/ui
+          persist-credentials: false
+      - name: Verify the system RichEdit prototype
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'vhttpd-readme.md'
+          Invoke-WebRequest 'https://raw.githubusercontent.com/guweigang/vhttpd/c8c0b7adf28c7379a69d28f5365270971c8ab908/README.md' -OutFile $fixture
+          ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui -OutputDirectory dist -RichEditProbeDocument $fixture

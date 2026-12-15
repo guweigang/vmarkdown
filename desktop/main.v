@@ -8,6 +8,13 @@ const app_name = 'VMarkdown'
 const preview_id = 'document'
 
 fn main() {
+	$if windows && desktop_richedit_probe ? {
+		run_windows_richedit_probe() or {
+			eprintln(err)
+			exit(1)
+		}
+		return
+	}
 	mut window := unsafe { desktop }
 	window.preferences = load_desktop_preferences()
 	window.review_author = window.preferences.review_author

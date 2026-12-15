@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$UiDirectory,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$VerifyRendering,
-    [switch]$VerifyDesktopTests
+    [switch]$VerifyDesktopTests,
+    [string]$RichEditProbeDocument
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/..").Path
@@ -68,6 +69,15 @@ try {
     if ($VerifyDesktopTests) {
         & $v -cc msvc -cflags $sdkFlags -path "$modules|@vlib|@vmodules" test desktop
         if ($LASTEXITCODE -ne 0) { throw 'The Windows desktop unit suite failed.' }
+        return
+    }
+
+    if ($RichEditProbeDocument) {
+        $probe = Join-Path $output 'vmarkdown-richedit-probe.exe'
+        & $v -prod -cc msvc -cflags $sdkFlags -d desktop_richedit_probe -path "$modules|@vlib|@vmodules" -o $probe desktop
+        if ($LASTEXITCODE -ne 0) { throw 'Could not build the RichEdit prototype.' }
+        & $probe $RichEditProbeDocument
+        if ($LASTEXITCODE -ne 0) { throw 'The RichEdit native prototype failed.' }
         return
     }
 
