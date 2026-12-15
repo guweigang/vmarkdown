@@ -19,6 +19,13 @@ fn local_file_url_path(url urllib.URL) ?string {
 	}
 	mut path := url.path
 	$if windows {
+		// The URL parser leaves all three leading slashes when the host is empty.
+		if url.host == '' && path.starts_with('///') {
+			path = path[2..]
+		}
+		if path.starts_with('//') {
+			return none
+		}
 		// file:///C:/... has a URI slash before the Windows drive letter.
 		if path.starts_with('/') && windows_drive_path(path[1..]) {
 			path = path[1..]

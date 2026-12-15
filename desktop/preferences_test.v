@@ -90,12 +90,18 @@ fn test_glass_tab_rail_surrounds_a_translucent_selected_pill_when_tabs_scroll() 
 	}
 	theme := desktop_theme()
 	header := window.tab_header(740, theme)
-	rail := header.children.filter(it.id == 'toolbar-glass-tab-rail')[0]
 	bar := header.children.filter(it.id == tabs_id)[0]
 	strip := bar.children.filter(it.id == ui.tab_bar_scroll_id(tabs_id))[0]
-	indicator := strip.children.filter(it.key.starts_with('indicator:'))[0]
-	assert rail.frame.x < bar.frame.x
-	assert rail.frame.x + rail.frame.width > bar.frame.x + bar.frame.width
-	assert strip.box.transparent
-	assert indicator.box.opacity == 0.12
+	$if windows {
+		assert header.children.all(it.id != 'toolbar-glass-tab-rail')
+		assert window.tab_config(740, theme).variant == .tab
+		assert strip.children.len >= 8
+	} $else {
+		rail := header.children.filter(it.id == 'toolbar-glass-tab-rail')[0]
+		indicator := strip.children.filter(it.key.starts_with('indicator:'))[0]
+		assert rail.frame.x < bar.frame.x
+		assert rail.frame.x + rail.frame.width > bar.frame.x + bar.frame.width
+		assert strip.box.transparent
+		assert indicator.box.opacity == 0.12
+	}
 }
