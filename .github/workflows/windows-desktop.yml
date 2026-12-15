@@ -71,6 +71,5 @@ jobs:
         shell: pwsh
         run: ./desktop/tests/search-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip -DocumentFlows
       - name: Run the desktop unit suite on Windows
-        if: ${{ !cancelled() && hashFiles('dist/VMarkdown-Desktop-windows-x64.zip') != '' }}
         shell: pwsh
         run: ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui -OutputDirectory dist -VerifyDesktopTests

@@ -142,7 +142,10 @@ function Test-DocumentFlows($Executable, $Scratch) {
         $picker = Wait-Until { [SearchProbe]::OwnedDialog($root) } 'The welcome Open button did not open the native file picker.'
         [void][SearchProbe]::SetForegroundWindow($picker)
         Set-Clipboard -Value $fixture
-        [Windows.Forms.SendKeys]::SendWait('%n^a^v{ENTER}')
+        [Windows.Forms.SendKeys]::SendWait('%n')
+        [Windows.Forms.SendKeys]::SendWait('^a')
+        [Windows.Forms.SendKeys]::SendWait('^v')
+        [Windows.Forms.SendKeys]::SendWait('{ENTER}')
         [void](Wait-Until { $proc.Refresh(); $proc.MainWindowTitle.StartsWith('打开验证.md') } 'The file picker did not open the selected Markdown in a tab.')
         Write-Host 'PASS: Welcome Open opens a Unicode Markdown filename through the native file picker.'
 
