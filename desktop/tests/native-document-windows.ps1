@@ -79,8 +79,10 @@ try {
     }
 
     $rich = Find-Editor 'RichEdit50W'
-    $readText = [NativeDocumentProbe]::Text($rich)
-    if (!$readText.Contains('cell')) { throw 'Read mode did not load the document into RichEdit' }
+    $readText = Wait-Until {
+        $candidate = [NativeDocumentProbe]::Text($rich)
+        if ($candidate.Contains('cell')) { $candidate }
+    } 'Read mode did not load the document into RichEdit'
     Type-Character $rich 'X'
     if ([NativeDocumentProbe]::Text($rich) -cne $readText) { throw 'Read mode accepted typing' }
     Write-Host 'PASS: RichEdit Read shows the document and rejects typing.'
@@ -107,7 +109,10 @@ try {
     Check-Saved $afterSource 'Redo did not restore the Source edit'
     Press-Key '^w'
     [void](Wait-Until { [NativeDocumentProbe]::VisibleEditor($root, 'Scintilla') -eq [IntPtr]::Zero } 'Closing the document left the source surface visible')
-    if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
+    if (!$process.HasExited) {
+        Stop-Process -Id $process.Id -Force
+        [void]$process.WaitForExit(5000)
+    }
     $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment @{ APPDATA = $profile.FullName }
     $root = Wait-Until { $process.Refresh(); $process.MainWindowHandle } 'The saved Markdown did not reopen'
     $reopened = Find-Editor 'RichEdit50W'
@@ -116,6 +121,9 @@ try {
     }
     Write-Host 'PASS: packaged Scintilla Source and shared RichEdit Read/Edit, Unicode table caret, CRLF save, cross-mode undo/redo, close and reopen.'
 } finally {
-    if ($process -and !$process.HasExited) { Stop-Process -Id $process.Id -Force }
-    Remove-Item -LiteralPath $scratch -Recurse -Force
+    if ($process -and !$process.HasExited) {
+        Stop-Process -Id $process.Id -Force -ErrorAction Continue
+        [void]$process.WaitForExit(5000)
+    }
+    Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction Continue
 }
