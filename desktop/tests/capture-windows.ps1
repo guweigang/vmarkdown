@@ -129,6 +129,9 @@ public static class WindowCapture {
     public static int PresentedOffset(IntPtr window) {
         return (int)GetProp(window, "UI2DocumentPresentedOffset").ToInt64() - 1;
     }
+    public static long PresentedScene(IntPtr window) {
+        return GetProp(window, "UI2DocumentPresentedScene").ToInt64();
+    }
     public static IntPtr DocumentCanvas(IntPtr root) {
         IntPtr result = IntPtr.Zero;
         EnumChildWindows(root, (window, data) => {
@@ -332,6 +335,44 @@ function Test-DocumentThumbDrag([IntPtr]$root, [string]$theme, [string]$mode, [s
   Write-Host ("PASS: {0}/{1} native thumb drag repaints before release. Input to scrollbar position P95 {2:F1} ms ({3} samples)." -f $theme, $mode, $p95, $samples.Count)
 }
 
+function Compare-CanvasCheckpoint([IntPtr]$scroll, [string]$label, [string]$out) {
+  $deadline = [DateTime]::UtcNow.AddSeconds(3)
+  do {
+    [void][WindowCapture]::DwmFlush()
+    $pos = [WindowCapture]::ScrollPosition($scroll)
+    $scene = [WindowCapture]::PresentedScene($scroll)
+    if ($scene -le 0 -or [WindowCapture]::PresentedOffset($scroll) -ne $pos) {
+      Start-Sleep -Milliseconds 20
+      continue
+    }
+    $first = Get-ViewportBitmap $scroll
+    try {
+      if ([WindowCapture]::PresentedScene($scroll) -ne $scene -or
+          [WindowCapture]::PresentedOffset($scroll) -ne $pos) { continue }
+      [WindowCapture]::RepaintViewport($scroll)
+      [void][WindowCapture]::DwmFlush()
+      if ([WindowCapture]::PresentedScene($scroll) -ne $scene -or
+          [WindowCapture]::ScrollPosition($scroll) -ne $pos -or
+          [WindowCapture]::PresentedOffset($scroll) -ne $pos) { continue }
+      $second = Get-ViewportBitmap $scroll
+      try {
+        if ([WindowCapture]::PresentedScene($scroll) -ne $scene -or
+            [WindowCapture]::PresentedOffset($scroll) -ne $pos) { continue }
+        if ((Get-BitmapDigest $first) -ne (Get-BitmapDigest $second)) {
+          $first.Save("$out/$label-$pos-dragging.png")
+          $second.Save("$out/$label-$pos-repainted.png")
+          throw "$label changed pixels when the same painted scene and offset were repainted at $pos."
+        }
+        $theme = $label.Split('-')[0]
+        Assert-TextPixels $first $theme ([Drawing.Rectangle]::new(0, 0, $first.Width, $first.Height)) 260 'rendered document text'
+        if ($pos -gt 32768) { $first.Save("$out/$label-$pos.png") }
+        return $pos
+      } finally { $second.Dispose() }
+    } finally { $first.Dispose() }
+  } while ([DateTime]::UtcNow -lt $deadline)
+  throw "$label never presented a stable scene at the current thumb position."
+}
+
 function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedClass, [string]$out) {
   $scroll = [WindowCapture]::DocumentScroll($root)
   $class = [WindowCapture]::WindowClass($scroll)
@@ -410,6 +451,12 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
           (!$CanvasOnly -or [WindowCapture]::PresentedOffset($scroll) -eq $next)) { $settled + 1 } else { 0 }
         $position = $next
       }
+      if ($CanvasOnly) {
+        $stable = Compare-CanvasCheckpoint $scroll $label $out
+        $compared++
+        if ($stable -gt 32768) { $far = $true }
+        continue
+      }
       [void][WindowCapture]::DwmFlush()
       $position = [WindowCapture]::ScrollPosition($scroll)
       $before = Get-ViewportBitmap $scroll
@@ -424,10 +471,6 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
             continue
           }
           $compared++
-          if ($CanvasOnly) {
-            $theme = $label.Split('-')[0]
-            Assert-TextPixels $before $theme ([Drawing.Rectangle]::new(0, 0, $before.Width, $before.Height)) 260 'rendered document text'
-          }
           if ($position -gt 32768) {
             $before.Save("$out/$label-$position.png")
           }
@@ -523,6 +566,50 @@ function Test-RapidDocumentScroll([string]$exe, [string]$workspace, [string]$fal
   if ($failures.Count) { throw ($failures -join [Environment]::NewLine) }
 }
 
+function Test-CanvasEditInput([string]$exe, [string]$scratch) {
+  $folder = (New-Item -ItemType Directory "$scratch/canvas-input").FullName
+  $profile = (New-Item -ItemType Directory "$folder/profile").FullName
+  $fixture = Join-Path $folder 'Canvas Edit Check.md'
+  @('# Canvas edit check', '', 'This [link](file://missing.md) keeps the document on the Markdown viewport.') |
+    Set-Content $fixture -Encoding utf8NoBOM
+  $app = Start-Process $exe -ArgumentList ('"' + $fixture + '"') -Environment @{APPDATA=$profile} -PassThru
+  try {
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    do {
+      Start-Sleep -Milliseconds 120
+      $app.Refresh()
+      if ($app.HasExited) { throw 'The canvas edit test app exited.' }
+      $root = $app.MainWindowHandle
+      $canvas = if ($root -ne [IntPtr]::Zero) { [WindowCapture]::DocumentCanvas($root) } else { [IntPtr]::Zero }
+    } until ($canvas -ne [IntPtr]::Zero -or [DateTime]::UtcNow -ge $deadline)
+    if ($canvas -eq [IntPtr]::Zero) { throw 'The edit fixture did not open in the document canvas.' }
+    [void][WindowCapture]::SetForegroundWindow($root)
+    [WindowCapture]::SwitchView($root, 'Edit')
+    Start-Sleep -Milliseconds 450
+    $bounds = [WindowCapture]::Viewport($canvas)
+    [WindowCapture]::MovePointer($bounds.Left + 95, $bounds.Top + 47)
+    Start-Sleep -Milliseconds 100
+    [WindowCapture]::SetPointerDown($true)
+    [WindowCapture]::SetPointerDown($false)
+    $deadline = [DateTime]::UtcNow.AddSeconds(4)
+    do {
+      Start-Sleep -Milliseconds 80
+      $editor = [WindowCapture]::VisibleDescendants($canvas, 'Edit')
+    } until ($editor -eq 1 -or [DateTime]::UtcNow -ge $deadline)
+    if ($editor -ne 1) { throw 'Clicking the rendered heading did not activate the native editing field.' }
+    [Windows.Forms.SendKeys]::SendWait('{END}x')
+    [Windows.Forms.SendKeys]::SendWait('^s')
+    Start-Sleep -Milliseconds 300
+    if ([IO.File]::ReadAllText($fixture) -notmatch '(?m)^# Canvas edit checkx\s*$') {
+      throw 'The native field did not save a change to the rendered heading.'
+    }
+    Write-Host 'PASS: Clicking a canvas heading activated one native field, then typing and saving updated the Markdown.'
+  } finally {
+    if (!$app.HasExited) { Stop-Process -Id $app.Id -Force; [void]$app.WaitForExit(5000) }
+    $app.Dispose()
+  }
+}
+
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmarkdown-visual-" + [guid]::NewGuid())
 New-Item -ItemType Directory $scratch | Out-Null
 try {
@@ -584,6 +671,7 @@ if ($FastDragOnly) {
     } | Add-Content $fixture -Encoding utf8NoBOM
   }
   Test-RapidDocumentScroll $exe $workspace $fixture $scratch $out
+  if ($CanvasOnly) { Test-CanvasEditInput $exe $scratch }
   return
 }
 foreach ($theme in @('light', 'dark')) {

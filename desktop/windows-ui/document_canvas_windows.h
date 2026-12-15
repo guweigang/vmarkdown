@@ -2,12 +2,6 @@ static inline unsigned int ui2_win_canvas_dpi(void *window) {
 	return GetDpiForWindow((HWND)window);
 }
 
-static inline void ui2_document_use_buffer(void *window) {
-	HWND hwnd = (HWND)window;
-	LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-	if (style & WS_EX_COMPOSITED) SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & ~WS_EX_COMPOSITED);
-}
-
 typedef int (*ui2_document_draw_fn)(void *, void *, int, int);
 
 static inline void ui2_document_validate(void *window) {

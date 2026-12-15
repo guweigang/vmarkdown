@@ -5,7 +5,6 @@ import math
 $if !ui_custom_rendering ? {
 	fn C.ui2_document_validate(voidptr)
 	fn C.ui2_win_canvas_dpi(voidptr) u32
-	fn C.ui2_document_use_buffer(voidptr)
 	fn C.ui2_document_paint(voidptr, u32, u64, fn (voidptr, voidptr, int, int) int)
 	fn C.ui2_document_push_clip(voidptr, int, int, int, int) int
 	fn C.ui2_document_pop_clip(voidptr, int)

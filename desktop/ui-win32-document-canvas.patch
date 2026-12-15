@@ -41,14 +41,13 @@
 +	}
  	if el.kind == .label {
  		// A held label's static sends its own WM_CTLCOLORSTATIC, so it has to lead
-@@ -1399,9 +1411,24 @@
+@@ -1399,9 +1411,23 @@
  		if el.kind == .scroll {
  			x_position, position := windows_layout_scroll(hwnd, el, key)
 -			windows_render_children(hwnd, el.children, key, -x_position, -position, mut active)
 +			mut children := el.children.clone()
 +			if el.children[0].key == windows_canvas_scene_key {
 +				scene := el.children[0]
-+				C.ui2_document_use_buffer(hwnd)
 +				st.document_canvases[key] = scene
 +				st.document_scene_clock++
 +				st.document_scene_revision[key] = st.document_scene_clock
@@ -67,7 +66,7 @@
 +		st.document_scene_revision.delete(key)
  		st.scroll_positions[key] = C.ui2_win_set_scroll(hwnd, 0, 0, 0)
  		if key in st.scroll_positions_x {
-@@ -1418,4 +1445,9 @@
+@@ -1418,4 +1444,9 @@
  fn windows_layout_scroll(hwnd voidptr, el Element, key string) (int, int) {
  	mut st := windows_state()
 +	// Win32 anchors thumb tracking to the range present when the pointer
@@ -77,7 +76,7 @@
 +	}
  	scrolls_x := el.scroll_mode != .vertical_only
  	content_height := if el.scroll_mode != .horizontal_only {
-@@ -1923,4 +1955,9 @@
+@@ -1923,4 +1954,9 @@
  		st.scroll_positions.delete(key)
  		st.scroll_positions_x.delete(key)
 +		st.document_canvases.delete(key)
@@ -87,13 +86,13 @@
 +		}
  	}
  }
-@@ -1929,4 +1966,5 @@
+@@ -1929,4 +1965,5 @@
  	mut st := windows_state()
  	windows_release_all_node_resources()
 +	windows_canvas_release_assets()
  	st.nodes = map[string]voidptr{}
  	st.root = unsafe { nil }
-@@ -1958,4 +1996,14 @@
+@@ -1958,4 +1995,14 @@
  	}
  	C.ui2_win_invalidate_scroll(st.nodes[scroll_key] or { return })
 +	// A native table scrollbar changes the clip transform of its painted
@@ -108,7 +107,7 @@
 +	}
  }
  
-@@ -2003,4 +2051,14 @@
+@@ -2003,4 +2050,14 @@
  fn windows_handle_scroll(hwnd voidptr, wparam u64, horizontal bool) {
  	key := windows_scroll_key(hwnd, horizontal) or { return }
 +	mut st := windows_state()
@@ -123,7 +122,7 @@
 +	}
  	windows_record_scroll(hwnd, key, C.ui2_win_scroll_message(hwnd, wparam, windows_bool(horizontal)),
  		horizontal)
-@@ -2351,4 +2409,8 @@
+@@ -2351,4 +2408,8 @@
  		}
  		win_wm_paint {
 +			if st.document_hit_handles[windows_handle_id(hwnd)] or { false } {
@@ -132,7 +131,7 @@
 +			}
  			if hwnd == st.root {
  				box := st.node_boxes[''] or { BoxStyle{} }
-@@ -2358,4 +2420,8 @@
+@@ -2358,4 +2419,8 @@
  			key := st.handle_keys[windows_handle_id(hwnd)] or {
  				return C.ui2_win_default_proc(hwnd, message, wparam, lparam)
 +			}
@@ -141,7 +140,7 @@
 +				return 0
  			}
  			kind := st.node_kinds[key] or { Kind.screen }
-@@ -2601,5 +2667,6 @@
+@@ -2601,5 +2666,6 @@
  			if key.len > 0 {
  				kind := st.node_kinds[key] or { Kind.screen }
 -				if kind !in [.screen, .view, .label, .image] {
