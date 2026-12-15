@@ -23,7 +23,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for ($attempt = 0; $attempt -lt 100; $attempt++) {
-            $names = gh api repos/${{ github.repository }}/actions/runs/49548820301/artifacts --jq '.artifacts[].name'
+            $names = gh api repos/${{ github.repository }}/actions/runs/49549789090/artifacts --jq '.artifacts[].name'
             if ($names -contains 'VMarkdown-Desktop-windows-native-experiment') { exit 0 }
             Start-Sleep -Seconds 4
           }
@@ -31,7 +31,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 49548820301
+          run-id: 49549789090
           name: VMarkdown-Desktop-windows-native-experiment
           path: package
       - run: ./desktop/tests/capture-windows.ps1 -Archive package/VMarkdown-Desktop-windows-x64.zip -OutputDirectory captures -FastDragOnly -CanvasOnly -ScrollFixture vhttpd-fixture/README.md
