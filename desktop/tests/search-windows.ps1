@@ -609,7 +609,10 @@ function Test-DocumentMemory($Executable, $Scratch) {
                 [Windows.Forms.SendKeys]::SendWait($mode)
                 Start-Sleep -Milliseconds 300
             }
-            [void](& $sample 'open' $round)
+            $openSample = & $sample 'open' $round
+            if ($openSample.gdi -gt ($baseline.gdi + 1200) -or $openSample.user -gt ($baseline.user + 1200)) {
+                throw 'The large document mounted too many Windows GUI resources.'
+            }
             foreach ($i in 1..$paths.Count) {
                 $proc.Refresh()
                 $title = $proc.MainWindowTitle

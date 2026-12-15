@@ -30,3 +30,17 @@ fn test_outline_width_is_clamped_without_losing_the_preference() {
 	app.sidebar_visible = true
 	assert app.document_width(1080) == 670
 }
+
+fn test_large_outline_mounts_nearby_headings_without_shortening_scroll_extent() {
+	mut app := Desktop{
+		source_outline: []OutlineHeading{len: 4000, init: OutlineHeading{ level: 1, label: 'Section' }}
+		mode:           .source
+	}
+	app.sidebar_offsets[int(SidebarTab.outline)] = 3600 * outline_row_height
+	outline := app.outline_content(260, 600, desktop_theme())
+	first, end := outline_visible_rows(4000, 600, app.sidebar_offsets[int(SidebarTab.outline)])
+	assert first <= 3600 && end >= 3621
+	assert outline.children.len <= 36
+	assert outline.children.last().id == 'outline-extent'
+	assert outline.children.last().frame.y + 1 == 4000 * outline_row_height
+}

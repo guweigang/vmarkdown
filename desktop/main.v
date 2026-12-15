@@ -70,6 +70,10 @@ fn main() {
 			return
 		}
 		mut app := window.current()
+		if id == outline_scroll_id {
+			app.track_outline_scroll()
+			return
+		}
 		if id == ui.text_view_scroll_id(preview_id) && app.mode != .source {
 			app.track_preview_scroll()
 			if app.mode == .edit && app.table_regions.len > 0 {

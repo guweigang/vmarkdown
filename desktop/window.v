@@ -603,8 +603,10 @@ fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.El
 
 fn (app &Desktop) outline_content(width f64, height f64, theme ui.ComponentTheme) ui.Element {
 	headings := app.headings()
-	mut rows := []ui.Element{cap: headings.len}
-	for i, heading in headings {
+	first, end := outline_visible_rows(headings.len, height, app.sidebar_offsets[int(SidebarTab.outline)])
+	mut rows := []ui.Element{cap: end - first + 1}
+	for i in first .. end {
+		heading := headings[i]
 		indent := math.min(f64(heading.level - 1) * 11, width / 3)
 		chosen := i == app.selected
 		row_width := width - 24
@@ -616,13 +618,13 @@ fn (app &Desktop) outline_content(width f64, height f64, theme ui.ComponentTheme
 			theme.muted_foreground
 		}
 		$if windows {
-			rows << windows_outline_row(i, heading.label, ui.rect(12, f64(i) * 28, row_width,
+			rows << windows_outline_row(i, heading.label, ui.rect(12, f64(i) * outline_row_height, row_width,
 				27), indent, chosen, color, theme)
 			continue
 		}
 		row_button := ui.button('heading:${i}', '', ui.rect(0, 0, row_width, 27),
 			ui.BoxStyle{ transparent: true }, ui.TextStyle{})
-		rows << ui.view('', ui.rect(12, f64(i) * 28, row_width, 27),
+		rows << ui.view('', ui.rect(12, f64(i) * outline_row_height, row_width, 27),
 			ui.BoxStyle{ radius: 5, bg: if chosen { theme.border } else { theme.muted } }, [
 				ui.label('', heading.label, ui.rect(9 + indent, 3, row_width - indent - 18, 21),
 					ui.TextStyle{ size: 13, color: color, bold: heading.level <= 2, align: .left }),
@@ -632,9 +634,12 @@ fn (app &Desktop) outline_content(width f64, height f64, theme ui.ComponentTheme
 				},
 			])
 	}
-	if rows.len == 0 {
+	if headings.len == 0 {
 		rows << ui.label('', tr(.no_headings), ui.rect(21, 3, width - 42, 22),
 			ui.TextStyle{ size: 12, color: theme.muted_foreground })
+	} else {
+		rows << ui.view('outline-extent', ui.rect(0, headings.len * outline_row_height - 1, 1, 1),
+			ui.BoxStyle{ transparent: true }, [])
 	}
 	return ui.scroll(outline_scroll_id, ui.rect(0, 0, width, height), theme.muted, rows)
 }

@@ -498,7 +498,16 @@ $if desktop_ui_test ? {
 		assert pages > 60
 		assert app.reader_pages.cache.len < 10
 		assert app.reader_layout == none
-		advance_native_reader(1)
+		ui.scroll_to_offset(outline_scroll_id, 250 * outline_row_height)
+		after_native_test(fn () {
+			mut app := (unsafe { desktop }).current()
+			assert ui.scroll_offset(outline_scroll_id) > 6000
+			assert C.vmd_test_press_search_result(ui.native_window_handle(), c'heading:255')
+			assert app.selected == 255
+			ui.scroll_to_offset(outline_scroll_id, 0)
+			println('PASS: Native outline scroll mounts the distant heading and it remains clickable.')
+			advance_native_reader(1)
+		})
 	}
 
 	fn advance_native_reader(step int) {
