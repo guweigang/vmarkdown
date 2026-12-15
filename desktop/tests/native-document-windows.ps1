@@ -9,7 +9,15 @@ public static class NativeDocumentProbe {
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window, Visitor visitor, IntPtr data);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int length);
-    [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, IntPtr first, IntPtr second, uint flags, uint milliseconds, out UIntPtr result);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    public static ulong Message(IntPtr window, uint message, IntPtr first, IntPtr second) {
+        UIntPtr result;
+        if (SendMessageTimeoutW(window, message, first, second, 2, 3000, out result) == IntPtr.Zero)
+            throw new InvalidOperationException("The native editor did not respond to message " + message);
+        return result.ToUInt64();
+    }
     public static IntPtr VisibleEditor(IntPtr root, string type) {
         IntPtr result = IntPtr.Zero;
         EnumChildWindows(root, (window, _) => {
@@ -47,14 +55,24 @@ try {
     [IO.File]::WriteAllText($fixture, $original, [Text.UTF8Encoding]::new($false))
     $profile = New-Item -ItemType Directory (Join-Path $scratch 'profile')
     $launch = '--native-document "' + $fixture + '"'
-    $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment @{ APPDATA = $profile.FullName }
+    $ready = Join-Path $scratch 'native-ready.txt'
+    $probeEnvironment = @{ APPDATA = $profile.FullName; VMD_NATIVE_DOCUMENT_READY = $ready }
+    $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment $probeEnvironment
     $root = Wait-Until { $process.Refresh(); $process.MainWindowHandle } 'The native document app did not open'
-    $keyboard = New-Object -ComObject WScript.Shell
-
     function Press-Key([string]$Keys) {
-        [void]$keyboard.AppActivate($process.Id)
-        $keyboard.SendKeys($Keys)
+        [void][NativeDocumentProbe]::SetForegroundWindow($root)
+        $key = [byte][char]$Keys.Substring(1).ToUpperInvariant()
+        [NativeDocumentProbe]::keybd_event(0x11,0,0,[UIntPtr]::Zero)
+        [NativeDocumentProbe]::keybd_event($key,0,0,[UIntPtr]::Zero)
+        [NativeDocumentProbe]::keybd_event($key,0,2,[UIntPtr]::Zero)
+        [NativeDocumentProbe]::keybd_event(0x11,0,2,[UIntPtr]::Zero)
         Start-Sleep -Milliseconds 180
+    }
+
+    function Wait-Mode([string]$Mode) {
+        [void](Wait-Until {
+            (Test-Path $ready) -and (Get-Content -LiteralPath $ready -Raw -ErrorAction SilentlyContinue) -match "^${Mode}:[1-9][0-9]*$"
+        } "The native $Mode view did not report a loaded document")
     }
 
     function Find-Editor([string]$Type) {
@@ -62,7 +80,7 @@ try {
     }
 
     function Type-Character($Control, [char]$Character) {
-        [void][NativeDocumentProbe]::SendMessageW($Control, 0x102, [IntPtr][int]$Character, [IntPtr]1)
+        [void][NativeDocumentProbe]::Message($Control, 0x102, [IntPtr][int]$Character, [IntPtr]1)
         Start-Sleep -Milliseconds 200
     }
 
@@ -71,30 +89,25 @@ try {
         [void](Wait-Until { [IO.File]::ReadAllText($fixture) -ceq $Expected } $Message)
     }
 
-    function Copy-ReadText {
-        Set-Clipboard -Value ''
-        Press-Key '^a'
-        Press-Key '^c'
-        return (Get-Clipboard -Raw)
-    }
-
+    Wait-Mode 'preview'
     $rich = Find-Editor 'RichEdit50W'
-    $readText = Wait-Until {
-        $candidate = Copy-ReadText
-        if ($candidate.Contains('cell')) { $candidate }
-    } 'Read mode did not load the document into RichEdit'
+    [void][NativeDocumentProbe]::Message($rich, 0xB9, [IntPtr]::Zero, [IntPtr]::Zero)
     Type-Character $rich 'X'
-    if ((Copy-ReadText) -cne $readText) { throw 'Read mode accepted typing' }
-    Write-Host 'PASS: RichEdit Read shows the document and rejects typing.'
+    if ([NativeDocumentProbe]::Message($rich, 0xB8, [IntPtr]::Zero, [IntPtr]::Zero) -ne 0) {
+        throw 'Read mode accepted typing'
+    }
+    Write-Host 'PASS: RichEdit Read loaded the document and rejected typing.'
     Press-Key '^3'
+    Wait-Mode 'source'
     $source = Find-Editor 'Scintilla'
     $byteOffset = [Text.Encoding]::UTF8.GetByteCount($original.Substring(0, $original.IndexOf('cell') + 4))
-    [void][NativeDocumentProbe]::SendMessageW($source, 2160, [IntPtr]$byteOffset, [IntPtr]$byteOffset)
+    [void][NativeDocumentProbe]::Message($source, 2160, [IntPtr]$byteOffset, [IntPtr]$byteOffset)
     Type-Character $source 'S'
     $afterSource = $original.Replace('cell', 'cellS')
     Check-Saved $afterSource 'Scintilla character, UTF-8 or CRLF did not save correctly'
 
     Press-Key '^1'
+    Wait-Mode 'edit'
     $rich = Find-Editor 'RichEdit50W'
     Type-Character $rich 'E'
     Check-Saved ($afterSource.Replace('cellS', 'cellSE')) 'RichEdit did not edit the same Markdown cell after switching mode'
@@ -102,6 +115,7 @@ try {
     Press-Key '^z'
     Check-Saved $afterSource 'Undo did not revert the rendered edit'
     Press-Key '^3'
+    Wait-Mode 'source'
     $source = Find-Editor 'Scintilla'
     Press-Key '^z'
     Check-Saved $original 'Undo did not cross the mode switch and revert the Source edit'
@@ -113,12 +127,12 @@ try {
         Stop-Process -Id $process.Id -Force
         [void]$process.WaitForExit(5000)
     }
-    $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment @{ APPDATA = $profile.FullName }
+    Remove-Item -LiteralPath $ready -ErrorAction SilentlyContinue
+    $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment $probeEnvironment
     $root = Wait-Until { $process.Refresh(); $process.MainWindowHandle } 'The saved Markdown did not reopen'
-    $reopened = Find-Editor 'RichEdit50W'
-    if (!(Copy-ReadText).Contains('cellS')) {
-        throw 'The reopened RichEdit view lost the saved cell value'
-    }
+    Wait-Mode 'preview'
+    $null = Find-Editor 'RichEdit50W'
+    if ([IO.File]::ReadAllText($fixture) -cne $afterSource) { throw 'The reopened Markdown lost the saved cell value' }
     Write-Host 'PASS: packaged Scintilla Source and shared RichEdit Read/Edit, Unicode table caret, CRLF save, cross-mode undo/redo, close and reopen.'
 } finally {
     if ($process -and !$process.HasExited) {

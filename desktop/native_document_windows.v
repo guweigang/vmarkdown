@@ -232,6 +232,15 @@ $if desktop_native_document ? {
 		}
 	}
 
+	// The integration runner can wait for the native document in its own
+	// process without passing a buffer across private RichEdit messages.
+	fn windows_native_signal_ready(app &Desktop) {
+		if path := os.getenv_opt('VMD_NATIVE_DOCUMENT_READY') {
+			native := unsafe { windows_document }
+			os.write_file(path, app.mode.str() + ':' + native.text.len.str()) or {}
+		}
+	}
+
 	fn mount_windows_native_document() {
 		mut native := unsafe { windows_document }
 		window := unsafe { desktop }
@@ -266,6 +275,7 @@ $if desktop_native_document ? {
 		if !changed {
 			if switched {
 				windows_native_reveal(app, true)
+				windows_native_signal_ready(app)
 			}
 			return
 		}
@@ -289,6 +299,7 @@ $if desktop_native_document ? {
 		}
 		native.model = contents
 		windows_native_reveal(app, switched)
+		windows_native_signal_ready(app)
 	}
 
 	fn reject_windows_native_document(app &Desktop) {
