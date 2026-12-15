@@ -36,6 +36,7 @@ public static class WindowCapture {
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr window, IntPtr rect, IntPtr region, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageW(IntPtr window, uint message, UIntPtr wparam, IntPtr lparam);
 
     private static ScrollInfo VerticalScroll(IntPtr window) {
         var info = new ScrollInfo { Size = (uint)Marshal.SizeOf<ScrollInfo>(), Mask = 0x17 };
@@ -58,6 +59,7 @@ public static class WindowCapture {
         return result;
     }
     public static int ScrollPosition(IntPtr window) { return VerticalScroll(window).Pos; }
+    public static void ScrollToTop(IntPtr window) { SendMessageW(window, 0x115, (UIntPtr)6, IntPtr.Zero); }
     public static Rect Thumb(IntPtr window) {
         var info = new ScrollBarInfo { Size = (uint)Marshal.SizeOf<ScrollBarInfo>() };
         if (!GetScrollBarInfo(window, -5, ref info) || info.ThumbBottom <= info.ThumbTop)
@@ -123,42 +125,52 @@ function Get-BitmapDigest($bitmap) {
   } finally { $data.Dispose() }
 }
 
-function Test-DocumentThumbDrag([IntPtr]$root, [string]$theme, [string]$out) {
+function Test-DocumentThumbDrag([IntPtr]$root, [string]$theme, [string]$mode, [string]$out) {
   $scroll = [WindowCapture]::DocumentScroll($root)
   if ($scroll -eq [IntPtr]::Zero) { throw 'The long document has no native scrollbar.' }
+  [WindowCapture]::ScrollToTop($scroll)
+  Start-Sleep -Milliseconds 400
   $thumb = [WindowCapture]::Thumb($scroll)
   $x = [int](($thumb.Left + $thumb.Right) / 2)
   $y = [int](($thumb.Top + $thumb.Bottom) / 2)
   $previous = [WindowCapture]::ScrollPosition($scroll)
   [WindowCapture]::MovePointer($x, $y)
   [WindowCapture]::SetPointerDown($true)
+  $samples = [Collections.Generic.List[double]]::new()
   try {
-    foreach ($delta in @(16, 40, 66)) {
+    $captureAt = @(16, 40, 66)
+    $steps = $captureAt + @(1..22 | ForEach-Object { $_ * 3 })
+    foreach ($delta in ($steps | Sort-Object -Unique)) {
+      $timer = [Diagnostics.Stopwatch]::StartNew()
       [WindowCapture]::MovePointer($x, $y + $delta)
       $until = [DateTime]::UtcNow.AddSeconds(5)
       do {
-        Start-Sleep -Milliseconds 50
         $position = [WindowCapture]::ScrollPosition($scroll)
+        if ($position -le $previous) { [Threading.Thread]::Sleep(4) }
       } until ($position -gt $previous -or [DateTime]::UtcNow -ge $until)
       if ($position -le $previous) { throw 'Dragging the native thumb did not move the document.' }
       $previous = $position
+      $samples.Add($timer.Elapsed.TotalMilliseconds)
+      if ($delta -notin $captureAt) { continue }
       Start-Sleep -Milliseconds 180
       $dragging = Get-ViewportBitmap $scroll
       try {
-        $dragging.Save("$out/windows-$theme-thumb-$delta.png", [Drawing.Imaging.ImageFormat]::Png)
+        $dragging.Save("$out/windows-$theme-$mode-thumb-$delta.png", [Drawing.Imaging.ImageFormat]::Png)
         Assert-TextPixels $dragging $theme ([Drawing.Rectangle]::new(0, 0, $dragging.Width, $dragging.Height)) 300 'document text during thumb tracking'
         [WindowCapture]::RepaintViewport($scroll)
         $reference = Get-ViewportBitmap $scroll
         try {
           if ((Get-BitmapDigest $dragging) -ne (Get-BitmapDigest $reference)) {
-            $reference.Save("$out/windows-$theme-thumb-$delta-repaint.png", [Drawing.Imaging.ImageFormat]::Png)
+            $reference.Save("$out/windows-$theme-$mode-thumb-$delta-repaint.png", [Drawing.Imaging.ImageFormat]::Png)
             throw "Thumb tracking differed from a full repaint at scroll position $position ($theme)."
           }
         } finally { $reference.Dispose() }
       } finally { $dragging.Dispose() }
     }
   } finally { [WindowCapture]::SetPointerDown($false) }
-  Write-Host "PASS: $theme native thumb drag repaints the visible document before release."
+  $sorted = @($samples | Sort-Object)
+  $p95 = $sorted[[int][Math]::Ceiling($sorted.Count * 0.95) - 1]
+  Write-Host ("PASS: {0}/{1} native thumb drag repaints before release. Input to scrollbar position P95 {2:F1} ms ({3} samples)." -f $theme, $mode, $p95, $samples.Count)
 }
 
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmarkdown-visual-" + [guid]::NewGuid())
@@ -236,7 +248,10 @@ foreach ($theme in @('light', 'dark')) {
       }
     } finally { $graphics.Dispose(); $bitmap.Dispose() }
     Write-Host "Captured $theme at $([WindowCapture]::GetDpiForWindow($hwnd)) DPI."
-    Test-DocumentThumbDrag $hwnd $theme $out
+    Test-DocumentThumbDrag $hwnd $theme 'edit' $out
+    [Windows.Forms.SendKeys]::SendWait('^2')
+    Start-Sleep -Milliseconds 500
+    Test-DocumentThumbDrag $hwnd $theme 'read' $out
   } finally {
     if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
       Stop-Process -InputObject $proc -Force

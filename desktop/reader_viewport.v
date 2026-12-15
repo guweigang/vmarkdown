@@ -27,7 +27,15 @@ fn (mut app Desktop) track_preview_scroll() {
 	}
 	app.preview_y = ui.scroll_offset(ui.text_view_scroll_id(preview_id))
 	height := app.content_frame(ui.bounds()).height
-	if app.uses_reader_pages() || math.abs(app.preview_y - app.preview_mount_y) > height / 2 || app.rendered_selection() != none {
+	mut needs_pages := app.uses_reader_pages()
+	$if windows {
+		// The native scrollbar already moves and paints the mounted controls.
+		// Refresh before reaching any page that has no native controls yet.
+		needs_pages = needs_pages && (app.preview_y < app.reader_mount_top
+			|| app.preview_y + height + height / 4 > app.reader_mount_bottom)
+	}
+	if needs_pages || math.abs(app.preview_y - app.preview_mount_y) > height / 2
+		|| app.rendered_selection() != none {
 		ui.request_refresh()
 	}
 }

@@ -1,14 +1,17 @@
 --- a/windows/ui_windows.v
 +++ b/windows/ui_windows.v
-@@ -305,0 +306,4 @@
+@@ -53,0 +54,2 @@
++
++fn C.ui2_win_begin_refresh()
+@@ -305,0 +308,4 @@
 +
 +fn C.ui2_win_move_scrolled_widget(hwnd voidptr, kind int, x int, y int, width int, height int)
 +
 +fn C.ui2_win_invalidate_scroll(hwnd voidptr)
-@@ -1224 +1228 @@
+@@ -1224 +1230 @@
 -	mut previous := voidptr(unsafe { nil })
 +	mut rendered := []voidptr{cap: children.len}
-@@ -1229,3 +1233,9 @@
+@@ -1229,3 +1235,9 @@
 -			C.ui2_win_place_after(hwnd, previous)
 -			previous = hwnd
 -		}
@@ -21,12 +24,14 @@
 +		hwnd := rendered[index]
 +		C.ui2_win_place_after(hwnd, previous)
 +		previous = hwnd
-@@ -1906 +1916 @@
+@@ -1906 +1918 @@
 -		C.ui2_win_set_widget_frame(hwnd, windows_widget_kind(kind), int(frame.x) - x_position,
 +		C.ui2_win_move_scrolled_widget(hwnd, windows_widget_kind(kind), int(frame.x) - x_position,
-@@ -1909 +1919 @@
+@@ -1909 +1921 @@
 -	C.ui2_win_invalidate(st.nodes[scroll_key] or { return })
 +	C.ui2_win_invalidate_scroll(st.nodes[scroll_key] or { return })
+@@ -2394,0 +2407 @@
++			C.ui2_win_begin_refresh()
 --- a/windows/native_helpers_windows.h
 +++ b/windows/native_helpers_windows.h
 @@ -665,0 +666,7 @@
@@ -48,7 +53,21 @@
 @@ -682,0 +692,2 @@
 +		// Paint the entire viewport bottom to top before presenting it.
 +		if (!ui2_win_in_composited_scroll(parent)) ex_style |= WS_EX_COMPOSITED;
-@@ -844,4 +855,11 @@
+@@ -814,0 +826,3 @@
++// The backend has one root window. Worker threads can also request a refresh.
++static volatile LONG ui2_win_refresh_pending;
++
+@@ -816 +830,8 @@
+-	if (hwnd != NULL) PostMessageW((HWND)hwnd, UI2_WM_REFRESH, 0, 0);
++	if (hwnd == NULL || InterlockedCompareExchange(&ui2_win_refresh_pending, 1, 0) != 0)
++		return;
++	if (!PostMessageW((HWND)hwnd, UI2_WM_REFRESH, 0, 0))
++		InterlockedExchange(&ui2_win_refresh_pending, 0);
++}
++
++static inline void ui2_win_begin_refresh(void) {
++	InterlockedExchange(&ui2_win_refresh_pending, 0);
+@@ -844,4 +865,11 @@
 -	if (hwnd != NULL) {
 -		SetWindowPos((HWND)hwnd, NULL, x, y, width, height,
 -			SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
@@ -64,7 +83,7 @@
 +	}
 +	SetWindowPos(window, NULL, x, y, width, height,
 +		SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
-@@ -857,0 +876,11 @@
+@@ -857,0 +886,11 @@
 +static inline void ui2_win_move_scrolled_widget(void *hwnd, int kind, int x, int y,
 +		int width, int height) {
 +	SetWindowPos((HWND)hwnd, NULL, x, y, width,
@@ -76,7 +95,7 @@
 +	RedrawWindow((HWND)hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 +}
 +
-@@ -859,6 +888,4 @@
+@@ -859,6 +898,4 @@
 -	if (hwnd == NULL) return;
 -	(void)previous;
 -	// Rendering visits siblings from back to front. Moving each visited child to
@@ -87,7 +106,7 @@
 +	HWND above = (HWND)previous;
 +	if (window == NULL || GetWindow(window, GW_HWNDPREV) == above) return;
 +	SetWindowPos(window, above == NULL ? HWND_TOP : above,
-@@ -1795 +1822,3 @@
+@@ -1795 +1832,3 @@
 -	ui2_win_paint_parent_background(hwnd, dc);
 +	if (parent != NULL && (transparent || radius > 0.5 || opacity < 1.0 || vertex_count > 0)) {
 +		ui2_win_paint_parent_background(hwnd, dc);

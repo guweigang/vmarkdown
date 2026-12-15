@@ -265,6 +265,8 @@ mut:
 	selected            int = -1
 	preview_y           f64
 	preview_mount_y     f64
+	reader_mount_top    f64
+	reader_mount_bottom f64
 	preview_source      string
 	editor_y            f64
 	editor_mount_y      f64

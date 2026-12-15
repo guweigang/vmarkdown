@@ -376,6 +376,11 @@ fn (mut app Desktop) reader_display_layout(frame ui.Rect) ui.TextViewLayout {
 		}
 	}
 	layout := app.join_reader_pages(first, last)
+	$if windows {
+		tops := app.reader_pages.tops()
+		app.reader_mount_top = if first == 0 { 0.0 } else { tops[first] }
+		app.reader_mount_bottom = if last == last_page { math.inf(1) } else { tops[last + 1] }
+	}
 	app.reader_pages.evict(first, last, reader_cache_budget)
 	return layout
 }
