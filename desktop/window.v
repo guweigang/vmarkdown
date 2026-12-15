@@ -693,6 +693,11 @@ fn build() ui.Element {
 		if window_model.search.visible {
 			elements << window_model.search.overlay(window_model.directory.root, window, theme)
 		}
+		$if windows {
+			if window_model.review_author_open {
+				elements << window_model.windows_review_author_view(window, theme)
+			}
+		}
 		return ui.view('desktop', window, ui.BoxStyle{ bg: theme.background }, elements)
 	}
 	width := app.document_width(workspace)
@@ -715,6 +720,11 @@ fn build() ui.Element {
 		elements << actions
 	} else {
 		elements << app.table_menu_elements(app.content_frame(window), window, theme, window_model.table_pointer)
+	}
+	$if windows {
+		if window_model.review_author_open {
+			elements << window_model.windows_review_author_view(window, theme)
+		}
 	}
 	return ui.view('desktop', window, ui.BoxStyle{ bg: theme.background }, elements)
 }

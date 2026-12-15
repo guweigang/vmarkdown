@@ -23,6 +23,7 @@ public static class SearchProbe {
     [DllImport("user32.dll")] static extern bool EnumWindows(ChildCallback callback, IntPtr data);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint command);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string className, string title);
     [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet=CharSet.Unicode)] public static extern IntPtr PutText(IntPtr window, uint message, IntPtr wparam, string text);
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref ThreadInfo info);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
@@ -45,6 +46,12 @@ public static class SearchProbe {
     }
     public static bool SetAppearance(IntPtr window, string title) {
         return ActivateMenu(window, "Appearance", title);
+    }
+    public static bool OpenContextMenu(IntPtr window) {
+        if (!GetWindowRect(window, out var rect)) return false;
+        int x = (rect.Left + rect.Right) / 2;
+        int y = (rect.Top + rect.Bottom) / 2;
+        return Post(window, 0x007b, window, (IntPtr)((y << 16) | (x & 0xffff)));
     }
     static IntPtr FindMenu(IntPtr window, string[] sections, int count) {
         var menu = GetMenu(window);
@@ -195,6 +202,34 @@ function Test-DocumentFlows($Executable, $Scratch) {
         } 'The English footer and View menu did not update together.')
         Write-Host 'PASS: Windows updates the footer and native View menu when switching Chinese and English.'
 
+        [Windows.Forms.SendKeys]::SendWait('^t')
+        [void](Wait-Until { $proc.Refresh(); $proc.MainWindowTitle.StartsWith('Untitled') } 'Ctrl+T did not create a second tab.')
+        $tab = Wait-Until { [SearchProbe]::Find($root, 'UI2Container', '打开验证.md', $true) } 'The previous file tab was missing.'
+        if (![SearchProbe]::OpenContextMenu($tab)) { throw 'Could not invoke the file tab context menu.' }
+        [void](Wait-Until { [SearchProbe]::FindWindow('#32768', $null) } 'Windows did not show the native tab context menu.')
+        [Windows.Forms.SendKeys]::SendWait('{HOME}')
+        [Windows.Forms.SendKeys]::SendWait('{DOWN}')
+        [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+        [void](Wait-Until {
+            $proc.Refresh()
+            $proc.MainWindowTitle.StartsWith('打开验证.md') -and
+                [SearchProbe]::Find($root, 'UI2Container', 'Untitled', $true) -eq [IntPtr]::Zero
+        } 'Close Other Tabs did not keep the tab that received the right-click.')
+        Write-Host 'PASS: The Windows tab context menu applies Close Other Tabs to the clicked tab.'
+
+        if (![SearchProbe]::ActivateMenu($root, 'Review', 'Set Reviewer Name')) { throw 'Set Reviewer Name was missing.' }
+        $reviewer = Wait-Until {
+            $h = [SearchProbe]::Focus($root)
+            if ($h -ne [IntPtr]::Zero -and [SearchProbe]::Text($h) -ne '') { $h }
+        } 'The reviewer name field did not receive focus.'
+        [void][SearchProbe]::Message($reviewer, 0x00B1, [IntPtr]::Zero, [IntPtr](-1))
+        [void][SearchProbe]::PutText($reviewer, 0x00C2, [IntPtr]1, 'Windows 审阅者')
+        [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+        $preferences = Join-Path $profile 'vmd/preferences.json'
+        [void](Wait-Until {
+            (Get-Content -LiteralPath $preferences -Raw | ConvertFrom-Json).review_author -eq 'Windows 审阅者'
+        } 'Windows did not persist the Unicode reviewer name.')
+
         [Windows.Forms.SendKeys]::SendWait('^3')
         $source = Wait-Until {
             $h = [SearchProbe]::Focus($root)
@@ -213,6 +248,8 @@ function Test-DocumentFlows($Executable, $Scratch) {
         [void][SearchProbe]::PutText($editor, 0x00C2, [IntPtr]1, ' Reviewed.')
         if (![SearchProbe]::ActivateMenu($root, 'Review', 'Show Review')) { throw 'Show Review was missing.' }
         $accept = Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Accept', $true) } 'The tracked edit did not appear as a pending revision.'
+        $review = Get-Content -LiteralPath "$fixture.review.json" -Raw | ConvertFrom-Json
+        if ($review.entries[0].author -ne 'Windows 审阅者') { throw 'The revision did not use the configured reviewer name.' }
         if ((Get-Content -LiteralPath $fixture -Raw).Replace("`r`n", "`n") -ne $saved) { throw 'Pending review wrote directly to the Markdown file.' }
         [void][SearchProbe]::Message($accept, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
         [void](Wait-Until { (Get-Content -LiteralPath $fixture -Raw).Replace("`r`n", "`n") -eq ($saved + ' Reviewed.') } 'Accept did not write the tracked change to the Markdown file.')

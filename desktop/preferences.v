@@ -13,6 +13,7 @@ mut:
 	appearance           ui.ComponentThemeMode = .system
 	language             DesktopLanguage
 	system_language      DesktopLanguage = .english
+	review_author        string
 	following_appearance bool
 }
 
@@ -90,7 +91,7 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 				ui.MenuItem{ id: 'review:track', title: tr(.review_tracking), checked: window.current().review.tracking },
 				ui.MenuItem{ id: 'review:comment', title: tr(.review_comment), shortcut: primary + 'alt+m' },
 				ui.MenuItem{ id: 'review:suggest', title: tr(.review_suggest), shortcut: primary + 'alt+r' },
-				ui.MenuItem{ id: 'review:author', title: tr(.review_author), enabled: desktop_uses_appkit },
+				ui.MenuItem{ id: 'review:author', title: tr(.review_author), enabled: $if linux { false } $else { true } },
 				ui.MenuItem{ separator: true },
 				ui.MenuItem{ id: 'review:reload', title: tr(.review_reload), enabled: window.current().path != '' },
 			]

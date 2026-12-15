@@ -10,6 +10,7 @@ const preview_id = 'document'
 fn main() {
 	mut window := unsafe { desktop }
 	window.preferences = load_desktop_preferences()
+	window.review_author = window.preferences.review_author
 	window.recent_files = load_recent_files()
 	for path in os.args[1..] {
 		if os.is_dir(path) {
@@ -126,6 +127,11 @@ fn run_document_menu_key(event ui.KeyEvent) bool {
 
 fn on_action(action string) {
 	mut window := unsafe { desktop }
+	$if windows {
+		if window.handle_windows_review_author(action) || window.handle_windows_tab_menu(action) {
+			return
+		}
+	}
 	if window.handle_about_action(action) {
 		return
 	}
@@ -158,6 +164,8 @@ fn on_action(action string) {
 			$if macos {
 				chrome := window.visual_edit_chrome(app)
 				app.update_native_visual_edit(window, before, chrome)
+			} $else $if windows {
+				app.update_windows_visual_edit(mut window, before)
 			} $else {
 				app.apply_visual_input(window, before)
 				if app.review.tracking && app.visual.pending_lines == 0 {

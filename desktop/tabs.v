@@ -36,6 +36,8 @@ mut:
 	directory           DirectoryPane
 	review_store        ReviewStore = JsonReviewStore{}
 	review_author       string
+	review_author_open  bool
+	review_author_focus string
 	recent_files        []string
 	pending_selection   ?DesktopTextSelection
 	table_pointer       ?TableMenuPointer
@@ -150,7 +152,7 @@ fn (window &DesktopWindow) tab_header(width f64, theme ui.ComponentTheme) ui.Ele
 	]
 	if bar := ui.tab_bar(config) {
 		$if windows {
-			controls << bar
+			controls << window.windows_tab_menus(bar)
 		} $else {
 			tab_rail := ui.rect(config.frame.x - 3, (header_height - 40) / 2, config.frame.width + 6, 40)
 			controls << control_glass('tab-rail', tab_rail, theme)

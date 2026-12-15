@@ -38,6 +38,70 @@ fn windows_system_theme_changed() {
 	}
 }
 
+const windows_tab_menu_prefix = 'windows-tab-menu:'
+
+fn (window &DesktopWindow) windows_tab_menus(element ui.Element) ui.Element {
+	mut menu := element.menu.clone()
+	if element.id.starts_with(tabs_id + ':') {
+		for index, document in window.documents {
+			if element.id != ui.tab_bar_tab_action(tabs_id, document.id) {
+				continue
+			}
+			for scope in [TabCloseScope.tab, .others, .left, .right] {
+				if window.tab_close_targets(index, scope).len > 0 {
+					label := match scope {
+						.tab { UiText.close_tab }
+						.others { UiText.close_other_tabs }
+						.left { UiText.close_tabs_left }
+						.right { UiText.close_tabs_right }
+					}
+					menu << ui.MenuEntry{
+						id:    windows_tab_menu_prefix + scope.str() + ':' + document.id
+						title: tr(label)
+					}
+				}
+			}
+			if window.can_show_file_in_tree(document) {
+				menu << ui.MenuEntry{
+					id:    windows_tab_menu_prefix + 'show:' + document.id
+					title: tr(.show_file_in_tree)
+				}
+			}
+			break
+		}
+	}
+	if menu.len == element.menu.len && element.children.len == 0 {
+		return element
+	}
+	return ui.Element{ ...element, menu: menu, children: element.children.map(window.windows_tab_menus(it)) }
+}
+
+fn (mut window DesktopWindow) handle_windows_tab_menu(action string) bool {
+	if !action.starts_with(windows_tab_menu_prefix) {
+		return false
+	}
+	command := action.all_after(windows_tab_menu_prefix)
+	id := command.all_after(':')
+	for index, document in window.documents {
+		if document.id != id {
+			continue
+		}
+		match command.all_before(':') {
+			'show' {
+				window.activate_tab(index)
+				window.show_file_in_tree()
+			}
+			'tab' { window.confirm_close_tabs(index, .tab) }
+			'others' { window.confirm_close_tabs(index, .others) }
+			'left' { window.confirm_close_tabs(index, .left) }
+			'right' { window.confirm_close_tabs(index, .right) }
+			else {}
+		}
+		break
+	}
+	return true
+}
+
 fn windows_desktop_theme(base ui.ComponentTheme, dark bool) ui.ComponentTheme {
 	return ui.ComponentTheme{
 		...base
