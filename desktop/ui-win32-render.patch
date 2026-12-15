@@ -15,10 +15,12 @@
 +fn C.ui2_win_set_image(hwnd voidptr, path &u16) int
 @@ -441 +444,0 @@
 -	images             map[string]voidptr
-@@ -1224 +1227 @@
+@@ -494 +496,0 @@
+-	images: map[string]voidptr{}
+@@ -1224 +1226 @@
 -	mut previous := voidptr(unsafe { nil })
 +	mut rendered := []voidptr{cap: children.len}
-@@ -1229,3 +1232,9 @@
+@@ -1229,3 +1231,9 @@
 -			C.ui2_win_place_after(hwnd, previous)
 -			previous = hwnd
 -		}
@@ -31,11 +33,14 @@
 +		hwnd := rendered[index]
 +		C.ui2_win_place_after(hwnd, previous)
 +		previous = hwnd
-@@ -1564,2 +1573 @@
+@@ -1266 +1274 @@
+-			windows_cleanup_node_resources(key, hwnd, old_kind)
++			windows_cleanup_node_resources(key, hwnd)
+@@ -1564,2 +1572 @@
 -			image_sig := '${el.image_path.bytes().hex()}:${int(el.frame.width)}:${int(el.frame.height)}'
 -			if created || (st.node_image_path[key] or { '' }) != image_sig {
 +			if created || (st.node_image_path[key] or { '' }) != el.image_path {
-@@ -1567,3 +1575,4 @@
+@@ -1567,3 +1574,4 @@
 -				bitmap := C.ui2_win_set_bitmap(hwnd, wide_path, int(el.frame.width), int(el.frame.height))
 -				if bitmap == unsafe { nil } && el.image_path.len > 0 {
 -					eprintln('ui: Windows native images currently require a BMP file: ${el.image_path}')
@@ -43,7 +48,7 @@
 +				unsafe { free(wide_path) }
 +				if loaded == 0 && el.image_path.len > 0 {
 +					eprintln('ui: Windows could not decode image: ${el.image_path}')
-@@ -1571,7 +1580 @@
+@@ -1571,7 +1579 @@
 -				if bitmap == unsafe { nil } {
 -					st.images.delete(key)
 -				} else {
@@ -52,7 +57,11 @@
 -				unsafe { free(wide_path) }
 -				st.node_image_path[key] = image_sig
 +				st.node_image_path[key] = el.image_path
-@@ -1806,9 +1808,0 @@
+@@ -1799 +1801 @@
+-fn windows_cleanup_node_resources(key string, hwnd voidptr, kind Kind) {
++fn windows_cleanup_node_resources(key string, hwnd voidptr) {
+@@ -1805,9 +1806,0 @@
+-	}
 -	if kind == .image {
 -		bitmap := st.images[key] or { voidptr(unsafe { nil }) }
 -		if hwnd != unsafe { nil } && C.ui2_win_is_window(hwnd) != 0 {
@@ -61,14 +70,20 @@
 -			C.ui2_win_delete_object(bitmap)
 -		}
 -		st.images.delete(key)
--	}
-@@ -1906 +1900 @@
+@@ -1845,2 +1838 @@
+-		kind := st.node_kinds[key] or { Kind.view }
+-		windows_cleanup_node_resources(key, hwnd, kind)
++		windows_cleanup_node_resources(key, hwnd)
+@@ -1891 +1883 @@
+-		windows_cleanup_node_resources(key, hwnd, st.node_kinds[key] or { Kind.view })
++		windows_cleanup_node_resources(key, hwnd)
+@@ -1906 +1898 @@
 -		C.ui2_win_set_widget_frame(hwnd, windows_widget_kind(kind), int(frame.x) - x_position,
 +		C.ui2_win_move_scrolled_widget(hwnd, windows_widget_kind(kind), int(frame.x) - x_position,
-@@ -1909 +1903 @@
+@@ -1909 +1901 @@
 -	C.ui2_win_invalidate(st.nodes[scroll_key] or { return })
 +	C.ui2_win_invalidate_scroll(st.nodes[scroll_key] or { return })
-@@ -2394,0 +2389 @@
+@@ -2394,0 +2387 @@
 +			C.ui2_win_begin_refresh()
 --- a/windows/native_helpers_windows.h
 +++ b/windows/native_helpers_windows.h
