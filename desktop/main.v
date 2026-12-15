@@ -8,11 +8,19 @@ const app_name = 'VMarkdown'
 const preview_id = 'document'
 
 fn main() {
+	$if windows && desktop_native_document ? {
+		enable_windows_native_document()
+	}
 	mut window := unsafe { desktop }
 	window.preferences = load_desktop_preferences()
 	window.review_author = window.preferences.review_author
 	window.recent_files = load_recent_files()
 	for path in os.args[1..] {
+		$if windows && desktop_native_document ? {
+			if path == '--native-document' {
+				continue
+			}
+		}
 		if os.is_dir(path) {
 			window.directory.open(path) or { window.empty.set_status(.directory_failed, err.msg()) }
 		} else {
@@ -293,6 +301,11 @@ fn on_action(action string) {
 		'save' {
 			if app.mode == .edit {
 				app.capture_view()
+			}
+			$if windows && desktop_native_document ? {
+				if app.mode == .source {
+					windows_native_sync(mut app, false)
+				}
 			}
 			if app.has_saved_suggestions() {
 				app.set_status(.review_changes_saved, '')

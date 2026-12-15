@@ -67,7 +67,14 @@ fn edit_blank_position(blank VisualBlank) EditBlankPosition {
 }
 
 fn (mut app Desktop) record_visual_edit(source string, caret int, blank ?EditBlankPosition) {
-	if app.mode != .edit || app.review.tracking || source == app.source {
+	if app.mode != .edit {
+		return
+	}
+	app.record_document_edit(source, caret, blank)
+}
+
+fn (mut app Desktop) record_document_edit(source string, caret int, blank ?EditBlankPosition) {
+	if app.review.tracking || source == app.source {
 		return
 	}
 	before := app.source

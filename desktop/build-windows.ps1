@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$UiDirectory,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$VerifyRendering,
-    [switch]$VerifyDesktopTests
+    [switch]$VerifyDesktopTests,
+    [switch]$NativeDocument
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/..").Path
@@ -42,6 +43,11 @@ try {
         }
         & git apply --unidiff-zero $renderPatch
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows rendering fixes.' }
+        if ($NativeDocument) {
+            & git apply (Join-Path $PSScriptRoot 'ui-win32-native-document.patch')
+            if ($LASTEXITCODE -ne 0) { throw 'Could not apply the native document hosting hook.' }
+        }
+
     } finally {
         Pop-Location
     }
@@ -65,6 +71,27 @@ try {
         Set-Content "$module/v.mod" -Encoding utf8NoBOM
 
     $sdkFlags = '/FI"' + "$root/desktop/msvc_sdk_compat.h" + '"'
+    $nativeFlags = @()
+    if ($NativeDocument) {
+        $archives = @(
+            @{ File = 'scite570.zip'; SHA256 = 'ada5f87a6721b51f162709b339a8d15e11a566e14a6ee80ab7eafbba5a0dbd88' },
+            @{ File = 'wscite570.zip'; SHA256 = '2a3913b267d1b243715751fa25231bf0dc0cee023823d12311358e08349133f9' }
+        )
+        foreach ($dependency in $archives) {
+            $download = Join-Path $scratch $dependency.File
+            Invoke-WebRequest "https://www.scintilla.org/$($dependency.File)" -OutFile $download
+            if ((Get-FileHash -LiteralPath $download).Hash -ne $dependency.SHA256) {
+                throw "Scintilla checksum mismatch for $($dependency.File)."
+            }
+            Expand-Archive -LiteralPath $download -DestinationPath $scratch
+        }
+        $sdkFlags += ' /I"' + "$scratch/scintilla/include" + '"'
+        $nativeFlags = @('-d', 'desktop_native_document')
+        Copy-Item "$scratch/wscite/Scintilla.dll" -Destination $stage
+        New-Item -ItemType Directory "$stage/licenses/scintilla" -Force | Out-Null
+        Copy-Item "$scratch/scintilla/License.txt" -Destination "$stage/licenses/scintilla/"
+    }
+
     if ($VerifyDesktopTests) {
         & $v -cc msvc -cflags $sdkFlags -path "$modules|@vlib|@vmodules" test desktop
         if ($LASTEXITCODE -ne 0) { throw 'The Windows desktop unit suite failed.' }
@@ -108,7 +135,7 @@ END
 
     $resource = '"' + "$scratch/vmarkdown.res" + '"'
     & $v -prod -cc msvc -cflags $sdkFlags -ldflags $resource -subsystem console `
-        -path "$modules|@vlib|@vmodules" -o $binary desktop
+        @nativeFlags -path "$modules|@vlib|@vmodules" -o $binary desktop
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $binary)) { throw 'Desktop compilation failed.' }
     # Keep V's wide CRT entry point and launch without a console window.
     & editbin /SUBSYSTEM:WINDOWS $binary
@@ -176,6 +203,9 @@ You can also pass a Markdown file path to the executable.
 Mermaid diagrams use the installed Microsoft Edge browser for background rendering.
 "@ | Set-Content "$stage/README-Windows.txt" -Encoding utf8
 
+    if ($NativeDocument) {
+        Add-Content "$stage/README-Windows.txt" 'Launch with --native-document to try the Scintilla and RichEdit document surfaces. Other documents open in the established editor.'
+    }
     Compress-Archive -Path $stage -DestinationPath $archive -Force
     Expand-Archive -LiteralPath $archive -DestinationPath "$scratch/extracted"
     $unpacked = Join-Path "$scratch/extracted" $name

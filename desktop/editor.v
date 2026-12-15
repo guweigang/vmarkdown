@@ -110,6 +110,11 @@ fn (mut app Desktop) capture_view() {
 		return
 	}
 	app.capture_sidebar_scroll()
+	$if windows && desktop_native_document ? {
+		if windows_native_sync(mut app, false) {
+			return
+		}
+	}
 	if app.mode == .source {
 		app.read_editor()
 		app.visual.initialized = true
@@ -124,6 +129,11 @@ fn (mut app Desktop) capture_view() {
 }
 
 fn (app &Desktop) apply_editor_selection() {
+	$if windows && desktop_native_document ? {
+		if windows_native_reveal(app, true) {
+			return
+		}
+	}
 	location, length := ui.code_editor_selection_to_native(app.source, app.editor_selection)
 	$if linux {
 		apply_linux_text_selection(app.editor_text_id(), location, length)

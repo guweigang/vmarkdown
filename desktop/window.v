@@ -705,7 +705,15 @@ fn build() ui.Element {
 	}
 	width := app.document_width(workspace)
 	footer_y := math.max(header_height + 72.0, window.height - footer_height)
-	elements << app.document_view(app.content_frame(window), theme)
+	$if windows && desktop_native_document ? {
+		if view := windows_native_document_view(window_model, app, app.content_frame(window), theme) {
+			elements << view
+		} else {
+			elements << app.document_view(app.content_frame(window), theme)
+		}
+	} $else {
+		elements << app.document_view(app.content_frame(window), theme)
+	}
 	elements << app.footer(left, footer_y, width, theme)
 	if app.sidebar_visible {
 		divider := left + width
