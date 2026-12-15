@@ -10,6 +10,7 @@ $if desktop_native_document ? {
 	fn C.vmd_native_document_initialize(&u16, fn (int), fn (int, bool, bool, bool) bool) bool
 	fn C.vmd_native_document_schedule(voidptr, fn ())
 	fn C.vmd_native_document_bind(voidptr, int, bool, int, int) bool
+	fn C.vmd_native_document_suspend()
 	fn C.vmd_native_document_focus()
 	fn C.vmd_native_document_is_composing() bool
 	fn C.vmd_native_source_set(&char, bool)
@@ -229,6 +230,8 @@ $if desktop_native_document ? {
 	fn schedule_windows_native_document() {
 		if ui.windows_native_view_handle(windows_document_id) != unsafe { nil } {
 			C.vmd_native_document_schedule(ui.native_window_handle(), mount_windows_native_document)
+		} else {
+			C.vmd_native_document_suspend()
 		}
 	}
 

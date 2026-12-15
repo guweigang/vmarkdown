@@ -133,8 +133,17 @@ static inline bool vmd_native_document_bind(void *host, int mode, bool read_only
 	if (!window) return false;
 	vmd_document_quiet++;
 	if (vmd_document_host != window) {
+		HWND old_host = vmd_document_host;
+		if (old_host && IsWindow(old_host))
+			RemoveWindowSubclass(old_host, vmd_native_document_host_proc, 32);
 		vmd_document_host = window;
 		SetWindowSubclass(window, vmd_native_document_host_proc, 32, 0);
+		if (IsWindow(vmd_document_source)) SetParent(vmd_document_source, window);
+		if (IsWindow(vmd_document_rich)) SetParent(vmd_document_rich, window);
+	}
+	if (!IsWindow(vmd_document_source) || !IsWindow(vmd_document_rich)) {
+		if (IsWindow(vmd_document_source)) DestroyWindow(vmd_document_source);
+		if (IsWindow(vmd_document_rich)) DestroyWindow(vmd_document_rich);
 		vmd_document_source = CreateWindowExW(0, L"Scintilla", L"Markdown source",
 			WS_CHILD | WS_TABSTOP, 0, 0, 0, 0, window, NULL, GetModuleHandleW(NULL), NULL);
 		vmd_document_rich = CreateWindowExW(0, MSFTEDIT_CLASS, L"Markdown document",
@@ -184,6 +193,14 @@ static inline bool vmd_native_document_bind(void *host, int mode, bool read_only
 	}
 	vmd_document_quiet--;
 	return true;
+}
+
+static inline void vmd_native_document_suspend(void) {
+	vmd_document_quiet++;
+	if (IsWindowVisible(vmd_document_source)) ShowWindow(vmd_document_source, SW_HIDE);
+	if (IsWindowVisible(vmd_document_rich)) ShowWindow(vmd_document_rich, SW_HIDE);
+	vmd_document_active = NULL;
+	vmd_document_quiet--;
 }
 
 static inline void vmd_native_document_focus(void) {
