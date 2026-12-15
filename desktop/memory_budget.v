@@ -158,11 +158,16 @@ $if (macos || windows) && gcboehm ? {
 		collect_idle_memory(true)
 	}
 
+	fn desktop_idle_heap_needs_retry(heap GCHeapUsage) bool {
+		return heap.free_bytes >= desktop_idle_second_pass_bytes
+			|| (unsafe { desktop }.documents.len == 0 && heap.heap_size >= desktop_idle_release_bytes)
+	}
+
 	fn collect_idle_memory(second_pass bool) {
 		heap := gc_heap_usage()
 		if ui.native_window_handle() == unsafe { nil }
 			|| (!second_pass && heap.heap_size < desktop_idle_release_bytes)
-			|| (second_pass && heap.free_bytes < desktop_idle_second_pass_bytes) {
+			|| (second_pass && !desktop_idle_heap_needs_retry(heap)) {
 			return
 		}
 		if !desktop_input_is_idle() || unsafe { desktop }.current().visual.pending_lines > 0 {
@@ -176,7 +181,7 @@ $if (macos || windows) && gcboehm ? {
 		// A full collection can stop the UI thread. Return spare heap pages only
 		// after the user pauses, outside the native drawing and input callbacks.
 		C.GC_gcollect_and_unmap()
-		if !second_pass && gc_heap_usage().free_bytes >= desktop_idle_second_pass_bytes {
+		if !second_pass && desktop_idle_heap_needs_retry(gc_heap_usage()) {
 			defer_desktop_memory_release(release_remaining_idle_memory)
 		}
 	}

@@ -624,8 +624,17 @@ function Test-DocumentMemory($Executable, $Scratch) {
                 } "Closing $title did not activate the next tab or welcome page.")
             }
             [void](Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Open…', $true) } 'File tabs remained open after Ctrl+W.')
-            Start-Sleep -Seconds 5
+            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            Start-Sleep -Seconds 4
+            $proc.Refresh()
+            while (!$proc.HasExited -and $proc.PrivateMemorySize64 -gt 160MB -and [DateTime]::UtcNow -lt $deadline) {
+                Start-Sleep -Milliseconds 500
+                $proc.Refresh()
+            }
             $closed += & $sample 'closed' $round
+            if ($closed[-1].privateMiB -gt 160) {
+                throw 'Windows private memory did not settle after the documents closed.'
+            }
         }
         if ($baseline.gdi -eq 0 -or $baseline.user -eq 0) {
             throw 'Could not read the Windows GDI and USER handle counters.'
