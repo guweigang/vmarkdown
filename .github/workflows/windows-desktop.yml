@@ -37,6 +37,9 @@ jobs:
           ref: e48e1a328f4a82eb617dde71e12e0aefd5292ecb
           path: .ci-deps/ui
           persist-credentials: false
+      - name: Verify Windows CLI encoding and saves
+        shell: pwsh
+        run: v test src/file_encoding_test.v src/preview_test.v
       - name: Build, package and launch the extracted executable
         id: package
         shell: pwsh

@@ -26,6 +26,7 @@ still refine public APIs with migration notes in this file.
 
 ### Terminal preview
 
+- Fixed a Windows crash when converting legacy Chinese encodings before saving.
 - Undo and redo keep changed lines rather than copying the entire document.
   Insert sessions still undo in one step. The history holds up to 200 changes
   within an 8 MiB budget.
