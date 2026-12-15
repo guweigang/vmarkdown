@@ -29,6 +29,35 @@ jobs:
             Start-Sleep -Seconds 3
             $process.Refresh()
             Write-Host "Main window: $($process.MainWindowHandle), title: $($process.MainWindowTitle), responding: $($process.Responding)"
+            Add-Type -TypeDefinition @'
+            using System;
+            using System.Text;
+            using System.Runtime.InteropServices;
+            public static class ProbeTree {
+                [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L,T,R,B; }
+                delegate bool Visitor(IntPtr h,IntPtr d);
+                [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h,Visitor v,IntPtr d);
+                [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder s,int n);
+                [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect r);
+                [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+                [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h,int n);
+                [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+                [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr h,uint m,IntPtr w,IntPtr l,uint f,uint t,out UIntPtr r);
+                public static void Show(IntPtr root) {
+                    EnumChildWindows(root,(h,d)=>{
+                        var name = new StringBuilder(128);
+                        GetClassName(h,name,128);
+                        var tag = name.ToString();
+                        if (tag != "UI2Container" && tag != "Scintilla" && !tag.StartsWith("RichEdit",StringComparison.OrdinalIgnoreCase)) return true;
+                        Rect rect;GetWindowRect(h,out rect);
+                        UIntPtr result;var ok = SendMessageTimeoutW(h,0xE,IntPtr.Zero,IntPtr.Zero,2,300,out result);
+                        Console.WriteLine($"{tag} {h} parent={GetParent(h)} vis={IsWindowVisible(h)} {rect.L},{rect.T},{rect.R},{rect.B} len={result} ok={ok} readonly={(GetWindowLongPtrW(h,-16).ToInt64() & 0x800) != 0}");
+                        return true;
+                    },IntPtr.Zero);
+                }
+            }
+            '@
+            [ProbeTree]::Show($process.MainWindowHandle)
             Add-Type -AssemblyName System.Drawing
             $image = New-Object Drawing.Bitmap 1100, 760
             $graphics = [Drawing.Graphics]::FromImage($image)
