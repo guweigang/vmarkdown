@@ -129,6 +129,15 @@ public static class WindowCapture {
     public static int PresentedOffset(IntPtr window) {
         return (int)GetProp(window, "UI2DocumentPresentedOffset").ToInt64() - 1;
     }
+    public static IntPtr DocumentCanvas(IntPtr root) {
+        IntPtr result = IntPtr.Zero;
+        EnumChildWindows(root, (window, data) => {
+            if (!IsWindowVisible(window) || PresentedOffset(window) < 0) return true;
+            result = window;
+            return false;
+        }, IntPtr.Zero);
+        return result;
+    }
     public static int VisibleDescendants(IntPtr root, string kind) {
         var count = 0;
         EnumChildWindows(root, (window, data) => {
@@ -212,6 +221,26 @@ function Get-ViewportBitmap([IntPtr]$scroll) {
 }
 
 function Assert-VisiblePng([IntPtr]$root, [string]$label, [string]$out) {
+  $canvas = [WindowCapture]::DocumentCanvas($root)
+  if ($label -notlike '*-about-logo' -and $canvas -ne [IntPtr]::Zero) {
+    $bitmap = Get-ViewportBitmap $canvas
+    try {
+      $bitmap.Save("$out/windows-$label.png", [Drawing.Imaging.ImageFormat]::Png)
+      for ($y = 2; $y -lt $bitmap.Height - 2; $y++) {
+        for ($x = 16; $x -lt $bitmap.Width - 30; $x++) {
+          $pixel = $bitmap.GetPixel($x, $y)
+          if ($pixel.R -lt 220 -or $pixel.G -gt 100 -or $pixel.B -gt 90) { continue }
+          # The fixture is an orange rectangle, with a transparent margin.
+          $middle = $bitmap.GetPixel($x + 18, $y + 1)
+          $margin = $bitmap.GetPixel($x - 2, $y)
+          $background = $bitmap.GetPixel($x - 9, $y)
+          if ($middle.ToArgb() -eq $pixel.ToArgb() -and $margin.ToArgb() -eq $background.ToArgb() -and
+              $margin.ToArgb() -ne $pixel.ToArgb()) { return }
+        }
+      }
+      throw "The canvas did not paint the orange PNG with a transparent margin in $label."
+    } finally { $bitmap.Dispose() }
+  }
   $rect = [WindowCapture]::ImageBounds($root)
   $bitmap = [Drawing.Bitmap]::new($rect.Right - $rect.Left + 2, $rect.Bottom - $rect.Top)
   $graphics = [Drawing.Graphics]::FromImage($bitmap)
@@ -644,14 +673,29 @@ try {
     $hwnd = $proc.MainWindowHandle
     if ($hwnd -eq [IntPtr]::Zero) { continue }
     try {
-      $null = [WindowCapture]::ImageBounds($hwnd)
-      break
+      $canvas = [WindowCapture]::DocumentCanvas($hwnd)
+      if ($canvas -eq [IntPtr]::Zero) {
+        $null = [WindowCapture]::ImageBounds($hwnd)
+        break
+      }
+      $diagramFrame = Get-ViewportBitmap $canvas
+      try {
+        $found = 0
+        for ($y = 0; $y -lt $diagramFrame.Height -and $found -lt 25; $y += 4) {
+          for ($x = 0; $x -lt $diagramFrame.Width -and $found -lt 25; $x += 4) {
+            $pixel = $diagramFrame.GetPixel($x, $y)
+            if ($pixel.R -ge 170 -and $pixel.R -lt 230 -and $pixel.G -lt 110 -and $pixel.B -lt 90) { $found++ }
+          }
+        }
+        if ($found -ge 25) { break }
+      } finally { $diagramFrame.Dispose() }
     } catch {}
   } while ([DateTime]::UtcNow -lt $until)
   [void][WindowCapture]::SetForegroundWindow($hwnd)
   Start-Sleep -Milliseconds 300
   try {
-    $imageRect = [WindowCapture]::ImageBounds($hwnd)
+    $canvas = [WindowCapture]::DocumentCanvas($hwnd)
+    $imageRect = if ($canvas -ne [IntPtr]::Zero) { [WindowCapture]::Viewport($canvas) } else { [WindowCapture]::ImageBounds($hwnd) }
   } catch {
     Get-Content $rendererLog
     $windowRect = New-Object WindowCapture+Rect
