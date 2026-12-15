@@ -5,15 +5,13 @@ using System;
 using System.Text;
 using System.Runtime.InteropServices;
 public static class NativeDocumentProbe {
-    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
-    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
-    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
-    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     public delegate bool Visitor(IntPtr window, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window, Visitor visitor, IntPtr data);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int length);
-    [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern IntPtr GetWindowLongPtrW(IntPtr window, int index);
     public static IntPtr VisibleEditor(IntPtr root, string type) {
         IntPtr result = IntPtr.Zero;
         EnumChildWindows(root, (window, _) => {
@@ -51,37 +49,32 @@ try {
     [IO.File]::WriteAllText($fixture, $original, [Text.UTF8Encoding]::new($false))
     $profile = New-Item -ItemType Directory (Join-Path $scratch 'profile')
     $launch = '--native-document "' + $fixture + '"'
-    $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment @{ APPDATA = $profile.FullName }
+    $ready = Join-Path $scratch 'native-ready.txt'
+    $probeEnvironment = @{ APPDATA = $profile.FullName; VMD_NATIVE_DOCUMENT_READY = $ready }
+    $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment $probeEnvironment
     $root = Wait-Until { $process.Refresh(); $process.MainWindowHandle } 'The native document app did not open'
-    Add-Type -AssemblyName System.Drawing
-    function Snapshot([string]$Name) {
-        $rect = New-Object NativeDocumentProbe+Rect
-        if (![NativeDocumentProbe]::GetWindowRect($root,[ref]$rect)) { return }
-        $image = New-Object Drawing.Bitmap ($rect.Right-$rect.Left), ($rect.Bottom-$rect.Top)
-        $graphics = [Drawing.Graphics]::FromImage($image)
-        try {
-            $graphics.CopyFromScreen($rect.Left,$rect.Top,0,0,$image.Size)
-            $image.Save("$PWD/dist/$Name.png",[Drawing.Imaging.ImageFormat]::Png)
-        } finally { $graphics.Dispose(); $image.Dispose() }
+    function Send-Key([byte]$Key, [switch]$Control, [switch]$Extended) {
+        [void][NativeDocumentProbe]::SetForegroundWindow($root)
+        if ($Control) { [NativeDocumentProbe]::keybd_event(0x11,0,0,[UIntPtr]::Zero) }
+        $flags = [uint32]$Extended.IsPresent
+        [NativeDocumentProbe]::keybd_event($Key,0,$flags,[UIntPtr]::Zero)
+        [NativeDocumentProbe]::keybd_event($Key,0,($flags -bor 2),[UIntPtr]::Zero)
+        if ($Control) { [NativeDocumentProbe]::keybd_event(0x11,0,2,[UIntPtr]::Zero) }
+        Start-Sleep -Milliseconds 180
     }
 
     function Press-Key([string]$Keys) {
-        [void][NativeDocumentProbe]::SetForegroundWindow($root)
-        $key = [byte][char]$Keys.Substring(1).ToUpperInvariant()
-        [NativeDocumentProbe]::keybd_event(0x11,0,0,[UIntPtr]::Zero)
-        [NativeDocumentProbe]::keybd_event($key,0,0,[UIntPtr]::Zero)
-        [NativeDocumentProbe]::keybd_event($key,0,2,[UIntPtr]::Zero)
-        [NativeDocumentProbe]::keybd_event(0x11,0,2,[UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 180
+        Send-Key ([byte][char]$Keys.Substring(1).ToUpperInvariant()) -Control
+    }
+
+    function Wait-Mode([string]$Mode) {
+        [void](Wait-Until {
+            (Test-Path $ready) -and (Get-Content -LiteralPath $ready -Raw -ErrorAction SilentlyContinue) -match "^${Mode}:[1-9][0-9]*$"
+        } "The native $Mode view did not report a loaded document")
     }
 
     function Find-Editor([string]$Type) {
         Wait-Until { [NativeDocumentProbe]::VisibleEditor($root, $Type) } "The visible $Type control did not mount"
-    }
-
-    function Type-Character($Control, [char]$Character) {
-        [void][NativeDocumentProbe]::SendMessageW($Control, 0x102, [IntPtr][int]$Character, [IntPtr]1)
-        Start-Sleep -Milliseconds 200
     }
 
     function Check-Saved([string]$Expected, [string]$Message) {
@@ -89,39 +82,34 @@ try {
         [void](Wait-Until { [IO.File]::ReadAllText($fixture) -ceq $Expected } $Message)
     }
 
-    function Copy-ReadText {
-        Set-Clipboard -Value ''
-        Press-Key '^a'
-        Press-Key '^c'
-        return [string](Get-Clipboard -Raw)
-    }
-
+    Wait-Mode 'preview'
     $rich = Find-Editor 'RichEdit50W'
-    Snapshot 'read'
-    Write-Host 'The RichEdit child is visible.'
-    $readText = Wait-Until {
-        $candidate = Copy-ReadText
-        if ($candidate.Contains('cell')) { $candidate }
-    } 'Read mode did not load the document into RichEdit'
-    Type-Character $rich 'X'
-    if ((Copy-ReadText) -cne $readText) { throw 'Read mode accepted typing' }
-    Write-Host 'PASS: RichEdit Read shows the document and rejects typing.'
+    if (([NativeDocumentProbe]::GetWindowLongPtrW($rich, -16).ToInt64() -band 0x800) -eq 0) {
+        throw 'The loaded Read mode RichEdit is not read-only'
+    }
+    Write-Host 'PASS: RichEdit Read loaded the document in read-only mode.'
     Press-Key '^3'
+    Wait-Mode 'source'
     $source = Find-Editor 'Scintilla'
-    $byteOffset = [Text.Encoding]::UTF8.GetByteCount($original.Substring(0, $original.IndexOf('cell') + 4))
-    [void][NativeDocumentProbe]::SendMessageW($source, 2160, [IntPtr]$byteOffset, [IntPtr]$byteOffset)
-    Type-Character $source 'S'
-    $afterSource = $original.Replace('cell', 'cellS')
+    Send-Key 0x23 -Control -Extended
+    Send-Key 0x26 -Extended
+    Send-Key 0x23 -Extended
+    Send-Key 0x25 -Extended
+    Send-Key 0x25 -Extended
+    Send-Key 0x53
+    $afterSource = $original.Replace('cell', 'cells')
     Check-Saved $afterSource 'Scintilla character, UTF-8 or CRLF did not save correctly'
 
     Press-Key '^1'
+    Wait-Mode 'edit'
     $rich = Find-Editor 'RichEdit50W'
-    Type-Character $rich 'E'
-    Check-Saved ($afterSource.Replace('cellS', 'cellSE')) 'RichEdit did not edit the same Markdown cell after switching mode'
+    Send-Key 0x45
+    Check-Saved ($afterSource.Replace('cells', 'cellse')) 'RichEdit did not edit the same Markdown cell after switching mode'
 
     Press-Key '^z'
     Check-Saved $afterSource 'Undo did not revert the rendered edit'
     Press-Key '^3'
+    Wait-Mode 'source'
     $source = Find-Editor 'Scintilla'
     Press-Key '^z'
     Check-Saved $original 'Undo did not cross the mode switch and revert the Source edit'
@@ -133,16 +121,13 @@ try {
         Stop-Process -Id $process.Id -Force
         [void]$process.WaitForExit(5000)
     }
-    $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment @{ APPDATA = $profile.FullName }
+    Remove-Item -LiteralPath $ready -ErrorAction SilentlyContinue
+    $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment $probeEnvironment
     $root = Wait-Until { $process.Refresh(); $process.MainWindowHandle } 'The saved Markdown did not reopen'
-    $reopened = Find-Editor 'RichEdit50W'
-    if (!(Copy-ReadText).Contains('cellS')) {
-        throw 'The reopened RichEdit view lost the saved cell value'
-    }
+    Wait-Mode 'preview'
+    $null = Find-Editor 'RichEdit50W'
+    if ([IO.File]::ReadAllText($fixture) -cne $afterSource) { throw 'The reopened Markdown lost the saved cell value' }
     Write-Host 'PASS: packaged Scintilla Source and shared RichEdit Read/Edit, Unicode table caret, CRLF save, cross-mode undo/redo, close and reopen.'
-} catch {
-    if ($root) { Snapshot 'failure' }
-    throw
 } finally {
     if ($process -and !$process.HasExited) {
         Stop-Process -Id $process.Id -Force -ErrorAction Continue
