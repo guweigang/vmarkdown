@@ -82,8 +82,18 @@ fn ast_markdown_source_blocks(markdown string) []MarkdownSourceBlock {
 
 fn ast_markdown_source_blocks_with_options(markdown string, options ParseOptions) []MarkdownSourceBlock {
 	doc := parse_with_options(markdown, options) or { return scan_markdown_source_blocks(markdown) }
+	return preview_document_source_blocks(doc, markdown)
+}
+
+fn preview_document_source_blocks(doc Document, markdown string) []MarkdownSourceBlock {
 	lines := markdown.split('\n')
 	fallback := scan_markdown_source_blocks(markdown)
+	mut line_starts := [0]
+	for i in 0 .. markdown.len {
+		if markdown[i] == `\n` {
+			line_starts << i + 1
+		}
+	}
 	mut blocks := []MarkdownSourceBlock{cap: doc.children.len}
 	mut previous_end := -1
 	mut block_count := 0
@@ -96,16 +106,19 @@ fn ast_markdown_source_blocks_with_options(markdown string, options ParseOptions
 		mut start_line := -1
 		mut end_line := -1
 		if span.is_valid() && span.start < markdown.len {
-			start_line = source_line_for_byte_offset(markdown, span.start)
+			start_line = preview_source_line_at(line_starts, span.start)
 			last_byte := if span.end > span.start { span.end - 1 } else { span.start }
-			end_line = source_line_for_byte_offset(markdown, last_byte)
+			end_line = preview_source_line_at(line_starts, last_byte)
 			if node is CodeBlockNode {
 				start_line, end_line = expand_fenced_code_lines(lines, start_line, end_line)
 			}
 			if node is AdmonitionNode {
 				// md4c reports text offsets for the body. Include the preceding
 				// quoted marker when building the preview's block anchor.
-				for candidate in fallback {
+				for candidate in fallback[preview_source_block_after(fallback, previous_end)..] {
+					if candidate.start_line >= start_line {
+						break
+					}
 					if candidate.start_line > previous_end && candidate.start_line < start_line
 						&& start_line <= candidate.end_line {
 						start_line = candidate.start_line
@@ -115,12 +128,9 @@ fn ast_markdown_source_blocks_with_options(markdown string, options ParseOptions
 			}
 		}
 		if start_line < 0 {
-			for candidate in fallback {
-				if candidate.start_line > previous_end {
-					start_line = candidate.start_line
-					end_line = candidate.end_line
-					break
-				}
+			if candidate := fallback[preview_source_block_after(fallback, previous_end)] {
+				start_line = candidate.start_line
+				end_line = candidate.end_line
 			}
 		}
 		if start_line < 0 || start_line >= lines.len {
@@ -139,18 +149,32 @@ fn ast_markdown_source_blocks_with_options(markdown string, options ParseOptions
 	return if blocks.len == block_count { blocks } else { fallback }
 }
 
-fn source_line_for_byte_offset(markdown string, offset int) int {
-	mut line := 0
-	limit := min_int(max_int(offset, 0), markdown.len)
-	for i, byte in markdown.bytes() {
-		if i >= limit {
-			break
-		}
-		if byte == `\n` {
-			line++
+fn preview_source_block_after(blocks []MarkdownSourceBlock, line int) int {
+	mut left := 0
+	mut right := blocks.len
+	for left < right {
+		middle := left + (right - left) / 2
+		if blocks[middle].start_line <= line {
+			left = middle + 1
+		} else {
+			right = middle
 		}
 	}
-	return line
+	return left
+}
+
+fn preview_source_line_at(starts []int, offset int) int {
+	mut left := 0
+	mut right := starts.len
+	for left + 1 < right {
+		middle := left + (right - left) / 2
+		if starts[middle] <= offset {
+			left = middle
+		} else {
+			right = middle
+		}
+	}
+	return left
 }
 
 fn expand_fenced_code_lines(lines []string, content_start int, content_end int) (int, int) {
@@ -219,10 +243,16 @@ fn build_preview_line_sources_with_options(markdown string, mode PreviewMode, wi
 }
 
 fn build_preview_line_sources_with_spoiler_visibility(markdown string, mode PreviewMode, width int, actual_lines []string, options ParseOptions, reveal_spoilers bool) []PreviewLineSource {
+	blocks := ast_markdown_source_blocks_with_options(markdown, options)
+	mut cache := PreviewRenderCache{}
+	return map_preview_source_blocks(markdown, blocks, mode, width, actual_lines, options,
+		reveal_spoilers, mut cache)
+}
+
+fn map_preview_source_blocks(markdown string, blocks []MarkdownSourceBlock, mode PreviewMode, width int, actual_lines []string, options ParseOptions, reveal_spoilers bool, mut cache PreviewRenderCache) []PreviewLineSource {
 	if actual_lines.len == 0 {
 		return []PreviewLineSource{}
 	}
-	blocks := ast_markdown_source_blocks_with_options(markdown, options)
 	if blocks.len == 0 {
 		return []PreviewLineSource{len: actual_lines.len, init: PreviewLineSource{}}
 	}
@@ -232,8 +262,15 @@ fn build_preview_line_sources_with_spoiler_visibility(markdown string, mode Prev
 		found := if block.footnote_number > 0 {
 			find_preview_footnote(actual_lines, block, search_from, mode)
 		} else {
-			block_lines := preview_lines_with_spoiler_visibility(block.text, mode, width, options, reveal_spoilers) or { []string{} }
-			anchor := first_preview_anchor(block_lines, mode)
+			anchor := if entry := cache.anchors.entries[block.text] {
+				entry.value
+			} else {
+				block_lines := preview_lines_with_spoiler_visibility(block.text, mode, width,
+					options, reveal_spoilers) or { []string{} }
+				value := first_preview_anchor(block_lines, mode)
+				cache.anchors.add(block.text, value, value.len)
+				value
+			}
 			find_preview_anchor(actual_lines, anchor, search_from, mode)
 		}
 		starts[block_index] = if found >= 0 { found } else { search_from }
@@ -267,7 +304,8 @@ fn build_preview_line_sources_with_spoiler_visibility(markdown string, mode Prev
 			} else {
 				''
 			}
-			candidate_columns, candidate_exact := build_preview_source_columns_from(source_text, actual_lines[line_index], mode, source_offsets[candidate])
+			candidate_columns, candidate_exact := cached_preview_columns(source_text,
+				actual_lines[line_index], mode, source_offsets[candidate], mut cache.columns)
 			mut score := 0
 			for is_exact in candidate_exact {
 				if is_exact {
@@ -300,6 +338,20 @@ fn build_preview_line_sources_with_spoiler_visibility(markdown string, mode Prev
 		}
 	}
 	return result
+}
+
+fn cached_preview_columns(source string, rendered string, mode PreviewMode, offset int, mut cache PreviewCache[PreviewLineSource]) ([]int, []bool) {
+	if cache.budget == 0 {
+		return build_preview_source_columns_from(source, rendered, mode, offset)
+	}
+	key := '${offset}:${source.len}:${source}${rendered}'
+	if entry := cache.entries[key] {
+		return entry.value.source_columns, entry.value.exact_columns
+	}
+	columns, exact := build_preview_source_columns_from(source, rendered, mode, offset)
+	cache.add(key, PreviewLineSource{ source_columns: columns, exact_columns: exact },
+		columns.cap * int(sizeof(int)) + exact.cap * int(sizeof(bool)))
+	return columns, exact
 }
 
 fn build_preview_source_columns(source string, rendered string, mode PreviewMode) ([]int, []bool) {

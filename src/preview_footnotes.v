@@ -41,11 +41,16 @@ fn (r TerminalRenderer) footnote_marker(number int, definition bool) string {
 }
 
 fn render_preview_footnotes(doc Document, width int, reveal_spoilers bool) PreviewFootnoteLayout {
+	mut cache := PreviewCache[string]{}
+	return render_preview_footnotes_cached(doc, width, reveal_spoilers, mut cache)
+}
+
+fn render_preview_footnotes_cached(doc Document, width int, reveal_spoilers bool, mut cache PreviewCache[string]) PreviewFootnoteLayout {
 	renderer := new_terminal_renderer(doc, TerminalRenderOptions{
 		width:           max_int(width, 20)
 		reveal_spoilers: reveal_spoilers
 	})
-	annotated := TerminalRenderer{ ...renderer, mark_footnotes: true }.render_document(doc)
+	annotated := TerminalRenderer{ ...renderer, mark_footnotes: true }.render_document_cached(doc, mut cache)
 	mut lines := []string{}
 	mut rows := map[int][]PreviewFootnoteAnchor{}
 	mut refs := map[int][]PreviewFootnoteAnchor{}

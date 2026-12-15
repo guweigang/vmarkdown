@@ -21,7 +21,6 @@ fn (mut app PreviewApp) start_editing() {
 	app.current_match = -1
 	app.search_query = ''
 	app.search_status = ''
-	app.last_width = 0
 }
 
 fn (mut app PreviewApp) handle_editor_input(e &tui.Event) {
@@ -289,40 +288,38 @@ fn (mut app PreviewApp) show_editor_preview() {
 
 fn (mut app PreviewApp) open_editor_view(mode PreviewMode) {
 	text := app.editor.text()
-	doc := parse_with_options(text, app.parse_options) or {
+	app.update_preview_document(text) or {
 		app.editor.status = 'preview parse failed: ${err}'
 		return
 	}
-	if text != app.markdown {
-		app.footnote_history.clear()
-	}
-	app.markdown = text
-	app.doc = doc
 	app.source_cursor_line = app.editor.cursor_y
 	app.source_cursor_x = app.editor.cursor_x
 	app.desired_cursor_row = max_int(app.editor.cursor_y - app.scroll, 0)
 	app.pending_source_reposition = true
 	app.editing = false
 	app.mode = mode
-	app.last_width = 0
 }
 
 fn (mut app PreviewApp) refresh_normal_view() {
 	text := app.editor.text()
-	doc := parse_with_options(text, app.parse_options) or {
+	app.update_preview_document(text) or {
 		app.search_status = 'preview parse failed: ${err}'
 		return
 	}
-	if text != app.markdown {
-		app.footnote_history.clear()
-	}
-	app.markdown = text
-	app.doc = doc
 	app.source_cursor_line = app.editor.cursor_y
 	app.source_cursor_x = app.editor.cursor_x
 	app.desired_cursor_row = max_int(app.current_line_index() - app.scroll, 0)
 	app.pending_source_reposition = true
+}
+
+fn (mut app PreviewApp) update_preview_document(text string) ! {
+	if text == app.markdown {
+		return
+	}
+	app.doc = parse_with_options(text, app.parse_options)!
+	app.markdown = text
 	app.last_width = 0
+	app.footnote_history.clear()
 }
 
 fn (mut app PreviewApp) save_editor() bool {
@@ -354,18 +351,12 @@ fn (mut app PreviewApp) save_editor_with_force(force bool) bool {
 	}
 	app.source_raw = encoded.clone()
 	app.source_loaded = true
-	if text != app.markdown {
-		app.footnote_history.clear()
-	}
-	app.markdown = text
-	app.doc = parse_with_options(text, app.parse_options) or {
+	app.update_preview_document(text) or {
 		app.editor.status = 'written; preview parse failed: ${err}'
 		app.editor.mark_saved()
-		app.last_width = 0
 		return true
 	}
 	app.editor.mark_saved()
-	app.last_width = 0
 	return true
 }
 
@@ -404,23 +395,14 @@ fn (mut app PreviewApp) sync_editor_viewport() {
 	}
 }
 
-fn (mut app PreviewApp) draw_editor_content() {
-	app.sync_editor_viewport()
-	height := app.viewport_height()
-	gutter_width := app.line_number_gutter_width()
-	content_width := max_int(app.tui.window_width - gutter_width - 1, 1)
-	for i in 0 .. height {
-		line_index := app.scroll + i
-		if line_index >= app.editor.lines.len {
-			break
-		}
-		line_no := format_preview_line_number(line_index + 1, gutter_width, line_index == app.editor.cursor_y)
-		runes := app.editor.lines[line_index].runes()
-		start := min_int(app.edit_col_start, runes.len)
-		visible := fit_editor_display(runes[start..].string().replace('\t', '    '), content_width)
-		app.tui.draw_text(0, i + 2, line_no)
-		app.tui.draw_text(gutter_width, i + 2, visible)
+fn (app &PreviewApp) editor_content_row(index int, width int) string {
+	line := app.editor.lines[index]
+	if app.edit_col_start == 0 {
+		return fit_editor_display(line.replace('\t', '    '), width)
 	}
+	runes := line.runes()
+	start := min_int(app.edit_col_start, runes.len)
+	return fit_editor_display(runes[start..].string().replace('\t', '    '), width)
 }
 
 fn (mut app PreviewApp) position_editor_cursor() {

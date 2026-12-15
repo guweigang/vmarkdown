@@ -4,12 +4,15 @@ All notable changes to vmarkdown are documented here. The project follows
 [Semantic Versioning](https://semver.org/); before `1.0.0`, minor releases may
 still refine public APIs with migration notes in this file.
 
-## [0.4.0] - 2026-12-14
+## [0.4.0] - 2026-12-15
 
 ### Terminal preview
 
 - Fixed Esc leaving Insert mode when the terminal delivers it together with
   the preceding text. The input still undoes as one insert session.
+- Speed up large-document editing by drawing directly from visible source lines
+  and writing only changed terminal rows. Reuse unchanged block rendering and
+  source mapping when rebuilding the preview.
 
 ### Desktop
 

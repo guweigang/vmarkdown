@@ -123,6 +123,7 @@ fn test_preview_header_and_footer_fit_width() {
 	assert footer.runes().len <= 32
 	assert command.runes().len <= 32
 	assert content.runes().len <= 32
+	assert editor_display_width(clip_preview_content_line('中文'.repeat(20), 20)) <= 18
 }
 
 fn test_preview_line_number_helpers() {
@@ -333,6 +334,67 @@ fn test_preview_insert_batch_preserves_unicode_and_exits_on_trailing_escape() {
 	assert app.editor.cursor_x == 4
 	app.handle_editor_normal_input(&tui.Event{ typ: .key_down, code: .u })
 	assert app.editor.text() == 'before'
+}
+
+fn test_preview_edit_frame_keeps_rendered_mapping_and_updates_visible_rows() {
+	markdown := '# Title\n\nFirst line\n\nLast line'
+	mut app := PreviewApp{
+		markdown: markdown
+		doc:      parse(markdown)!
+		editor:   new_markdown_editor(markdown)
+		tui:      &tui.Context{ window_width: 80, window_height: 24 }
+	}
+	app.ensure_lines()
+	previous_lines := app.lines.clone()
+	previous_sources := app.line_sources.clone()
+	app.start_editing()
+	app.editor.cursor_x = 0
+	before := app.preview_frame_rows()
+	app.editor.insert_text('中文')
+	app.ensure_lines()
+	after := app.preview_frame_rows()
+	assert app.lines == previous_lines
+	assert app.line_sources == previous_sources
+	assert term.strip_ansi(after[1]).contains('中文# Title')
+	assert before[2..after.len - 1] == after[2..after.len - 1]
+}
+
+fn test_preview_cached_block_layout_matches_cold_layout_after_an_edit() {
+	markdown := '# Header\n\nPlain paragraph wraps over several columns.\n\nAnother paragraph [^note].\n\n[^note]: detail'
+	options := ParseOptions{ footnotes: true }
+	mut app := PreviewApp{
+		markdown:      markdown
+		doc:           parse_with_options(markdown, options)!
+		parse_options: options
+		tui:           &tui.Context{ window_width: 38, window_height: 12 }
+	}
+	app.ensure_lines()
+	assert app.render_cache.paragraphs.entries.len > 0
+	assert app.render_cache.columns.entries.len > 0
+	updated := markdown.replace('# Header', '# Longer title\n\nInserted block')
+	app.update_preview_document(updated)!
+	app.ensure_lines()
+	mut cold := PreviewApp{
+		markdown:      updated
+		doc:           app.doc
+		parse_options: options
+		tui:           &tui.Context{ window_width: 38, window_height: 12 }
+	}
+	cold.ensure_lines()
+	assert app.lines == cold.lines
+	assert app.line_sources == cold.line_sources
+	assert app.footnote_layout.references == cold.footnote_layout.references
+	assert app.footnote_layout.definitions == cold.footnote_layout.definitions
+}
+
+fn test_preview_cache_evicts_old_entries_within_budget() {
+	mut cache := PreviewCache[string]{ budget: 250 }
+	for i in 0 .. 300 {
+		cache.add(i.str(), 'value', 5)
+	}
+	assert cache.bytes <= cache.budget
+	assert cache.entries.keys().sorted() == ['298', '299']
+	assert cache.order.len < 130
 }
 
 fn test_editor_normal_undo_still_works() {
