@@ -8,7 +8,7 @@ const preview_outline_hint = '[o] outline'
 const preview_footer_actions = '[?] help  [q] quit'
 const preview_footer_hints = '[h/j/k/l] move  [w/b] word  [x/dd] delete  [u/Ctrl+r] undo/redo  [/] search  [i] insert'
 
-fn (mut app PreviewApp) draw_header() {
+fn (app &PreviewApp) preview_header_row() string {
 	line_number := if app.editing { app.editor.cursor_y + 1 } else { app.current_line_index() + 1 }
 	encoding := if app.source_path.len > 0 { ' [${app.source_encoding.label()}]' } else { '' }
 	label := if app.editor.dirty {
@@ -16,46 +16,66 @@ fn (mut app PreviewApp) draw_header() {
 	} else {
 		app.source_label + encoding
 	}
-	line := build_preview_header_line(label, app.mode, line_number, app.tui.window_width)
-	app.tui.draw_text(0, 0, line)
+	return build_preview_header_line(label, app.mode, line_number, app.tui.window_width)
 }
 
-fn (mut app PreviewApp) draw_content() {
-	if app.editing {
-		app.draw_editor_content()
-		return
+fn (mut app PreviewApp) draw_preview_frame() {
+	width := app.tui.window_width
+	rows := app.preview_frame_rows()
+	overlay := app.show_help || app.show_quit_confirm || app.outline.len > 0
+	full := width < 36 || app.frame_width != width || app.frame_rows.len != rows.len
+		|| app.frame_overlay || overlay
+	if full {
+		// The capability probe or an overlay may leave colors active on the screen.
+		app.tui.reset()
+		app.tui.clear()
 	}
-	height := app.viewport_height()
-	current_line_index := min_int(app.current_line_index(), app.lines.len - 1)
-	gutter_width := app.line_number_gutter_width()
-	for i in 0 .. height {
-		line_index := app.scroll + i
-		if line_index >= app.lines.len {
+	for index, row in rows {
+		if full || row != app.frame_rows[index] {
+			app.tui.draw_text(1, index + 1, '\x1b[0m\x1b[2K' + row)
+		}
+	}
+	app.frame_width = width
+	app.frame_overlay = overlay
+	app.frame_rows = rows
+}
+
+fn (mut app PreviewApp) preview_frame_rows() []string {
+	if app.editing {
+		app.sync_editor_viewport()
+	}
+	height := max_int(app.tui.window_height, 1)
+	mut rows := []string{len: height}
+	gutter := app.line_number_gutter_width()
+	width := max_int(app.tui.window_width - gutter - 1, 1)
+	count := app.display_line_count()
+	current := if app.editing { app.editor.cursor_y } else { app.current_line_index() }
+	match_line := if app.editing { -1 } else { app.current_match_line_index() }
+	for i in 0 .. min_int(app.viewport_height(), height - 1) {
+		index := app.scroll + i
+		if index >= count {
 			break
 		}
-		is_current := line_index == current_line_index
-		line_no := format_preview_line_number(line_index + 1, gutter_width, is_current)
-		line := highlight_preview_line(app.lines[line_index], app.search_query, line_index == app.current_match_line_index())
-		app.tui.draw_text(0, i + 2, line_no)
-		app.tui.draw_text(gutter_width, i + 2, clip_preview_content_line(line, max_int(app.tui.window_width - gutter_width - 1, 1)))
+		line_no := format_preview_line_number(index + 1, gutter, index == current)
+		text := if app.editing {
+			app.editor_content_row(index, width)
+		} else {
+			line := highlight_preview_line(app.lines[index], app.search_query, index == match_line)
+			clip_preview_content_line(line, width)
+		}
+		rows[i + 1] = line_no + '\x1b[${gutter}G' + text
 	}
-}
-
-fn (mut app PreviewApp) draw_footer() {
-	hints_y := max_int(app.tui.window_height - 1, 1)
-	command_y := max_int(app.tui.window_height, 1)
-	hints := if app.editing {
-		build_preview_footer_line(.markdown, app.scroll, app.viewport_height(), app.lines.len, app.tui.window_width)
-	} else {
-		build_preview_footer_line(app.mode, app.scroll, app.viewport_height(), app.lines.len, app.tui.window_width)
-	}
+	rows[0] = app.preview_header_row()
+	mode := if app.editing { PreviewMode.markdown } else { app.mode }
+	rows[max_int(height - 2, 0)] = build_preview_footer_line(mode, app.scroll, app.viewport_height(),
+		count, app.tui.window_width)
 	command := if app.editing {
 		build_editor_command_line(app.editor)
 	} else {
 		build_preview_command_line(app.search_query, app.search_active, app.search_status, app.current_match, app.lines)
 	}
-	app.tui.draw_text(0, hints_y, hints)
-	app.tui.draw_text(0, command_y, pad_preview_line(command, app.tui.window_width))
+	rows[height - 1] = pad_preview_line(command, app.tui.window_width)
+	return rows
 }
 
 fn (mut app PreviewApp) draw_help_overlay() {
@@ -118,7 +138,7 @@ fn (app &PreviewApp) quit_confirm_lines() []string {
 }
 
 fn (app &PreviewApp) line_number_gutter_width() int {
-	digits := max_int('${max_int(app.lines.len, 1)}'.len, 2)
+	digits := max_int('${max_int(app.display_line_count(), 1)}'.len, 2)
 	return digits + 4
 }
 
@@ -244,18 +264,19 @@ fn preview_mode_items() []PreviewModeItem {
 
 fn pad_preview_line(line string, width int) string {
 	safe_width := max_int(width - 2, 1)
-	plain := fit_preview_plain(term.strip_ansi(line), safe_width)
+	plain := fit_editor_display(term.strip_ansi(line), safe_width)
 	padding := ' '.repeat(max_int(safe_width - editor_display_width(plain), 0))
 	return term.format_esc('39;49') + term.cyan(plain) + padding
 }
 
 fn clip_preview_content_line(line string, width int) string {
 	safe_width := max_int(width - 2, 1)
-	plain := term.strip_ansi(line)
-	if plain.runes().len <= safe_width {
-		return line
+	printable := line.replace('\t', '    ')
+	plain := term.strip_ansi(printable)
+	if editor_display_width(plain) <= safe_width {
+		return printable
 	}
-	return fit_preview_plain(plain, safe_width)
+	return fit_editor_display(plain, safe_width - 1) + '…'
 }
 
 fn format_preview_line_number(line_number int, width int, is_current bool) string {

@@ -4,6 +4,10 @@ import os
 import term
 import term.ui as tui
 
+// With idle frames skipped, polling at 60 Hz reduces time waiting for the next
+// input/render cycle without sending any output while the screen is unchanged.
+const preview_frame_rate = 60
+
 pub enum PreviewMode {
 	terminal
 	markdown
@@ -48,6 +52,7 @@ fn preview_with_markdown_file(source MarkdownFile, mode PreviewMode, source_labe
 		user_data:      app
 		event_fn:       preview_event
 		frame_fn:       preview_frame
+		frame_rate:     preview_frame_rate
 		hide_cursor:    true
 		capture_events: true
 		mouse_enabled:  true
@@ -70,6 +75,7 @@ pub fn preview_terminal_buffer(rendered string, source_label string) ! {
 		user_data:      app
 		event_fn:       preview_event
 		frame_fn:       preview_frame
+		frame_rate:     preview_frame_rate
 		hide_cursor:    true
 		capture_events: true
 		mouse_enabled:  true
@@ -236,7 +242,12 @@ mut:
 	scroll                     int
 	lines                      []string
 	last_width                 int
-	last_height                int
+	rendered_mode              PreviewMode
+	rendered_spoilers          bool
+	render_cache               PreviewRenderCache
+	frame_rows                 []string
+	frame_width                int
+	frame_overlay              bool
 	source_label               string
 	search_query               string
 	search_active              bool
@@ -430,8 +441,7 @@ fn preview_event(e &tui.Event, x voidptr) {
 		}
 	}
 	if e.typ == .resized {
-		app.last_width = 0
-		app.last_height = 0
+		app.frame_width = 0
 	}
 }
 
@@ -446,12 +456,7 @@ fn preview_frame(x voidptr) {
 		app.clamp_normal_cursor()
 		app.ensure_normal_cursor_visible()
 	}
-	// The terminal capability probe can leave a background color active.
-	app.tui.reset()
-	app.tui.clear()
-	app.draw_content()
-	app.draw_header()
-	app.draw_footer()
+	app.draw_preview_frame()
 	if app.outline.len > 0 {
 		app.draw_outline()
 	}
@@ -473,50 +478,50 @@ fn (mut app PreviewApp) set_mode(mode PreviewMode) {
 	}
 	app.prepare_source_reposition()
 	app.mode = mode
-	app.last_width = 0
 	app.search_status = ''
 }
 
 fn (mut app PreviewApp) ensure_lines() {
 	if app.editing {
-		app.lines = app.editor.lines.clone()
-		app.line_sources = []PreviewLineSource{cap: app.editor.lines.len}
-		for index in 0 .. app.editor.lines.len {
-			columns, exact := build_preview_source_columns(app.editor.lines[index], app.editor.lines[index], .markdown)
-			app.line_sources << PreviewLineSource{
-				start_line:     index
-				end_line:       index
-				source_line:    index
-				source_columns: columns
-				exact_columns:  exact
-			}
-		}
-		app.last_width = app.tui.window_width
-		app.last_height = app.tui.window_height
 		return
 	}
-	if app.tui.window_width == app.last_width && app.tui.window_height == app.last_height
-		&& app.lines.len > 0 {
+	if app.tui.window_width == app.last_width && app.mode == app.rendered_mode
+		&& app.reveal_spoilers == app.rendered_spoilers && app.lines.len > 0 {
+		if app.pending_source_reposition {
+			app.reposition_from_source()
+		}
 		return
 	}
 	content_width := max_int(app.tui.window_width - app.line_number_gutter_width() - 2, 20)
+	app.render_cache.prepare(app.mode, content_width, app.reveal_spoilers)
 	app.footnote_layout = PreviewFootnoteLayout{}
 	if app.mode == .terminal && app.raw_terminal.len > 0 {
 		app.lines = wrap_preview_text(app.raw_terminal, content_width, true)
 	} else if app.mode == .terminal && app.parse_options.footnotes {
-		app.footnote_layout = render_preview_footnotes(app.doc, content_width, app.reveal_spoilers)
+		app.footnote_layout = render_preview_footnotes_cached(app.doc, content_width,
+			app.reveal_spoilers, mut app.render_cache.paragraphs)
 		app.lines = app.footnote_layout.lines
+	} else if app.mode == .terminal {
+		renderer := new_terminal_renderer(app.doc, TerminalRenderOptions{
+			width:           content_width
+			reveal_spoilers: app.reveal_spoilers
+		})
+		text := renderer.render_document_cached(app.doc, mut app.render_cache.paragraphs)
+		app.lines = wrap_preview_text(text, content_width, true)
 	} else {
 		app.lines = preview_lines_from_document_with_options(app.doc, app.markdown, app.mode, content_width, app.parse_options, app.reveal_spoilers) or {
 			['preview error: ${err}']
 		}
 	}
-	app.line_sources = build_preview_line_sources_with_spoiler_visibility(app.markdown, app.mode, content_width, app.lines, app.parse_options, app.reveal_spoilers)
+	blocks := preview_document_source_blocks(app.doc, app.markdown)
+	app.line_sources = map_preview_source_blocks(app.markdown, blocks, app.mode, content_width,
+		app.lines, app.parse_options, app.reveal_spoilers, mut app.render_cache)
 	if app.pending_source_reposition {
 		app.reposition_from_source()
 	}
 	app.last_width = app.tui.window_width
-	app.last_height = app.tui.window_height
+	app.rendered_mode = app.mode
+	app.rendered_spoilers = app.reveal_spoilers
 }
 
 fn (mut app PreviewApp) clamp_normal_cursor() {
@@ -662,13 +667,17 @@ fn (mut app PreviewApp) clamp_scroll() {
 }
 
 fn (app &PreviewApp) max_scroll() int {
-	content_scroll := max_int(app.lines.len - app.viewport_height(), 0)
+	content_scroll := max_int(app.display_line_count() - app.viewport_height(), 0)
 	cursor_scroll := if app.editing {
 		0
 	} else {
 		min_int(app.view_cursor, max_int(app.lines.len - 1, 0))
 	}
 	return max_int(content_scroll, cursor_scroll)
+}
+
+fn (app &PreviewApp) display_line_count() int {
+	return if app.editing { app.editor.lines.len } else { app.lines.len }
 }
 
 fn (app &PreviewApp) half_page_step() int {

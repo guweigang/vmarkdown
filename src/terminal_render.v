@@ -89,6 +89,11 @@ fn terminal_width(options TerminalRenderOptions) int {
 }
 
 fn (r TerminalRenderer) render_document(doc Document) string {
+	mut cache := PreviewCache[string]{}
+	return r.render_document_cached(doc, mut cache)
+}
+
+fn (r TerminalRenderer) render_document_cached(doc Document, mut cache PreviewCache[string]) string {
 	mut blocks := []string{}
 	mut footnote_heading := false
 	preserve := r.preserve_blank_lines || has_explicit_blank_lines(doc.children)
@@ -101,12 +106,29 @@ fn (r TerminalRenderer) render_document(doc Document) string {
 			blocks << r.style_line('Footnotes', TerminalStyle{'heading'})
 			footnote_heading = true
 		}
-		rendered := r.render_block(child, '', 0)
+		rendered := r.render_preview_block(child, mut cache)
 		if rendered.len > 0 {
 			blocks << rendered
 		}
 	}
 	return if preserve { join_preserved_lines(blocks) } else { blocks.join('\n\n') }
+}
+
+fn (r TerminalRenderer) render_preview_block(node BlockNode, mut cache PreviewCache[string]) string {
+	if cache.budget > 0 && node is ParagraphNode && node.children.len == 1 {
+		child := node.children[0]
+		if child is TextNode {
+			// The parsed text is sufficient for a plain paragraph. Rich blocks
+			// can carry resolved links, numbering, or other document context.
+			if entry := cache.entries[child.text] {
+				return entry.value
+			}
+			rendered := r.render_block(node, '', 0)
+			cache.add(child.text, rendered, rendered.len)
+			return rendered
+		}
+	}
+	return r.render_block(node, '', 0)
 }
 
 fn (r TerminalRenderer) render_block(node BlockNode, prefix string, depth int) string {

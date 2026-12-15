@@ -32,12 +32,12 @@ proc expect_terminal_code_color {} {
 
 spawn -noecho $binary preview $fixture
 stty rows 30 columns 100 < $spawn_out(slave,name)
-expect_terminal_code_color
 expect {
     -re {Terminal} {}
     eof { fail "preview exited before drawing its first frame" }
     timeout { fail "preview did not draw its first frame" }
 }
+expect_terminal_code_color
 
 # Once the first frame has settled, an idle preview must not continuously redraw.
 set timeout 1
@@ -115,10 +115,10 @@ expect {
     eof { fail "preview exited while entering Insert mode" }
     timeout { fail "i did not enter Insert mode" }
 }
-send -- "pty"
-after 100
-send -- "\033"
+# A single PTY write reproduces the case where text and Esc arrive together.
+send -- "pty\033"
 expect {
+    -exact "\033\[2J" { fail "ordinary insertion cleared the terminal" }
     -re {NORMAL} {}
     eof { fail "preview exited while returning to Normal mode" }
     timeout { fail "Esc did not return to Normal mode" }
@@ -160,20 +160,40 @@ proc send_and_expect {key pattern label} {
         eof { fail "preview exited during $label" }
         timeout { fail "$label did not produce the expected state: $pattern" }
     }
+    expect {
+        -exact "\033\[?25h" {}
+        eof { fail "preview exited before placing the cursor during $label" }
+        timeout { fail "$label did not finish the frame" }
+    }
+}
+
+proc expect_unchanged_frame {key label} {
+    send -- $key
+    expect {
+        -exact "\033\[2K" { fail "$label repainted an unchanged row" }
+        -exact "\033\[?25h" {}
+        eof { fail "preview exited during $label" }
+        timeout { fail "$label did not place the cursor" }
+    }
 }
 
 spawn -noecho $binary preview $shift_fixture --footnotes
 stty rows 30 columns 100 < $spawn_out(slave,name)
+expect {
+    -re {Ln 1 } {}
+    eof { fail "Shift fixture exited before rendering" }
+    timeout { fail "Shift fixture did not render its header" }
+}
 expect_terminal_code_color
 expect {
-    -re {Ln 1 .*ready} {}
+    -re {ready} {}
     eof { fail "Shift fixture exited before rendering" }
     timeout { fail "Shift fixture did not render" }
 }
 
 foreach {key label} [list "G" "G" "\033\[103;2u" "Shift+g (CSI u)"] {
-    send_and_expect $key {Ln 76 .*100%.*ready} $label
-    send_and_expect "g" {Ln 1 .*ready} "lowercase g"
+    send_and_expect $key {Ln 76 .*100%} $label
+    send_and_expect "g" {Ln 1 .*1-27/76} "lowercase g"
 }
 
 send_and_expect "/" {/_} "start search"
@@ -187,31 +207,31 @@ send_and_expect "N" {match 3/3: needle} "N wraps to the last match"
 send_and_expect "n" {match 1/3: needle} "n wraps to the first match"
 send_and_expect "G" {Ln 76 .*100%.*search: needle} "G from an active search result"
 send_and_expect "\033" {ready} "clear search"
-send_and_expect "g" {Ln 1 .*ready} "return to the top"
+send_and_expect "g" {Ln 1 .*1-27/76} "return to the top"
 send_and_expect "/" {/_} "find the footnote reference"
 send_and_expect "needle" {/needle_} "type the reference query"
 send_and_expect "\r" {Ln 4 .*match 1/3: needle} "move to the footnote reference"
-send_and_expect "\033" {Ln 4 .*ready} "clear the reference query"
+send_and_expect "\033" {ready} "clear the reference query"
 
 # Move off the definition marker before returning. Plain Enter on that marker
 # also goes back, so testing there would not prove that Shift was recognized.
 foreach {key label} [list "\033\r" "Shift+Enter (Terminal.app)" "\033\[13;2u" "Shift+Enter (CSI u)" "\033\[27;2;13~" "Shift+Enter (modifyOtherKeys)" "\177" "Backspace"] {
     send_and_expect "\r" {Ln 76 .*Footnote \[1\].*Backspace to return} "follow the reference"
-    send_and_expect "k" {Ln 75 .*Backspace to return} "move off the definition marker"
-    send_and_expect "\r" {Ln 75 .*Backspace to return} "plain Enter stays off the marker"
+    send_and_expect "k" {Ln 75 } "move off the definition marker"
+    expect_unchanged_frame "\r" "plain Enter stays off the marker"
     send_and_expect $key {Ln 4 .*1-27/76 .*ready} $label
 }
 
-send_and_expect "g" {Ln 1 .*ready} "return to the top for source editing"
+send_and_expect "g" {Ln 1 } "return to the top for source editing"
 send_and_expect "i" {-- INSERT --} "enter Insert mode"
 send_and_expect "\033" {-- NORMAL --} "enter editor Normal mode"
 foreach {key label} [list "G" "G" "\033\[103;2u" "Shift+g (CSI u)"] {
-    send_and_expect $key {Ln 74 .*-- NORMAL --} "$label in editor Normal mode"
-    send_and_expect "g" {Ln 74 .*-- NORMAL --} "first g in editor Normal mode"
-    send_and_expect "g" {Ln 1 .*-- NORMAL --} "gg in editor Normal mode"
+    send_and_expect $key {Ln 74 } "$label in editor Normal mode"
+    expect_unchanged_frame "g" "first g in editor Normal mode"
+    send_and_expect "g" {Ln 1 } "gg in editor Normal mode"
 }
 foreach {key label} [list "O" "O" "\033\[111;2u" "Shift+o (CSI u)"] {
-    send_and_expect $key {Ln 1 .*-- INSERT --} "$label opens a line above"
+    send_and_expect $key {-- INSERT --} "$label opens a line above"
     send_and_expect "\033" {-- NORMAL --} "leave Insert mode"
     send_and_expect "u" {undo} "undo the inserted line"
 }

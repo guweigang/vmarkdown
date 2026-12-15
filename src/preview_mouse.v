@@ -28,7 +28,7 @@ fn (mut app PreviewApp) handle_preview_mouse_event(e &tui.Event) {
 	}
 	if e.y == max_int(app.tui.window_height - 1, 1) {
 		mode := if app.editing { PreviewMode.markdown } else { app.mode }
-		labels, _ := preview_footer_layout(mode, app.scroll, app.viewport_height(), app.lines.len,
+		labels, _ := preview_footer_layout(mode, app.scroll, app.viewport_height(), app.display_line_count(),
 			app.tui.window_width)
 		if key := preview_footer_key_at(labels, e.x) {
 			app.handle_preview_footer_click(key)
