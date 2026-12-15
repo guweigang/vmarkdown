@@ -1,9 +1,14 @@
 --- a/windows/ui_windows.v
 +++ b/windows/ui_windows.v
-@@ -1224 +1224 @@
+@@ -305,0 +306,4 @@
++
++fn C.ui2_win_move_scrolled_widget(hwnd voidptr, kind int, x int, y int, width int, height int)
++
++fn C.ui2_win_invalidate_scroll(hwnd voidptr)
+@@ -1224 +1228 @@
 -	mut previous := voidptr(unsafe { nil })
 +	mut rendered := []voidptr{cap: children.len}
-@@ -1229,3 +1229,9 @@
+@@ -1229,3 +1233,9 @@
 -			C.ui2_win_place_after(hwnd, previous)
 -			previous = hwnd
 -		}
@@ -16,9 +21,34 @@
 +		hwnd := rendered[index]
 +		C.ui2_win_place_after(hwnd, previous)
 +		previous = hwnd
+@@ -1906 +1916 @@
+-		C.ui2_win_set_widget_frame(hwnd, windows_widget_kind(kind), int(frame.x) - x_position,
++		C.ui2_win_move_scrolled_widget(hwnd, windows_widget_kind(kind), int(frame.x) - x_position,
+@@ -1909 +1919 @@
+-	C.ui2_win_invalidate(st.nodes[scroll_key] or { return })
++	C.ui2_win_invalidate_scroll(st.nodes[scroll_key] or { return })
 --- a/windows/native_helpers_windows.h
 +++ b/windows/native_helpers_windows.h
-@@ -844,4 +844,11 @@
+@@ -665,0 +666,7 @@
++static inline int ui2_win_in_composited_scroll(HWND parent) {
++	for (; parent != NULL; parent = GetParent(parent)) {
++		if (GetWindowLongPtrW(parent, GWL_EXSTYLE) & WS_EX_COMPOSITED) return 1;
++	}
++	return 0;
++}
++
+@@ -676 +683,3 @@
+-		style |= WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
++		style |= WS_CLIPSIBLINGS;
++		// The composited scroll pass must paint the background under transparent labels.
++		if (!ui2_win_in_composited_scroll(parent)) style |= WS_CLIPCHILDREN;
+@@ -681 +690 @@
+-		style |= WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_VSCROLL;
++		style |= WS_CLIPSIBLINGS | WS_VSCROLL;
+@@ -682,0 +692,2 @@
++		// Paint the entire viewport bottom to top before presenting it.
++		if (!ui2_win_in_composited_scroll(parent)) ex_style |= WS_EX_COMPOSITED;
+@@ -844,4 +855,11 @@
 -	if (hwnd != NULL) {
 -		SetWindowPos((HWND)hwnd, NULL, x, y, width, height,
 -			SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
@@ -34,7 +64,19 @@
 +	}
 +	SetWindowPos(window, NULL, x, y, width, height,
 +		SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
-@@ -859,6 +866,4 @@
+@@ -857,0 +876,11 @@
++static inline void ui2_win_move_scrolled_widget(void *hwnd, int kind, int x, int y,
++		int width, int height) {
++	SetWindowPos((HWND)hwnd, NULL, x, y, width,
++		kind == UI2_WIN_DROPDOWN ? height + 240 : height,
++		SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOREDRAW);
++}
++
++static inline void ui2_win_invalidate_scroll(void *hwnd) {
++	RedrawWindow((HWND)hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
++}
++
+@@ -859,6 +888,4 @@
 -	if (hwnd == NULL) return;
 -	(void)previous;
 -	// Rendering visits siblings from back to front. Moving each visited child to
@@ -45,7 +87,7 @@
 +	HWND above = (HWND)previous;
 +	if (window == NULL || GetWindow(window, GW_HWNDPREV) == above) return;
 +	SetWindowPos(window, above == NULL ? HWND_TOP : above,
-@@ -1795 +1800,3 @@
+@@ -1795 +1822,3 @@
 -	ui2_win_paint_parent_background(hwnd, dc);
 +	if (parent != NULL && (transparent || radius > 0.5 || opacity < 1.0 || vertex_count > 0)) {
 +		ui2_win_paint_parent_background(hwnd, dc);

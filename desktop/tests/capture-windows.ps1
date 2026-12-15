@@ -9,12 +9,78 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class WindowCapture {
+    private delegate bool ChildCallback(IntPtr window, IntPtr data);
     [StructLayout(LayoutKind.Sequential)]
     public struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScrollInfo { public uint Size, Mask; public int Min, Max; public uint Page; public int Pos, Track; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScrollBarInfo {
+        public uint Size;
+        public Rect Bounds;
+        public int Button, ThumbTop, ThumbBottom, Reserved;
+        public uint State0, State1, State2, State3, State4, State5;
+    }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int w, int h, bool paint);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr root, ChildCallback callback, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool GetScrollInfo(IntPtr window, int bar, ref ScrollInfo info);
+    [DllImport("user32.dll")] private static extern bool GetScrollBarInfo(IntPtr window, int bar, ref ScrollBarInfo info);
+    [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] private static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr window, IntPtr rect, IntPtr region, uint flags);
+
+    private static ScrollInfo VerticalScroll(IntPtr window) {
+        var info = new ScrollInfo { Size = (uint)Marshal.SizeOf<ScrollInfo>(), Mask = 0x17 };
+        GetScrollInfo(window, 1, ref info);
+        return info;
+    }
+    public static IntPtr DocumentScroll(IntPtr root) {
+        IntPtr result = IntPtr.Zero;
+        int largest = 0;
+        EnumChildWindows(root, (window, data) => {
+            if (!IsWindowVisible(window) || !GetClientRect(window, out var rect)) return true;
+            var info = VerticalScroll(window);
+            int area = rect.Right * rect.Bottom;
+            if (rect.Right >= 360 && rect.Bottom >= 250 && info.Page > 0 && info.Max > info.Page * 3 && area > largest) {
+                result = window;
+                largest = area;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return result;
+    }
+    public static int ScrollPosition(IntPtr window) { return VerticalScroll(window).Pos; }
+    public static Rect Thumb(IntPtr window) {
+        var info = new ScrollBarInfo { Size = (uint)Marshal.SizeOf<ScrollBarInfo>() };
+        if (!GetScrollBarInfo(window, -5, ref info) || info.ThumbBottom <= info.ThumbTop)
+            throw new InvalidOperationException("Native vertical scrollbar thumb not found.");
+        return new Rect { Left = info.Bounds.Left, Right = info.Bounds.Right,
+            Top = info.Bounds.Top + info.ThumbTop, Bottom = info.Bounds.Top + info.ThumbBottom };
+    }
+    public static void MovePointer(int x, int y) {
+        if (!SetCursorPos(x, y)) throw new InvalidOperationException("Could not position the pointer.");
+    }
+    public static void SetPointerDown(bool down) { mouse_event(down ? 2u : 4u, 0, 0, 0, UIntPtr.Zero); }
+    public static Rect Viewport(IntPtr window) {
+        var origin = new Point();
+        if (!GetClientRect(window, out var rect) || !ClientToScreen(window, ref origin))
+            throw new InvalidOperationException("Could not capture the document viewport.");
+        return new Rect { Left = origin.X + 4, Top = origin.Y + 4,
+            Right = origin.X + rect.Right - 4, Bottom = origin.Y + rect.Bottom - 4 };
+    }
+    public static void RepaintViewport(IntPtr window) {
+        // Invalidate, erase and finish all child paints at the current scroll position.
+        if (!RedrawWindow(window, IntPtr.Zero, IntPtr.Zero, 0x185))
+            throw new InvalidOperationException("Could not refresh the reference viewport.");
+    }
 }
 '@
 
@@ -34,6 +100,65 @@ function Assert-TextPixels($bitmap, $theme, $rect, $minimum, $label) {
     }
   }
   throw "No visible $label in the $theme capture."
+}
+
+function Get-ViewportBitmap([IntPtr]$scroll) {
+  $rect = [WindowCapture]::Viewport($scroll)
+  $bitmap = [Drawing.Bitmap]::new($rect.Right - $rect.Left, $rect.Bottom - $rect.Top)
+  $graphics = [Drawing.Graphics]::FromImage($bitmap)
+  try {
+    $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+    return $bitmap
+  } catch {
+    $bitmap.Dispose()
+    throw
+  } finally { $graphics.Dispose() }
+}
+
+function Get-BitmapDigest($bitmap) {
+  $data = [IO.MemoryStream]::new()
+  try {
+    $bitmap.Save($data, [Drawing.Imaging.ImageFormat]::Png)
+    return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($data.ToArray()))
+  } finally { $data.Dispose() }
+}
+
+function Test-DocumentThumbDrag([IntPtr]$root, [string]$theme, [string]$out) {
+  $scroll = [WindowCapture]::DocumentScroll($root)
+  if ($scroll -eq [IntPtr]::Zero) { throw 'The long document has no native scrollbar.' }
+  $thumb = [WindowCapture]::Thumb($scroll)
+  $x = [int](($thumb.Left + $thumb.Right) / 2)
+  $y = [int](($thumb.Top + $thumb.Bottom) / 2)
+  $previous = [WindowCapture]::ScrollPosition($scroll)
+  [WindowCapture]::MovePointer($x, $y)
+  [WindowCapture]::SetPointerDown($true)
+  try {
+    foreach ($delta in @(16, 40, 66)) {
+      [WindowCapture]::MovePointer($x, $y + $delta)
+      $until = [DateTime]::UtcNow.AddSeconds(5)
+      do {
+        Start-Sleep -Milliseconds 50
+        $position = [WindowCapture]::ScrollPosition($scroll)
+      } until ($position -gt $previous -or [DateTime]::UtcNow -ge $until)
+      if ($position -le $previous) { throw 'Dragging the native thumb did not move the document.' }
+      $previous = $position
+      Start-Sleep -Milliseconds 180
+      $dragging = Get-ViewportBitmap $scroll
+      try {
+        $dragging.Save("$out/windows-$theme-thumb-$delta.png", [Drawing.Imaging.ImageFormat]::Png)
+        Assert-TextPixels $dragging $theme ([Drawing.Rectangle]::new(0, 0, $dragging.Width, $dragging.Height)) 300 'document text during thumb tracking'
+        [WindowCapture]::RepaintViewport($scroll)
+        $reference = Get-ViewportBitmap $scroll
+        try {
+          if ((Get-BitmapDigest $dragging) -ne (Get-BitmapDigest $reference)) {
+            $reference.Save("$out/windows-$theme-thumb-$delta-repaint.png", [Drawing.Imaging.ImageFormat]::Png)
+            throw "Thumb tracking differed from a full repaint at scroll position $position ($theme)."
+          }
+        } finally { $reference.Dispose() }
+      } finally { $dragging.Dispose() }
+    }
+  } finally { [WindowCapture]::SetPointerDown($false) }
+  Write-Host "PASS: $theme native thumb drag repaints the visible document before release."
 }
 
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmarkdown-visual-" + [guid]::NewGuid())
@@ -68,6 +193,8 @@ Edit, read, and review Markdown in the same workspace.
 
 Try `vmarkdown preview README.md` in the terminal.
 '@ | Set-Content $fixture -Encoding utf8NoBOM
+1..65 | ForEach-Object { "`n## Section $_ · Scroll tracking`n`nRendered row $_ uses **bold text**, inline ``code_$_``, and normal text. The surrounding empty rows help reveal stale pixels." } |
+    Add-Content $fixture -Encoding utf8NoBOM
 New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
 $out = (Resolve-Path -LiteralPath $OutputDirectory).Path
 foreach ($theme in @('light', 'dark')) {
@@ -109,6 +236,7 @@ foreach ($theme in @('light', 'dark')) {
       }
     } finally { $graphics.Dispose(); $bitmap.Dispose() }
     Write-Host "Captured $theme at $([WindowCapture]::GetDpiForWindow($hwnd)) DPI."
+    Test-DocumentThumbDrag $hwnd $theme $out
   } finally {
     if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
       Stop-Process -InputObject $proc -Force
