@@ -2,7 +2,7 @@ name: Windows rapid scrollbar comparison
 on:
   push:
     branches: [codex/windows-native-document-replay]
-    paths: [.github/workflows/windows-scroll-baseline.yml, desktop/tests/capture-windows.ps1]
+    paths: [.github/workflows/windows-scroll-baseline.yml, desktop/tests/capture-windows.ps1, desktop/tests/search-windows.ps1]
 permissions:
   contents: read
   actions: read
@@ -43,3 +43,16 @@ jobs:
         with:
           name: windows-scroll-captures
           path: captures
+  standard:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49537923513
+          name: VMarkdown-Desktop-windows-x64
+          path: standard
+      - run: ./desktop/tests/search-windows.ps1 -Archive standard/VMarkdown-Desktop-windows-x64.zip -CaptureDirectory search-captures
+      - run: ./desktop/tests/search-windows.ps1 -Archive standard/VMarkdown-Desktop-windows-x64.zip -DocumentFlows
