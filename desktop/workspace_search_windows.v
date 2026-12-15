@@ -7,14 +7,18 @@ import os
 fn C.vmd_read_search_pipe(voidptr, &u8, u32) int
 fn C.vmd_close_search_pipes(voidptr, voidptr, voidptr)
 
-fn windows_rg_stdout(process &os.Process) string {
-	data := unsafe { &os.WProcess(process.wdata) }
+fn read_windows_process_pipe(pipe voidptr) string {
 	mut buffer := [8192]u8{}
-	read := C.vmd_read_search_pipe(data.child_stdout_read, &buffer[0], u32(buffer.len))
+	read := C.vmd_read_search_pipe(pipe, &buffer[0], u32(buffer.len))
 	return buffer[..read].bytestr()
 }
 
-fn close_windows_rg_pipes(process &os.Process) {
+fn windows_rg_stdout(process &os.Process) string {
+	data := unsafe { &os.WProcess(process.wdata) }
+	return read_windows_process_pipe(data.child_stdout_read)
+}
+
+fn close_windows_process_pipes(process &os.Process) {
 	if process.wdata != unsafe { nil } {
 		data := unsafe { &os.WProcess(process.wdata) }
 		// The pinned V closes the child's pipe ends in wait(), but leaves

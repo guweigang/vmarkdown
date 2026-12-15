@@ -73,8 +73,10 @@ $if !macos {
 		return []
 	}
 
-	fn render_mermaid_diagram(_ string, _ bool, _ string) {
-		mermaid_rendered(0, 0)
+	$if !windows {
+		fn render_mermaid_diagram(_ string, _ bool, _ string) {
+			mermaid_rendered(0, 0)
+		}
 	}
 
 	fn visual_has_marked_text() bool {

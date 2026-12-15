@@ -153,12 +153,27 @@ END
     foreach ($license in @('COPYING', 'LICENSE-MIT', 'UNLICENSE')) {
         Copy-Item -LiteralPath "$scratch/rg/$rgName/$license" -Destination "$stage/licenses/ripgrep"
     }
+    $mermaidArchive = $env:VMD_MERMAID_ARCHIVE
+    if (!$mermaidArchive) {
+        $mermaidArchive = "$scratch/mermaid-12.4.1.tgz"
+        Invoke-WebRequest -Uri 'https://registry.npmjs.org/mermaid/-/mermaid-12.4.1.tgz' -OutFile $mermaidArchive
+    }
+    if ((Get-FileHash -LiteralPath $mermaidArchive -Algorithm SHA256).Hash.ToLowerInvariant() -ne
+        '451500a73f3f24f6c973ba489dd12cdefa393511d14c3425037b5ba022a34dd6') {
+        throw 'Mermaid archive checksum mismatch.'
+    }
+    New-Item -ItemType Directory "$scratch/mermaid", "$stage/mermaid" | Out-Null
+    & tar -xzf $mermaidArchive -C "$scratch/mermaid" package/dist/mermaid.min.js package/LICENSE
+    if ($LASTEXITCODE -ne 0) { throw 'Could not extract Mermaid assets.' }
+    Copy-Item "$scratch/mermaid/package/dist/mermaid.min.js", "$scratch/mermaid/package/LICENSE",
+        desktop/mermaid/index.html, desktop/mermaid/render.js -Destination "$stage/mermaid"
     Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, CHANGELOG.md, assets/vmarkdown_logo.png -Destination $stage
     @"
 VMarkdown Desktop $version for Windows x64
 
 Extract the complete archive, then open VMarkdown-Desktop.exe.
 You can also pass a Markdown file path to the executable.
+Mermaid diagrams use the installed Microsoft Edge browser for background rendering.
 "@ | Set-Content "$stage/README-Windows.txt" -Encoding utf8
 
     Compress-Archive -Path $stage -DestinationPath $archive -Force

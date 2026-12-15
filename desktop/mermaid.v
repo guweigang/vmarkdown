@@ -21,6 +21,11 @@ struct MermaidRequest {
 	dark bool
 }
 
+struct MermaidResult {
+	width  f64
+	height f64
+}
+
 struct MermaidRenderer {
 mut:
 	images    map[string]ui.TextViewImage
@@ -29,6 +34,7 @@ mut:
 	active    string
 	output    string
 	directory string
+	results   chan MermaidResult = chan MermaidResult{cap: 1}
 }
 
 fn mermaid_blocks(doc ui.TextViewDocument) []MermaidBlock {
@@ -43,6 +49,9 @@ fn mermaid_blocks(doc ui.TextViewDocument) []MermaidBlock {
 }
 
 fn mermaid_resources() string {
+	$if windows {
+		return os.join_path(os.dir(os.executable()), 'mermaid')
+	}
 	return os.join_path(os.dir(os.dir(os.executable())), 'Resources', 'mermaid')
 }
 

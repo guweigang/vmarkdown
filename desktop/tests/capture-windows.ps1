@@ -339,6 +339,56 @@ foreach ($theme in @('light', 'dark')) {
     $proc.Dispose()
   }
 }
+$diagram = Join-Path $workspace 'Mermaid Check.md'
+@'
+# Mermaid Check
+
+```mermaid
+flowchart LR
+  A[Start] --> B[Finish]
+  style A fill:#cc5522
+```
+'@ | Set-Content -LiteralPath $diagram -Encoding utf8NoBOM
+$profile = (New-Item -ItemType Directory "$scratch/profile-mermaid").FullName
+$proc = Start-Process $exe -ArgumentList ('"' + $diagram + '"') -Environment @{APPDATA=$profile} -PassThru
+try {
+  $until = [DateTime]::UtcNow.AddSeconds(24)
+  do {
+    Start-Sleep -Milliseconds 250
+    $proc.Refresh()
+    if ($proc.HasExited) { throw "Mermaid document exited: $($proc.ExitCode)" }
+    $hwnd = $proc.MainWindowHandle
+    if ($hwnd -eq [IntPtr]::Zero) { continue }
+    try {
+      $null = [WindowCapture]::ImageBounds($hwnd)
+      break
+    } catch {}
+  } while ([DateTime]::UtcNow -lt $until)
+  [void][WindowCapture]::SetForegroundWindow($hwnd)
+  Start-Sleep -Milliseconds 300
+  $imageRect = [WindowCapture]::ImageBounds($hwnd)
+  $bitmap = [Drawing.Bitmap]::new($imageRect.Right - $imageRect.Left, $imageRect.Bottom - $imageRect.Top)
+  $graphics = [Drawing.Graphics]::FromImage($bitmap)
+  try {
+    $graphics.CopyFromScreen($imageRect.Left, $imageRect.Top, 0, 0, $bitmap.Size)
+    $bitmap.Save("$out/windows-mermaid.png", [Drawing.Imaging.ImageFormat]::Png)
+    $diagramPixels = 0
+    for ($y = 0; $y -lt $bitmap.Height; $y++) {
+      for ($x = 0; $x -lt $bitmap.Width; $x++) {
+        $pixel = $bitmap.GetPixel($x, $y)
+        if ($pixel.R -ge 170 -and $pixel.G -lt 110 -and $pixel.B -lt 90) { $diagramPixels++ }
+      }
+    }
+    if ($diagramPixels -lt 100) { throw 'The Mermaid control did not paint the colored diagram node.' }
+    Write-Host 'PASS: The packaged Windows app renders a visible Mermaid diagram.'
+  } finally { $graphics.Dispose(); $bitmap.Dispose() }
+} finally {
+  if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
+    Stop-Process -InputObject $proc -Force
+    $proc.WaitForExit()
+  }
+  $proc.Dispose()
+}
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force
 }

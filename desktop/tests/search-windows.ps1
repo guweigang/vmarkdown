@@ -263,6 +263,56 @@ function Test-DocumentFlows($Executable, $Scratch) {
     }
 }
 
+function Test-ContinuousEdit($Executable, $Scratch) {
+    $profile = (New-Item -ItemType Directory "$Scratch/burst-profile").FullName
+    $fixture = Join-Path $Scratch 'Rapid typing.md'
+    $body = 'Typing anchor before body.'
+    "# Rapid typing`n`n$body" | Set-Content -LiteralPath $fixture -Encoding utf8NoBOM
+    1..150 | ForEach-Object { "`n## Section $_`n`nA paragraph with ordinary text and **formatted text**." } |
+        Add-Content -LiteralPath $fixture -Encoding utf8NoBOM
+    $proc = Start-Process $Executable -ArgumentList ('"' + $fixture + '"') -Environment @{APPDATA=$profile} -PassThru
+    try {
+        $root = Wait-Until {
+            $proc.Refresh()
+            if ($proc.MainWindowTitle.StartsWith('Rapid typing.md')) { $proc.MainWindowHandle }
+        } 'The typing benchmark document did not open.'
+        [void][SearchProbe]::SetForegroundWindow($root)
+        [Windows.Forms.SendKeys]::SendWait('^3')
+        $source = Wait-Until {
+            $h = [SearchProbe]::Focus($root)
+            if ([SearchProbe]::Text($h).Contains($body)) { $h }
+        } 'Source did not focus for the typing benchmark.'
+        $position = [SearchProbe]::Text($source).IndexOf($body) + $body.Length
+        [void][SearchProbe]::Message($source, 0x00B1, [IntPtr]$position, [IntPtr]$position)
+        [Windows.Forms.SendKeys]::SendWait('^1')
+        $editor = Wait-Until {
+            $h = [SearchProbe]::Focus($root)
+            if ([SearchProbe]::Text($h) -eq $body) { $h }
+        } 'Edit did not focus the paragraph at the Source caret.'
+        $samples = @(1..90 | ForEach-Object {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            [void][SearchProbe]::PutText($editor, 0x00C2, [IntPtr]1, 'x')
+            $timer.Elapsed.TotalMilliseconds
+        } | Sort-Object)
+        $expected = $body + ('x' * 90)
+        if ([SearchProbe]::Text($editor) -ne $expected) { throw 'The native editor lost or reordered rapid input.' }
+        [void][SearchProbe]::Message($editor, 0x010D, [IntPtr]::Zero, [IntPtr]::Zero)
+        [void][SearchProbe]::PutText($editor, 0x00C2, [IntPtr]1, '中文')
+        [void][SearchProbe]::Message($editor, 0x010E, [IntPtr]::Zero, [IntPtr]::Zero)
+        [Windows.Forms.SendKeys]::SendWait('^3')
+        [void](Wait-Until { [SearchProbe]::Text([SearchProbe]::Focus($root)).Contains($expected + '中文') } 'The committed composition text did not reach Source.')
+        [Windows.Forms.SendKeys]::SendWait('^s')
+        [void](Wait-Until { (Get-Content -LiteralPath $fixture -Raw).Contains($expected + '中文') } 'Saving did not include the typing burst and its committed text.')
+        Write-Host ("PASS: 90 Windows rendered edits and a composition commit saved in order. Native input-handler P95 {0:F1} ms." -f $samples[85])
+    } finally {
+        if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
+            Stop-Process -InputObject $proc -Force
+            $proc.WaitForExit()
+        }
+        $proc.Dispose()
+    }
+}
+
 function Get-SearchBounds([IntPtr]$Handle) {
     $rect = New-Object SearchProbe+Rect
     if (![SearchProbe]::GetWindowRect($Handle, [ref]$rect)) { throw 'Could not locate a search control.' }
@@ -334,6 +384,7 @@ try {
     $exe = "$scratch/extracted/VMarkdown-Desktop-windows-x64/VMarkdown-Desktop.exe"
     if ($DocumentFlows) {
         Test-DocumentFlows $exe $scratch
+        Test-ContinuousEdit $exe $scratch
         return
     }
     $folder = (New-Item -ItemType Directory "$scratch/workspace").FullName
