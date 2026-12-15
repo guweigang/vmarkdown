@@ -18,3 +18,9 @@ jobs:
           run-id: 49516412697
           github-token: ${{ github.token }}
       - run: ./desktop/tests/native-document-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-window-diagnostics
+          path: dist/*.png
+          if-no-files-found: ignore
