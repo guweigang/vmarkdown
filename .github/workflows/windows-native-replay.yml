@@ -56,7 +56,7 @@ jobs:
                     },IntPtr.Zero);
                 }
             }
-            '@
+          '@
             [ProbeTree]::Show($process.MainWindowHandle)
             Add-Type -AssemblyName System.Drawing
             $image = New-Object Drawing.Bitmap 1100, 760
