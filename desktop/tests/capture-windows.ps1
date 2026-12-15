@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$FastDragOnly,
     [string]$ScrollFixture,
-    [switch]$FallbackOnly
+    [switch]$FallbackOnly,
+    [switch]$CanvasOnly
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -53,7 +54,7 @@ public static class WindowCapture {
         for (var i = 0; i < GetMenuItemCount(menu); i++) {
             var buffer = new System.Text.StringBuilder(128);
             GetMenuString(menu, (uint)i, buffer, buffer.Capacity, 0x400);
-            if (buffer.ToString().Replace("&", "") == title) return i;
+            if (buffer.ToString().Split('\t')[0].Replace("&", "") == title) return i;
         }
         return -1;
     }
@@ -124,6 +125,25 @@ public static class WindowCapture {
         return maximum;
     }
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint relation);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern IntPtr GetProp(IntPtr window, string name);
+    public static int PresentedOffset(IntPtr window) {
+        return (int)GetProp(window, "UI2DocumentPresentedOffset").ToInt64() - 1;
+    }
+    public static int VisibleDescendants(IntPtr root, string kind) {
+        var count = 0;
+        EnumChildWindows(root, (window, data) => {
+            if (IsWindowVisible(window) && WindowClass(window).Equals(kind, StringComparison.OrdinalIgnoreCase)) count++;
+            return true;
+        }, IntPtr.Zero);
+        return count;
+    }
+    public static void SwitchView(IntPtr window, string title) {
+        var menu = GetMenu(window);
+        var view = GetSubMenu(menu, MenuPosition(menu, "View"));
+        var index = MenuPosition(view, title);
+        if (index < 0) throw new InvalidOperationException("View menu item not found: " + title);
+        SendMessageW(window, 0x111, (UIntPtr)GetMenuItemID(view, index), IntPtr.Zero);
+    }
     public static int ScrollTrackPosition(IntPtr window) { return VerticalScroll(window).Track; }
     public static IntPtr PointerWindow(int x, int y) { return WindowFromPoint(new Point {X = x, Y = y}); }
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
@@ -291,6 +311,10 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
     throw "Unexpected $label document viewport: $class"
   }
   Write-Host "${label}: $class"
+  if ($CanvasOnly) {
+    if ([WindowCapture]::PresentedOffset($scroll) -lt 0) { throw "$label did not present a document canvas." }
+    if ([WindowCapture]::VisibleDescendants($scroll, 'Static') -ne 0) { throw "$label still mounts native text or image windows." }
+  }
   [WindowCapture]::ScrollToTop($scroll)
   Start-Sleep -Milliseconds 200
   $thumb = [WindowCapture]::Thumb($scroll)
@@ -323,6 +347,19 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
       }
       $timer = [Diagnostics.Stopwatch]::StartNew()
       $deadline = [DateTime]::UtcNow.AddSeconds(3)
+      if ($CanvasOnly) {
+        do {
+          [void][WindowCapture]::DwmFlush()
+          $position = [WindowCapture]::ScrollPosition($scroll)
+          $presented = [WindowCapture]::PresentedOffset($scroll)
+          if ($position -ne $previous -and $presented -eq $position) { break }
+          Start-Sleep -Milliseconds 8
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if ($position -eq $previous -or $presented -ne $position) {
+          throw "$label did not paint the new scroll position while the button was down. Position=$position presented=$presented"
+        }
+        $samples.Add($timer.Elapsed.TotalMilliseconds)
+      }
       $position = [WindowCapture]::ScrollPosition($scroll)
       while ($position -eq $previous -and [DateTime]::UtcNow -lt $deadline) {
         [Threading.Thread]::Sleep(5)
@@ -331,7 +368,7 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
       if ($position -eq $previous) {
         throw "The $label scrollbar did not track the pointer. POS=$position TRACK=$([WindowCapture]::ScrollTrackPosition($scroll))"
       }
-      $samples.Add($timer.Elapsed.TotalMilliseconds)
+      if (!$CanvasOnly) { $samples.Add($timer.Elapsed.TotalMilliseconds) }
       if ($position -gt 32768) { $far = $true }
       $previous = $position
       # A thumb may cross several viewport batches in one burst. Wait for
@@ -340,7 +377,8 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
       while ($settled -lt 3 -and [DateTime]::UtcNow -lt $deadline) {
         [Threading.Thread]::Sleep(45)
         $next = [WindowCapture]::ScrollPosition($scroll)
-        $settled = if ($next -eq $position) { $settled + 1 } else { 0 }
+        $settled = if ($next -eq $position -and
+          (!$CanvasOnly -or [WindowCapture]::PresentedOffset($scroll) -eq $next)) { $settled + 1 } else { 0 }
         $position = $next
       }
       [void][WindowCapture]::DwmFlush()
@@ -357,6 +395,10 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
             continue
           }
           $compared++
+          if ($CanvasOnly) {
+            $theme = $label.Split('-')[0]
+            Assert-TextPixels $before $theme ([Drawing.Rectangle]::new(0, 0, $before.Width, $before.Height)) 260 'rendered document text'
+          }
           if ($position -gt 32768) {
             $before.Save("$out/$label-$position.png")
           }
@@ -374,7 +416,8 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
   if (!$expectedClass -and !$far) { throw "$label never crossed the Win32 signed 16-bit coordinate range." }
   $latencies = @($samples | Sort-Object)
   $p95 = $latencies[[int][Math]::Ceiling($latencies.Count * 0.95) - 1]
-  Write-Host ("PASS: {0} matched a full repaint at {1} checkpoints. Thumb position P95 {2:F1} ms." -f $label, $compared, $p95)
+  $metric = if ($CanvasOnly) { 'presented position' } else { 'thumb position' }
+  Write-Host ("PASS: {0} matched a full repaint at {1} checkpoints. {2} P95 {3:F1} ms." -f $label, $compared, $metric, $p95)
 }
 
 function Test-RapidDocumentScroll([string]$exe, [string]$workspace, [string]$fallback, [string]$scratch, [string]$out) {
@@ -387,7 +430,7 @@ function Test-RapidDocumentScroll([string]$exe, [string]$workspace, [string]$fal
   } | Set-Content $rich -Encoding utf8NoBOM
   $failures = [Collections.Generic.List[string]]::new()
   foreach ($theme in @('light', 'dark')) {
-    $kinds = if ($FallbackOnly) { @('fallback') } else { @('richedit', 'fallback') }
+    $kinds = if ($FallbackOnly -or $CanvasOnly) { @('fallback') } else { @('richedit', 'fallback') }
     foreach ($kind in $kinds) {
       $fixture = if ($kind -eq 'richedit') { $rich } else { $fallback }
       $profile = (New-Item -ItemType Directory "$scratch/profile-$theme-$kind/vmd" -Force).Parent.FullName
@@ -414,7 +457,7 @@ function Test-RapidDocumentScroll([string]$exe, [string]$workspace, [string]$fal
           $label = "$theme-$kind-$mode"
           try {
             if ($mode -eq 'edit') {
-              [Windows.Forms.SendKeys]::SendWait('^1')
+              [WindowCapture]::SwitchView($root, 'Edit')
               Start-Sleep -Milliseconds 550
             }
             if ($kind -eq 'richedit') {
@@ -427,6 +470,19 @@ function Test-RapidDocumentScroll([string]$exe, [string]$workspace, [string]$fal
           } catch {
             $failures.Add("${label}: $_")
             Write-Warning $failures[-1]
+          }
+        }
+        if ($CanvasOnly) {
+          [WindowCapture]::SwitchView($root, 'Source')
+          $until = [DateTime]::UtcNow.AddSeconds(15)
+          do {
+            Start-Sleep -Milliseconds 150
+            $source = [WindowCapture]::VisibleDescendants($root, 'Scintilla')
+          } until (($source -eq 1 -and (Test-Path $ready) -and (Get-Content $ready -Raw) -match '^source:') -or [DateTime]::UtcNow -ge $until)
+          if ($source -ne 1 -or !(Test-Path $ready) -or (Get-Content $ready -Raw) -notmatch '^source:') {
+            $failures.Add("$theme could not return to the native Scintilla source editor.")
+          } else {
+            Write-Host "PASS: $theme returned from the Markdown viewport to Scintilla."
           }
         }
       } finally {
