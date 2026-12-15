@@ -63,12 +63,6 @@ jobs:
             archive: vmarkdown-linux-arm64.tar.gz
             shell: bash
             v_cc: clang
-          - os: macos-26
-            artifact: vmarkdown-darwin-arm64
-            binary: vmarkdown
-            archive: vmarkdown-darwin-arm64.tar.gz
-            shell: bash
-            v_cc: clang
           - os: macos-26-intel
             artifact: vmarkdown-darwin-x64
             binary: vmarkdown
@@ -221,6 +215,29 @@ jobs:
         with:
           name: VMarkdown-Desktop-macos-${{ matrix.arch }}
           path: VMarkdown-Desktop-macos-${{ matrix.arch }}.zip
+          if-no-files-found: error
+      # Use the same Apple Silicon runner and V toolchain for both deliverables.
+      - name: Build and test the Apple Silicon CLI
+        if: matrix.arch == 'arm64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          v fmt -verify src cmd examples tests/public_api_contract_test.v
+          v test src
+          v test tests/public_api_contract_test.v
+          mkdir -p release/vmarkdown-darwin-arm64
+          binary=release/vmarkdown-darwin-arm64/vmarkdown
+          v -prod -cc clang -o "$binary" cmd/cli
+          "$binary" diagram validate org examples/diagrams/org.json
+          "$binary" ast README.md > /tmp/vmarkdown-ast.txt
+          tests/e2e/preview_editor_pty_test.sh "$binary"
+          cp README.md CHANGELOG.md ROADMAP.md BINARY_FORMAT.md LICENSE THIRD_PARTY_NOTICES.md release/vmarkdown-darwin-arm64/
+          tar -C release -czf vmarkdown-darwin-arm64.tar.gz vmarkdown-darwin-arm64
+      - uses: actions/upload-artifact@v4
+        if: matrix.arch == 'arm64'
+        with:
+          name: vmarkdown-darwin-arm64
+          path: vmarkdown-darwin-arm64.tar.gz
           if-no-files-found: error
 
   desktop-windows:
