@@ -34,7 +34,7 @@ To use or develop the V library from source, check out the desired release tag
 and run the tests and example from the repository root:
 
 ```sh
-git clone --branch v0.4.0 https://github.com/guweigang/vmarkdown.git
+git clone --branch v0.4.1 https://github.com/guweigang/vmarkdown.git
 cd vmarkdown
 v test src
 v run examples/basic.v
