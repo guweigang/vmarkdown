@@ -566,6 +566,50 @@ function Test-RapidDocumentScroll([string]$exe, [string]$workspace, [string]$fal
   if ($failures.Count) { throw ($failures -join [Environment]::NewLine) }
 }
 
+function Test-CanvasEditInput([string]$exe, [string]$scratch) {
+  $folder = (New-Item -ItemType Directory "$scratch/canvas-input").FullName
+  $profile = (New-Item -ItemType Directory "$folder/profile").FullName
+  $fixture = Join-Path $folder 'Canvas Edit Check.md'
+  @('# Canvas edit check', '', 'This [link](file://missing.md) keeps the document on the Markdown viewport.') |
+    Set-Content $fixture -Encoding utf8NoBOM
+  $app = Start-Process $exe -ArgumentList ('"' + $fixture + '"') -Environment @{APPDATA=$profile} -PassThru
+  try {
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    do {
+      Start-Sleep -Milliseconds 120
+      $app.Refresh()
+      if ($app.HasExited) { throw 'The canvas edit test app exited.' }
+      $root = $app.MainWindowHandle
+      $canvas = if ($root -ne [IntPtr]::Zero) { [WindowCapture]::DocumentCanvas($root) } else { [IntPtr]::Zero }
+    } until ($canvas -ne [IntPtr]::Zero -or [DateTime]::UtcNow -ge $deadline)
+    if ($canvas -eq [IntPtr]::Zero) { throw 'The edit fixture did not open in the document canvas.' }
+    [void][WindowCapture]::SetForegroundWindow($root)
+    [WindowCapture]::SwitchView($root, 'Edit')
+    Start-Sleep -Milliseconds 450
+    $bounds = [WindowCapture]::Viewport($canvas)
+    [WindowCapture]::MovePointer($bounds.Left + 95, $bounds.Top + 47)
+    Start-Sleep -Milliseconds 100
+    [WindowCapture]::SetPointerDown($true)
+    [WindowCapture]::SetPointerDown($false)
+    $deadline = [DateTime]::UtcNow.AddSeconds(4)
+    do {
+      Start-Sleep -Milliseconds 80
+      $editor = [WindowCapture]::VisibleDescendants($canvas, 'Edit')
+    } until ($editor -eq 1 -or [DateTime]::UtcNow -ge $deadline)
+    if ($editor -ne 1) { throw 'Clicking the rendered heading did not activate the native editing field.' }
+    [Windows.Forms.SendKeys]::SendWait('{END}x')
+    [Windows.Forms.SendKeys]::SendWait('^s')
+    Start-Sleep -Milliseconds 300
+    if ([IO.File]::ReadAllText($fixture) -notmatch '(?m)^# Canvas edit checkx\s*$') {
+      throw 'The native field did not save a change to the rendered heading.'
+    }
+    Write-Host 'PASS: Clicking a canvas heading activated one native field, then typing and saving updated the Markdown.'
+  } finally {
+    if (!$app.HasExited) { Stop-Process -Id $app.Id -Force; [void]$app.WaitForExit(5000) }
+    $app.Dispose()
+  }
+}
+
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmarkdown-visual-" + [guid]::NewGuid())
 New-Item -ItemType Directory $scratch | Out-Null
 try {
@@ -627,6 +671,7 @@ if ($FastDragOnly) {
     } | Add-Content $fixture -Encoding utf8NoBOM
   }
   Test-RapidDocumentScroll $exe $workspace $fixture $scratch $out
+  if ($CanvasOnly) { Test-CanvasEditInput $exe $scratch }
   return
 }
 foreach ($theme in @('light', 'dark')) {
