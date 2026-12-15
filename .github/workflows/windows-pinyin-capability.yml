@@ -1,0 +1,29 @@
+name: Windows Microsoft Pinyin availability
+on:
+  push:
+    branches: [codex/windows-native-document-replay]
+    paths: [.github/workflows/windows-pinyin-capability.yml]
+permissions:
+  contents: read
+jobs:
+  pinyin:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - name: Discover and install the actual Microsoft Pinyin input service
+        shell: pwsh
+        run: |
+          Get-WinUserLanguageList | Format-List LanguageTag, InputMethodTips
+          $basic = 'Language.Basic~~~zh-CN~0.0.1.0'
+          $feature = Get-WindowsCapability -Online -Name $basic
+          $feature | Format-List
+          Get-ChildItem "$env:WINDIR/System32/InputMethod/CHS" -ErrorAction SilentlyContinue | Select-Object Name
+          if ($feature.State -ne 'Installed') {
+            Add-WindowsCapability -Online -Name $basic -ErrorAction Stop
+          }
+          $languages = Get-WinUserLanguageList
+          $pinyin = New-WinUserLanguageList zh-CN
+          if ('zh-CN' -notin $languages.LanguageTag) { $languages.Add($pinyin[0]) }
+          Set-WinUserLanguageList $languages -Force
+          Get-WinUserLanguageList | Format-List LanguageTag, InputMethodTips
+          Get-ChildItem "$env:WINDIR/System32/InputMethod/CHS" -ErrorAction SilentlyContinue | Select-Object Name
