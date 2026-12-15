@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][string]$Archive,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$FastDragOnly,
-    [string]$ScrollFixture
+    [string]$ScrollFixture,
+    [switch]$FallbackOnly
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -114,6 +115,9 @@ public static class WindowCapture {
         return name.ToString();
     }
     public static int ScrollPosition(IntPtr window) { return VerticalScroll(window).Pos; }
+    public static int ScrollTrackPosition(IntPtr window) { return VerticalScroll(window).Track; }
+    public static IntPtr PointerWindow(int x, int y) { return WindowFromPoint(new Point {X = x, Y = y}); }
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     public static void ScrollToTop(IntPtr window) { SendMessageW(window, 0x115, (UIntPtr)6, IntPtr.Zero); }
     public static Rect ScrollBarBounds(IntPtr window) {
         var info = new ScrollBarInfo { Size = (uint)Marshal.SizeOf<ScrollBarInfo>() };
@@ -288,7 +292,12 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
   $previous = [WindowCapture]::ScrollPosition($scroll)
   $mismatches = 0
   $compared = 0
+  $far = $false
+  $samples = [Collections.Generic.List[double]]::new()
   [WindowCapture]::MovePointer($x, $y)
+  Start-Sleep -Milliseconds 100
+  $pointerClass = [WindowCapture]::WindowClass([WindowCapture]::PointerWindow($x, $y))
+  Write-Host "Thumb $x,$y, travel $travel, window under it: $pointerClass"
   [WindowCapture]::SetPointerDown($true)
   Start-Sleep -Milliseconds 140
   try {
@@ -297,15 +306,28 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
         [WindowCapture]::MovePointer($x, $y + [int]($travel * $fraction))
         [Threading.Thread]::Sleep(7)
       }
+      $timer = [Diagnostics.Stopwatch]::StartNew()
       $deadline = [DateTime]::UtcNow.AddSeconds(3)
       $position = [WindowCapture]::ScrollPosition($scroll)
       while ($position -eq $previous -and [DateTime]::UtcNow -lt $deadline) {
         [Threading.Thread]::Sleep(5)
         $position = [WindowCapture]::ScrollPosition($scroll)
       }
-      if ($position -eq $previous) { throw "The $label scrollbar did not track the pointer." }
+      if ($position -eq $previous) {
+        throw "The $label scrollbar did not track the pointer. POS=$position TRACK=$([WindowCapture]::ScrollTrackPosition($scroll))"
+      }
+      $samples.Add($timer.Elapsed.TotalMilliseconds)
+      if ($position -gt 32768) { $far = $true }
       $previous = $position
-      [Threading.Thread]::Sleep(75)
+      # A thumb may cross several viewport batches in one burst. Wait for
+      # the last position to settle before comparing the same logical frame.
+      $settled = 0
+      while ($settled -lt 3 -and [DateTime]::UtcNow -lt $deadline) {
+        [Threading.Thread]::Sleep(45)
+        $next = [WindowCapture]::ScrollPosition($scroll)
+        $settled = if ($next -eq $position) { $settled + 1 } else { 0 }
+        $position = $next
+      }
       [void][WindowCapture]::DwmFlush()
       $position = [WindowCapture]::ScrollPosition($scroll)
       $before = Get-ViewportBitmap $scroll
@@ -320,6 +342,9 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
             continue
           }
           $compared++
+          if ($compared -eq 1 -or ($position -gt 32768 -and !(Test-Path "$out/$label-deep.png"))) {
+            $before.Save("$out/$label-deep.png")
+          }
           if ((Get-BitmapDigest $before) -ne (Get-BitmapDigest $after)) {
             $before.Save("$out/$label-$position-dragging.png")
             $after.Save("$out/$label-$position-repainted.png")
@@ -331,7 +356,10 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
   } finally { [WindowCapture]::SetPointerDown($false) }
   if ($mismatches) { throw "$label differed from a full repaint at $mismatches checkpoints." }
   if ($compared -lt 3) { throw "$label never reached enough stable positions for a pixel comparison ($compared)." }
-  Write-Host "PASS: $label matched a full repaint at $compared fast-drag checkpoints."
+  if (!$expectedClass -and !$far) { throw "$label never crossed the Win32 signed 16-bit coordinate range." }
+  $latencies = @($samples | Sort-Object)
+  $p95 = $latencies[[int][Math]::Ceiling($latencies.Count * 0.95) - 1]
+  Write-Host ("PASS: {0} matched a full repaint at {1} checkpoints. Thumb position P95 {2:F1} ms." -f $label, $compared, $p95)
 }
 
 function Test-RapidDocumentScroll([string]$exe, [string]$workspace, [string]$fallback, [string]$scratch, [string]$out) {
@@ -344,7 +372,8 @@ function Test-RapidDocumentScroll([string]$exe, [string]$workspace, [string]$fal
   } | Set-Content $rich -Encoding utf8NoBOM
   $failures = [Collections.Generic.List[string]]::new()
   foreach ($theme in @('light', 'dark')) {
-    foreach ($kind in @('richedit', 'fallback')) {
+    $kinds = if ($FallbackOnly) { @('fallback') } else { @('richedit', 'fallback') }
+    foreach ($kind in $kinds) {
       $fixture = if ($kind -eq 'richedit') { $rich } else { $fallback }
       $profile = (New-Item -ItemType Directory "$scratch/profile-$theme-$kind/vmd" -Force).Parent.FullName
       @{appearance=$theme; language='en'} | ConvertTo-Json | Set-Content "$profile/vmd/preferences.json" -Encoding utf8NoBOM
@@ -440,7 +469,20 @@ Try `vmarkdown preview README.md` in the terminal.
 New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
 $out = (Resolve-Path -LiteralPath $OutputDirectory).Path
 if ($FastDragOnly) {
-  if ($ScrollFixture) { $fixture = (Resolve-Path -LiteralPath $ScrollFixture).Path }
+  if ($ScrollFixture) {
+    $fixture = (Resolve-Path -LiteralPath $ScrollFixture).Path
+  } else {
+    1..230 | ForEach-Object {
+      ''
+      "## Deep section $_"
+      ''
+      "Rendered row $_ uses **bold**, " + [char]96 + "code_$_" + [char]96 + ", and a line that wraps in the narrow document pane."
+      ''
+      ([string][char]96 * 3) + 'sh'
+      'echo "keep syntax highlighted while dragging"'
+      [string][char]96 * 3
+    } | Add-Content $fixture -Encoding utf8NoBOM
+  }
   Test-RapidDocumentScroll $exe $workspace $fixture $scratch $out
   return
 }
