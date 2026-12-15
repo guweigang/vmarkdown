@@ -4,6 +4,7 @@
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <wchar.h>
+#include "menu_theme_windows.h"
 
 typedef bool (*vmd_windows_confirm_close_fn)(void);
 typedef void (*vmd_windows_theme_changed_fn)(void);
@@ -26,7 +27,19 @@ static LRESULT CALLBACK vmd_windows_document_proc(HWND window, UINT message, WPA
 		&& _wcsicmp((const wchar_t *)lparam, L"ImmersiveColorSet") == 0)) {
 		vmd_windows_theme_changed();
 	}
-	if (message == WM_NCDESTROY) RemoveWindowSubclass(window, vmd_windows_document_proc, subclass);
+	if (message == WM_MEASUREITEM && vmd_measure_menu(window, (MEASUREITEMSTRUCT *)lparam)) return TRUE;
+	if (message == WM_DRAWITEM && vmd_draw_menu((DRAWITEMSTRUCT *)lparam)) return TRUE;
+	if (message == WM_NCPAINT && vmd_styled_menu != NULL) {
+		LRESULT result = DefSubclassProc(window, message, wparam, lparam);
+		vmd_paint_menu_bar_tail(window);
+		return result;
+	}
+	if (message == WM_NCDESTROY) {
+		vmd_clear_menu_rows();
+		if (vmd_menu_background != NULL) DeleteObject(vmd_menu_background);
+		vmd_menu_background = NULL;
+		RemoveWindowSubclass(window, vmd_windows_document_proc, subclass);
+	}
 	return DefSubclassProc(window, message, wparam, lparam);
 }
 

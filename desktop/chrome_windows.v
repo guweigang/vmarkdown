@@ -10,6 +10,7 @@ fn C.vmd_windows_title_bar(voidptr, bool)
 fn C.vmd_windows_window_icon(voidptr)
 fn C.vmd_windows_observe_document_window(voidptr, fn () bool, fn ())
 fn C.vmd_windows_confirm_discard(voidptr, &u16, &u16) bool
+fn C.vmd_windows_style_menu(voidptr, bool)
 
 fn windows_confirm_discard(title string, text string) bool {
 	wide_title := title.to_wide()
@@ -31,9 +32,10 @@ fn configure_windows_document_window() {
 }
 
 fn windows_system_theme_changed() {
-	window := unsafe { desktop }
+	mut window := unsafe { desktop }
 	if window.preferences.appearance == .system {
 		apply_windows_appearance(window.preferences.dark())
+		window.install_menus()
 	}
 }
 

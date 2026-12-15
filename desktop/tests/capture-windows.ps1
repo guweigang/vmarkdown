@@ -41,6 +41,7 @@ public static class WindowCapture {
     [DllImport("user32.dll")] private static extern IntPtr GetSubMenu(IntPtr menu, int index);
     [DllImport("user32.dll")] private static extern int GetMenuItemCount(IntPtr menu);
     [DllImport("user32.dll")] private static extern uint GetMenuItemID(IntPtr menu, int index);
+    [DllImport("user32.dll")] private static extern bool GetMenuItemRect(IntPtr window, IntPtr menu, uint index, out Rect rect);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetMenuString(
         IntPtr menu, uint item, System.Text.StringBuilder text, int capacity, uint flags);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowStyle(IntPtr window, int index);
@@ -59,6 +60,11 @@ public static class WindowCapture {
         var index = MenuPosition(help, "About VMarkdown");
         if (index < 0) throw new InvalidOperationException("About VMarkdown menu item not found.");
         SendMessageW(window, 0x111, (UIntPtr)GetMenuItemID(help, index), IntPtr.Zero);
+    }
+    public static Rect FirstMenuBounds(IntPtr window) {
+        if (!GetMenuItemRect(window, GetMenu(window), 0, out var bounds))
+            throw new InvalidOperationException("Native menu bar item not found.");
+        return bounds;
     }
     public static Rect ImageBounds(IntPtr root) {
         var bounds = new Rect();
@@ -327,6 +333,13 @@ foreach ($theme in @('light', 'dark')) {
     try {
       $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
       $bitmap.Save("$out/windows-$theme.png", [Drawing.Imaging.ImageFormat]::Png)
+      if ($theme -eq 'dark') {
+        $menu = [WindowCapture]::FirstMenuBounds($hwnd)
+        $pixel = $bitmap.GetPixel($menu.Left - $rect.Left + 2, $menu.Top - $rect.Top + 2)
+        if ($pixel.R -gt 75 -or $pixel.G -gt 75 -or $pixel.B -gt 75) {
+          throw 'The native menu bar item did not follow the dark appearance.'
+        }
+      }
       # The capture opens the sample with both sidebars. The left pane is
       # 224 logical pixels wide and the mode strip starts 12 pixels after it.
       $dpiScale = [WindowCapture]::GetDpiForWindow($hwnd) / 96

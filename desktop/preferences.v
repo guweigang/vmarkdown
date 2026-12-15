@@ -121,6 +121,8 @@ fn (window &DesktopWindow) install_menus() {
 	$if macos {
 		install_native_edit_menu()
 		localize_app_menu()
+	} $else $if windows {
+		C.vmd_windows_style_menu(ui.native_window_handle(), window.preferences.dark())
 	}
 }
 
