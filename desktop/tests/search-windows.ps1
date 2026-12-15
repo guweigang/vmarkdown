@@ -23,7 +23,6 @@ public static class SearchProbe {
     [DllImport("user32.dll")] static extern bool EnumWindows(ChildCallback callback, IntPtr data);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint command);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string className, string title);
     [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet=CharSet.Unicode)] public static extern IntPtr PutText(IntPtr window, uint message, IntPtr wparam, string text);
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref ThreadInfo info);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
@@ -94,6 +93,11 @@ public static class SearchProbe {
         var info = new ThreadInfo { size = (uint)Marshal.SizeOf<ThreadInfo>() };
         return GetGUIThreadInfo(GetWindowThreadProcessId(window, IntPtr.Zero), ref info) ? info.focus : IntPtr.Zero;
     }
+    public static bool InMenu(IntPtr window) {
+        var info = new ThreadInfo { size = (uint)Marshal.SizeOf<ThreadInfo>() };
+        return GetGUIThreadInfo(GetWindowThreadProcessId(window, IntPtr.Zero), ref info)
+            && (info.flags & 0x14) != 0;
+    }
     public static string Text(IntPtr window) {
         var text = new StringBuilder(2048);
         SendMessage(window, 0x000D, (IntPtr)text.Capacity, text);
@@ -103,11 +107,20 @@ public static class SearchProbe {
         return Find(root, className, text, false);
     }
     public static IntPtr Find(IntPtr root, string className, string text, bool exact) {
+        return Find(root, className, text, exact, int.MaxValue);
+    }
+    public static IntPtr FindHeaderTab(IntPtr root, string title) {
+        if (!GetWindowRect(root, out var rootBounds)) return IntPtr.Zero;
+        return Find(root, "UI2Container", title, true, rootBounds.Top + 100);
+    }
+    private static IntPtr Find(IntPtr root, string className, string text, bool exact, int maxTop) {
         IntPtr found = IntPtr.Zero;
         EnumChildWindows(root, (window, data) => {
             var name = new StringBuilder(128);
             GetClassName(window, name, name.Capacity);
             if (IsWindowVisible(window) && name.ToString().Equals(className, StringComparison.OrdinalIgnoreCase)) {
+                if (maxTop != int.MaxValue && (!GetWindowRect(window, out var bounds) || bounds.Top >= maxTop))
+                    return true;
                 string caption = Text(window);
                 if (exact ? caption == text : caption.Contains(text)) { found = window; return false; }
             }
@@ -204,9 +217,9 @@ function Test-DocumentFlows($Executable, $Scratch) {
 
         [Windows.Forms.SendKeys]::SendWait('^t')
         [void](Wait-Until { $proc.Refresh(); $proc.MainWindowTitle.StartsWith('Untitled') } 'Ctrl+T did not create a second tab.')
-        $tab = Wait-Until { [SearchProbe]::Find($root, 'UI2Container', '打开验证.md', $true) } 'The previous file tab was missing.'
+        $tab = Wait-Until { [SearchProbe]::FindHeaderTab($root, '打开验证.md') } 'The previous file tab was missing.'
         if (![SearchProbe]::OpenContextMenu($tab)) { throw 'Could not invoke the file tab context menu.' }
-        [void](Wait-Until { [SearchProbe]::FindWindow('#32768', $null) } 'Windows did not show the native tab context menu.')
+        [void](Wait-Until { [SearchProbe]::InMenu($root) } 'Windows did not show the native tab context menu.')
         [Windows.Forms.SendKeys]::SendWait('{HOME}')
         [Windows.Forms.SendKeys]::SendWait('{DOWN}')
         [Windows.Forms.SendKeys]::SendWait('{ENTER}')
