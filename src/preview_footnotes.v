@@ -135,6 +135,9 @@ fn (mut app PreviewApp) activate_footnote_at_cursor() bool {
 		}
 		target := app.footnote_layout.definitions[anchor.number] or { return false }
 		app.sync_source_cursor_from_view()
+		if app.footnote_history.len >= 64 {
+			app.footnote_history.delete(0)
+		}
 		app.footnote_history << PreviewFootnoteJump{
 			origin:        anchor
 			cursor_offset: app.view_cursor_x - anchor.column
@@ -160,7 +163,8 @@ fn (mut app PreviewApp) return_from_footnote() bool {
 	if app.mode != .terminal || app.footnote_history.len == 0 {
 		return false
 	}
-	jump := app.footnote_history.pop()
+	jump := app.footnote_history.last()
+	app.footnote_history.delete_last()
 	app.current_match = -1
 	refs := app.footnote_layout.references[jump.origin.number]
 	if jump.revealed == app.reveal_spoilers && jump.origin.occurrence < refs.len {

@@ -3,6 +3,7 @@ module main
 import macos
 import ui
 
+#flag darwin -framework CoreGraphics
 #include "@VMODROOT/desktop/document_window_darwin.m"
 
 fn C.vmd_configure_document_window(voidptr, f64, f64, voidptr)
@@ -216,5 +217,45 @@ fn append_native_menu_commands(menu macos.Id, commands []ui.MenuItem, mut action
 		macos.msg_void_bool(native, 'setEnabled:', command.enabled)
 		macos.msg_void1(menu, 'addItem:', native)
 		macos.release(native)
+	}
+}
+
+$if gcboehm ? {
+	fn C.vmd_seconds_since_input() f64
+	fn C.vmd_schedule_memory_release(fn ())
+	fn C.GC_gcollect_and_unmap()
+
+	const desktop_idle_release_bytes = 160 * 1024 * 1024
+
+	fn release_idle_memory() {
+		collect_idle_memory(false)
+	}
+
+	fn release_remaining_idle_memory() {
+		collect_idle_memory(true)
+	}
+
+	fn collect_idle_memory(second_pass bool) {
+		heap := gc_heap_usage()
+		if ui.native_window_handle() == unsafe { nil }
+			|| (!second_pass && heap.heap_size < desktop_idle_release_bytes)
+			|| (second_pass && heap.free_bytes < 64 * 1024 * 1024) {
+			return
+		}
+		if C.vmd_seconds_since_input() < 2.0 || visual_has_marked_text()
+			|| unsafe { desktop }.current().visual.pending_lines > 0 {
+			C.vmd_schedule_memory_release(if second_pass {
+				release_remaining_idle_memory
+			} else {
+				release_idle_memory
+			})
+			return
+		}
+		// A full collection can stop the UI thread. Return spare heap pages only
+		// after the user pauses, outside the native drawing and input callbacks.
+		C.GC_gcollect_and_unmap()
+		if !second_pass && gc_heap_usage().free_bytes >= 64 * 1024 * 1024 {
+			C.vmd_schedule_memory_release(release_remaining_idle_memory)
+		}
 	}
 }

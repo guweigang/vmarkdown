@@ -122,9 +122,15 @@ static inline bool vmd_native_document_initialize(const wchar_t *dll,
 	vmd_scintilla_module = LoadLibraryExW(dll, NULL,
 		LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
 	vmd_richedit_module = LoadLibraryW(L"Msftedit.dll");
+	if (!vmd_scintilla_module || !vmd_richedit_module) {
+		if (vmd_scintilla_module) FreeLibrary(vmd_scintilla_module);
+		if (vmd_richedit_module) FreeLibrary(vmd_richedit_module);
+		vmd_scintilla_module = vmd_richedit_module = NULL;
+		return false;
+	}
 	vmd_document_event = event;
 	vmd_document_key = key;
-	return vmd_scintilla_module && vmd_richedit_module;
+	return true;
 }
 
 static inline bool vmd_native_document_bind(void *host, int mode, bool read_only,
@@ -200,6 +206,16 @@ static inline void vmd_native_document_suspend(void) {
 	if (IsWindowVisible(vmd_document_source)) ShowWindow(vmd_document_source, SW_HIDE);
 	if (IsWindowVisible(vmd_document_rich)) ShowWindow(vmd_document_rich, SW_HIDE);
 	vmd_document_active = NULL;
+	vmd_document_quiet--;
+}
+
+static inline void vmd_native_document_release_views(void) {
+	vmd_document_quiet++;
+	vmd_document_active = NULL;
+	if (IsWindow(vmd_document_source)) DestroyWindow(vmd_document_source);
+	if (IsWindow(vmd_document_rich)) DestroyWindow(vmd_document_rich);
+	vmd_document_source = vmd_document_rich = NULL;
+	vmd_document_pending = vmd_document_composing = 0;
 	vmd_document_quiet--;
 }
 

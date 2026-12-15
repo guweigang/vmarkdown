@@ -11,6 +11,7 @@ $if desktop_native_document ? {
 	fn C.vmd_native_document_schedule(voidptr, fn ())
 	fn C.vmd_native_document_bind(voidptr, int, bool, int, int) bool
 	fn C.vmd_native_document_suspend()
+	fn C.vmd_native_document_release_views()
 	fn C.vmd_native_document_focus()
 	fn C.vmd_native_document_is_composing() bool
 	fn C.vmd_native_source_set(&char, bool)
@@ -225,10 +226,10 @@ $if desktop_native_document ? {
 	}
 
 	fn schedule_windows_native_document() {
-		if ui.windows_native_view_handle(windows_document_id) != unsafe { nil } {
+		native := unsafe { windows_document }
+		if ui.windows_native_view_handle(windows_document_id) != unsafe { nil }
+			|| native.id != '' || native.rejected_id != '' {
 			C.vmd_native_document_schedule(ui.native_window_handle(), mount_windows_native_document)
-		} else {
-			C.vmd_native_document_suspend()
 		}
 	}
 
@@ -241,12 +242,34 @@ $if desktop_native_document ? {
 		}
 	}
 
+	fn release_closed_native_documents() {
+		mut native := unsafe { windows_document }
+		window := unsafe { desktop }
+		if native.id != '' && !window.documents.any(it.id == native.id) {
+			C.vmd_native_document_release_views()
+			native.host = unsafe { nil }
+			native.id = ''
+			native.model = ''
+			native.text = ''
+			native.blocks = []
+		}
+		if native.rejected_id != '' && !window.documents.any(it.id == native.rejected_id) {
+			native.rejected_id = ''
+			native.rejected_text = ''
+		}
+	}
+
 	fn mount_windows_native_document() {
 		mut native := unsafe { windows_document }
 		window := unsafe { desktop }
 		app := window.current()
+		release_closed_native_documents()
 		host := ui.windows_native_view_handle(windows_document_id)
-		if host == unsafe { nil } || !windows_native_eligible(window, app) || C.vmd_native_document_is_composing() {
+		if host == unsafe { nil } {
+			C.vmd_native_document_suspend()
+			return
+		}
+		if !windows_native_eligible(window, app) || C.vmd_native_document_is_composing() {
 			return
 		}
 		theme := desktop_theme()

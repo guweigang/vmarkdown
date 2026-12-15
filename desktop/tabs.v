@@ -261,6 +261,7 @@ fn (mut window DesktopWindow) restore_active() {
 		app.prepare_visual_editor()
 	}
 	ui.refresh()
+	schedule_idle_memory_release()
 	if previous_root != window.directory.root && window.directory.shown {
 		ui.scroll_to_offset(ui.tree_view_scroll_id(directory_tree_id), 0)
 	}

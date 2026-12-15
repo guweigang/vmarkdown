@@ -41,6 +41,9 @@ jobs:
         id: package
         shell: pwsh
         run: ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui -OutputDirectory dist -VerifyRendering
+      - name: Stress-test memory and GUI resources
+        shell: pwsh
+        run: ./desktop/tests/search-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip -MemoryBudget
       - name: Verify native workspace search
         id: search
         shell: pwsh

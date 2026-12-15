@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][string]$Archive,
     [string]$CaptureDirectory,
     [switch]$DocumentFlows,
-    [switch]$ReviewPanel
+    [switch]$ReviewPanel,
+    [switch]$MemoryBudget
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -13,6 +14,7 @@ using System.Text;
 using System.Runtime.InteropServices;
 
 public static class SearchProbe {
+    [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr process, uint flags);
     public delegate bool ChildCallback(IntPtr window, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window, ChildCallback callback, IntPtr data);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
@@ -555,11 +557,101 @@ function Test-ReviewPanel($Executable, $Scratch, $CaptureDirectory) {
     }
 }
 
+function Test-DocumentMemory($Executable, $Scratch) {
+    $profile = (New-Item -ItemType Directory (Join-Path $Scratch 'memory-profile')).FullName
+    $folder = (New-Item -ItemType Directory (Join-Path $Scratch 'memory-documents')).FullName
+    $paths = @(foreach ($i in 1..18) {
+        $path = Join-Path $folder ('Memory-{0:d2}.md' -f $i)
+        $paragraph = if ($i % 2) { 'A [linked document](./Memory-02.md).' } else { 'A **styled document**.' }
+        $body = "# Document $i`n`n" + ("## Section`n`nMeasured paragraph. $paragraph`n`n- Item one`n- Item two`n`n" * 700)
+        [IO.File]::WriteAllText($path, $body)
+        $path
+    })
+    $proc = Start-Process $Executable -Environment @{ APPDATA = $profile } -PassThru
+    try {
+        $root = Wait-Until { $proc.Refresh(); $proc.MainWindowHandle } 'The memory stress window did not open.'
+        [void][SearchProbe]::SetForegroundWindow($root)
+        [Windows.Forms.SendKeys]::SendWait('^w')
+        $sample = {
+            param($Stage, $Round)
+            $proc.Refresh()
+            if ($proc.HasExited) { throw "VMarkdown exited during the $Stage sample." }
+            $measurement = [pscustomobject]@{
+                privateMiB = [Math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
+                workingMiB = [Math]::Round($proc.WorkingSet64 / 1MB, 1)
+                gdi = [SearchProbe]::GetGuiResources($proc.Handle, 0)
+                user = [SearchProbe]::GetGuiResources($proc.Handle, 1)
+            }
+            Write-Host "memory $Stage round=$Round $($measurement | ConvertTo-Json -Compress)"
+            $measurement
+        }
+        $baseline = & $sample 'start' 0
+        $closed = @()
+        foreach ($round in 1..4) {
+            $open = Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Open…', $true) } 'The stress run did not return to the welcome view.'
+            [void][SearchProbe]::Post($open, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+            $picker = Wait-Until { [SearchProbe]::OwnedDialog($root) } 'The native multi-file picker did not open.'
+            [void][SearchProbe]::SetForegroundWindow($picker)
+            Set-Clipboard -Value (($paths | ForEach-Object { '"' + $_ + '"' }) -join ' ')
+            [Windows.Forms.SendKeys]::SendWait('%n')
+            [Windows.Forms.SendKeys]::SendWait('^a')
+            [Windows.Forms.SendKeys]::SendWait('^v')
+            [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+            [void](Wait-Until {
+                $proc.Refresh()
+                $proc.MainWindowTitle -match '^Memory-\d{2}\.md'
+            } 'The selected Markdown files did not open.')
+            [void][SearchProbe]::SetForegroundWindow($root)
+            foreach ($mode in @('^3', '^1', '^2')) {
+                [Windows.Forms.SendKeys]::SendWait($mode)
+                Start-Sleep -Milliseconds 300
+            }
+            [void](& $sample 'open' $round)
+            foreach ($i in 1..$paths.Count) {
+                $proc.Refresh()
+                $title = $proc.MainWindowTitle
+                if ($title -notmatch '^Memory-\d{2}\.md') { throw "The picker opened fewer than $($paths.Count) unique tabs." }
+                [Windows.Forms.SendKeys]::SendWait('^w')
+                [void](Wait-Until {
+                    $proc.Refresh()
+                    $proc.MainWindowTitle -ne $title
+                } "Closing $title did not activate the next tab or welcome page.")
+            }
+            [void](Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Open…', $true) } 'File tabs remained open after Ctrl+W.')
+            Start-Sleep -Seconds 3
+            $closed += & $sample 'closed' $round
+        }
+        if ($baseline.gdi -eq 0 -or $baseline.user -eq 0) {
+            throw 'Could not read the Windows GDI and USER handle counters.'
+        }
+        if ($closed[-1].gdi -gt ($closed[0].gdi + 24) -or $closed[-1].user -gt ($closed[0].user + 24)) {
+            throw 'Windows GUI handles grew across repeated close cycles.'
+        }
+        if ($closed[-1].privateMiB -gt ($closed[0].privateMiB + 96)) {
+            throw 'Windows private memory continued growing across repeated close cycles.'
+        }
+        if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(10000) -or $proc.ExitCode -ne 0) {
+            throw 'VMarkdown did not exit cleanly after the memory stress test.'
+        }
+        Write-Host 'PASS: 72 Markdown opens and closes, three document modes, bounded GUI handles, and clean exit.'
+    } finally {
+        if (!$proc.HasExited) {
+            Stop-Process -InputObject $proc -Force
+            $proc.WaitForExit()
+        }
+        $proc.Dispose()
+    }
+}
+
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmd-search-" + [guid]::NewGuid())
 New-Item -ItemType Directory $scratch | Out-Null
 try {
     Expand-Archive -LiteralPath $Archive -DestinationPath "$scratch/extracted"
     $exe = "$scratch/extracted/VMarkdown-Desktop-windows-x64/VMarkdown-Desktop.exe"
+    if ($MemoryBudget) {
+        Test-DocumentMemory $exe $scratch
+        return
+    }
     if ($ReviewPanel) {
         Test-ReviewPanel $exe $scratch $CaptureDirectory
         return

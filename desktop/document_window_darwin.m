@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <objc/runtime.h>
 #import "window_observers_darwin.h"
 #include <stdbool.h>
@@ -703,4 +704,19 @@ static NSInteger vmd_run_tab_context_menu(void *eventObject, void *menuObject) {
     NSInteger tag = selection->selectedTag;
     [selection release];
     return tag;
+}
+
+static double vmd_seconds_since_input(void) {
+    return CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState,
+                                                  kCGAnyInputEventType);
+}
+
+static void vmd_schedule_memory_release(void (*release_memory)(void)) {
+    static BOOL pending;
+    if (pending) return;
+    pending = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        pending = NO;
+        release_memory();
+    });
 }

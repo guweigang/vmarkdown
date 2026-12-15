@@ -36,6 +36,8 @@ jobs:
             dist/VMarkdown-Desktop-windows-x64.zip.sha256
       - name: Verify native modes, saves and undo
         run: ./desktop/tests/native-document-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip
+      - name: Stress-test memory and GUI resources
+        run: ./desktop/tests/search-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip -MemoryBudget
       - name: Verify Windows shell and review surfaces
         id: review
         run: ./desktop/tests/search-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip -ReviewPanel -CaptureDirectory dist/windows-fluent-captures

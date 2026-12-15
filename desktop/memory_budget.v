@@ -122,3 +122,12 @@ fn (mut window DesktopWindow) trim_background_documents() {
 		}
 	}
 }
+
+fn schedule_idle_memory_release() {
+	$if macos && gcboehm ? {
+		if gc_heap_usage().heap_size >= desktop_idle_release_bytes
+			&& ui.native_window_handle() != unsafe { nil } {
+			C.vmd_schedule_memory_release(release_idle_memory)
+		}
+	}
+}
