@@ -157,12 +157,16 @@ fn test_track_changes_lives_next_to_document_modes_with_room_for_reference_retur
 		controls := app.footer(0, 0, width, theme).children
 		modes := controls.filter(it.id == 'modes')[0]
 		track := controls.filter(it.id == 'review:track')[0]
-		glass := controls.filter(it.id == 'toolbar-glass-editor-controls')[0]
-		assert controls.filter(it.id.starts_with('toolbar-glass-')).len == 2
-		assert glass.frame.x == modes.frame.x
-		assert glass.frame.y == modes.frame.y
-		assert glass.frame.height == modes.frame.height
-		assert glass.frame.x + glass.frame.width == track.frame.x + track.frame.width
+		$if windows {
+			assert controls.all(!it.id.starts_with('toolbar-glass-'))
+		} $else {
+			glass := controls.filter(it.id == 'toolbar-glass-editor-controls')[0]
+			assert controls.filter(it.id.starts_with('toolbar-glass-')).len == 2
+			assert glass.frame.x == modes.frame.x
+			assert glass.frame.y == modes.frame.y
+			assert glass.frame.height == modes.frame.height
+			assert glass.frame.x + glass.frame.width == track.frame.x + track.frame.width
+		}
 		assert modes.children.filter(!it.box.transparent).len == 1
 		assert !modes.children.filter(it.id == 'preview')[0].box.transparent
 		assert track.accessibility_role == 'switch'
