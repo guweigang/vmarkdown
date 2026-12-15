@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Archive,
     [string]$CaptureDirectory,
-    [switch]$DocumentFlows
+    [switch]$DocumentFlows,
+    [switch]$ReviewPanel
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -437,11 +438,116 @@ function Test-SearchPaint($Root, $Theme, $SecondSelected, $Path) {
     }
 }
 
+
+function Test-ReviewPanel($Executable, $Scratch, $CaptureDirectory) {
+    $workspace = (New-Item -ItemType Directory "$Scratch/Design workspace").FullName
+    $nested = (New-Item -ItemType Directory "$workspace/Notes").FullName
+    $profile = (New-Item -ItemType Directory "$Scratch/review-profile/vmd").Parent.FullName
+    '{"language":"english"}' | Set-Content "$profile/vmd/preferences.json" -Encoding utf8NoBOM
+    $fixture = Join-Path $nested 'Review.md'
+    $other = Join-Path $workspace 'Overview.md'
+    $source = "# Design review`n`nThe project uses a local cache for quick navigation.`n`nKeep the document readable while reviewing changes."
+    [IO.File]::WriteAllText($fixture, $source)
+    [IO.File]::WriteAllText($other, "# Overview")
+    $hash = (Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash.ToLowerInvariant()
+    $definitions = @(
+        @{ id = 'change'; kind = 1; exact = 'local cache'; author = 'Alice'; replacement = 'shared cache'; message = '' },
+        @{ id = 'note'; kind = 0; exact = 'quick navigation'; author = 'Morgan'; replacement = ''; message = 'Could we document how this behaves offline?' },
+        @{ id = 'mark'; kind = 3; exact = 'Keep the document readable'; author = 'Alice'; replacement = ''; message = '' }
+    )
+    $entries = foreach ($entry in $definitions) {
+        $exact = $entry.exact
+        $start = $source.IndexOf($exact)
+        $entry.Remove('exact')
+        $entry.state = 0
+        $entry.anchor = @{ start = $start; exact = $exact; base = $hash }
+        $entry.replies = @()
+        $entry
+    }
+    @{ version = 1; entries = @($entries) } | ConvertTo-Json -Depth 6 |
+        Set-Content -LiteralPath "$fixture.review.json" -Encoding utf8NoBOM
+
+    $arguments = '"' + $workspace + '" "' + $other + '" "' + $fixture + '"'
+    $proc = Start-Process $Executable -ArgumentList $arguments -Environment @{APPDATA=$profile} -PassThru
+    try {
+        $root = Wait-Until {
+            $proc.Refresh()
+            if ($proc.MainWindowTitle.StartsWith('Review.md')) { $proc.MainWindowHandle }
+        } 'Review document did not open.'
+        $screen = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        [void][SearchProbe]::MoveWindow($root, $screen.X + 8, $screen.Y + 8,
+            [Math]::Min(1160, $screen.Width - 16), [Math]::Min(760, $screen.Height - 16), $true)
+        [void][SearchProbe]::SetForegroundWindow($root)
+        if (![SearchProbe]::ActivateMenu($root, 'Review', 'Show Review')) { throw 'Show Review was missing.' }
+        if ($CaptureDirectory) { $out = (New-Item -ItemType Directory -Force $CaptureDirectory).FullName }
+        foreach ($theme in @('Light', 'Dark')) {
+            if (![SearchProbe]::SetAppearance($root, $theme)) { throw "Appearance > $theme was unavailable." }
+            foreach ($section in @('Changes', 'Comments', 'Marks')) {
+                $target = Wait-Until {
+                    $h = [SearchProbe]::Find($root, 'BUTTON', $section, $true)
+                    if (!$h -and $section -eq 'Comments') { $h = [SearchProbe]::Find($root, 'BUTTON', 'Notes', $true) }
+                    $h
+                } "The $section selector did not mount."
+                [void][SearchProbe]::Message($target, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+                $caption = @{ Changes = 'Accept'; Comments = 'Reply'; Marks = 'Delete' }[$section]
+                [void](Wait-Until { [SearchProbe]::Find($root, 'BUTTON', $caption, $true) } "The $section card did not show $caption.")
+                $locate = Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Locate', $true) } "The $section card had no valid anchor."
+                $changeBounds = Get-SearchBounds ([SearchProbe]::Find($root, 'BUTTON', 'Changes', $true))
+                $locateBounds = Get-SearchBounds $locate
+                $window = Get-SearchBounds $root
+                [Windows.Forms.Cursor]::Position = [Drawing.Point]::new($window.Left + 30, $window.Top + 60)
+                Start-Sleep -Milliseconds 300
+                $bitmap = [Drawing.Bitmap]::new($window.Right - $window.Left, $window.Bottom - $window.Top)
+                $graphics = [Drawing.Graphics]::FromImage($bitmap)
+                try {
+                    $graphics.CopyFromScreen($window.Left, $window.Top, 0, 0, $bitmap.Size)
+                    $name = "$theme-$section".ToLowerInvariant()
+                    if ($out) { $bitmap.Save("$out/windows-$name.png", [Drawing.Imaging.ImageFormat]::Png) }
+                    $cardColor = if ($theme -eq 'Light') { 0xffffff } else { 0x303030 }
+                    $found = 0
+                    for ($y = $locateBounds.Bottom - $window.Top + 3; $y -lt $locateBounds.Bottom - $window.Top + 27; $y++) {
+                        for ($x = $changeBounds.Left - $window.Left + 2; $x -lt $locateBounds.Right - $window.Left; $x++) {
+                            if (($bitmap.GetPixel($x, $y).ToArgb() -band 0xffffff) -eq $cardColor) { $found++ }
+                        }
+                    }
+                    if ($found -lt 150) { throw "$theme $section lacks its painted card background ($found pixels)." }
+                } finally {
+                    $graphics.Dispose()
+                    $bitmap.Dispose()
+                }
+                Write-Host "PASS: $theme $section draws an opaque card and exposes its actions."
+            }
+        }
+        [void][SearchProbe]::Message($locate, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        $pixel = [Drawing.Bitmap]::new(1, 1)
+        $painter = [Drawing.Graphics]::FromImage($pixel)
+        try {
+            [void](Wait-Until {
+                $painter.CopyFromScreen($changeBounds.Left + 6, $locateBounds.Bottom + 4, 0, 0, $pixel.Size)
+                ($pixel.GetPixel(0, 0).ToArgb() -band 0xffffff) -eq 0x283b46
+            } 'Locate did not give the selected mark a distinct card surface.')
+        } finally {
+            $painter.Dispose()
+            $pixel.Dispose()
+        }
+    } finally {
+        if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
+            Stop-Process -InputObject $proc -Force
+            $proc.WaitForExit()
+        }
+        $proc.Dispose()
+    }
+}
+
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmd-search-" + [guid]::NewGuid())
 New-Item -ItemType Directory $scratch | Out-Null
 try {
     Expand-Archive -LiteralPath $Archive -DestinationPath "$scratch/extracted"
     $exe = "$scratch/extracted/VMarkdown-Desktop-windows-x64/VMarkdown-Desktop.exe"
+    if ($ReviewPanel) {
+        Test-ReviewPanel $exe $scratch $CaptureDirectory
+        return
+    }
     if ($DocumentFlows) {
         Test-DocumentFlows $exe $scratch
         Test-ContinuousEdit $exe $scratch

@@ -95,6 +95,7 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 	mut items := []ui.TabBarItem{cap: window.documents.len}
 	for document in window.documents {
 		name := document.title()
+		icon := $if windows { 'doc.text' } $else { '' }
 		dirty := document.dirty()
 		state := if dirty { tr(.unsaved_tab) } else { '' }
 		caption := if dirty { '${name} — ${state}' } else { name }
@@ -102,6 +103,7 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 		items << ui.TabBarItem{
 			id:                  document.id
 			label:               name
+			icon:                icon
 			badge:               state
 			badge_tone:          .warning
 			tooltip:             if dirty { '${path}\n${state}' } else { path }
@@ -111,9 +113,10 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 	}
 	variant := $if windows { ui.TabVariant.tab } $else { ui.TabVariant.pill }
 	height := ui.tab_bar_height(variant, .medium)
+	y := $if windows { header_height - height } $else { (header_height - height) / 2 }
 	return ui.TabBarConfig{
 		id:            tabs_id
-		frame:         ui.rect(tab_bar_leading, (header_height - height) / 2,
+		frame:         ui.rect(tab_bar_leading, y,
 			math.max(0, width - new_tab_inset - tab_bar_leading - 10), height)
 		items:         items
 		state:         ui.TabBarState{ selected: window.current().id }
@@ -159,8 +162,9 @@ fn (window &DesktopWindow) tab_header(width f64, theme ui.ComponentTheme) ui.Ele
 			controls << tint_glass_tab_selection(bar, theme.foreground)
 		}
 	}
+	surface := $if windows { theme.muted } $else { theme.background }
 	return ui.view('document-header', ui.rect(0, 0, width, header_height),
-		ui.BoxStyle{ bg: theme.background, border_bottom: 1, border_color: theme.border }, controls)
+		ui.BoxStyle{ bg: surface, border_bottom: 1, border_color: theme.border }, controls)
 }
 
 // Keep the selected pill readable while showing the glass beneath it.

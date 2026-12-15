@@ -25,7 +25,7 @@ fn sidebar_selection_color(dark bool) u32 {
 
 fn sidebar_tab_theme(theme ui.ComponentTheme) ui.ComponentTheme {
 	$if windows {
-		return theme
+		return ui.ComponentTheme{ ...theme, background: theme.muted }
 	}
 	return ui.ComponentTheme{
 		...theme
@@ -37,9 +37,8 @@ fn sidebar_tab_theme(theme ui.ComponentTheme) ui.ComponentTheme {
 fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarConfig {
 	variant := $if windows { ui.TabVariant.underline } $else { ui.TabVariant.pill }
 	compact := width < 188
-	show_icons := $if windows { compact } $else { true }
-	outline_icon := if show_icons { 'list.bullet' } else { '' }
-	review_icon := if show_icons { 'bubble.left' } else { '' }
+	outline_icon := 'list.bullet'
+	review_icon := 'bubble.left'
 	return ui.TabBarConfig{
 		id:                  sidebar_tabs_id
 		frame:               ui.rect(10, 6, math.max(0, width - 20),
@@ -48,7 +47,7 @@ fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarCo
 			ui.TabBarItem{
 				id:                  'outline'
 				icon:                outline_icon
-				label:               if compact && outline_icon != '' {
+				label:               if compact {
 					''
 				} else {
 					tr(.outline)
@@ -58,7 +57,7 @@ fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarCo
 			ui.TabBarItem{
 				id:                  'review'
 				icon:                review_icon
-				label:               if compact && review_icon != '' {
+				label:               if compact {
 					''
 				} else {
 					tr(.review_title)

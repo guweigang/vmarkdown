@@ -221,10 +221,15 @@ fn (app &Desktop) review_composer(draft ReviewDraft, x f64, y f64, width f64, th
 		children << ui.with_tooltip(ui.label('', draft.quote, ui.rect(8, 30, inner_width, 17),
 			ui.TextStyle{ size: 11, color: theme.muted_foreground }), draft.quote)
 	}
+	field_box := $if windows {
+		windows_panel_box(theme.background, theme.border, 4)
+	} $else {
+		ui.BoxStyle{ bg: theme.background, radius: 7 }
+	}
 	children << ui.Element{
 		...ui.text_area(app.review_draft_input_id(), draft.text,
 			ui.rect(8, field_top, inner_width, field_height),
-			ui.BoxStyle{ bg: theme.background, radius: 7 },
+			field_box,
 			ui.TextStyle{ color: theme.foreground, size: 13, valign: .top })
 		accessibility_label: title
 	}
@@ -238,7 +243,7 @@ fn (app &Desktop) review_composer(draft ReviewDraft, x f64, y f64, width f64, th
 	children << ui.button('review:draft:cancel', tr(.cancel),
 		ui.rect(width - 14 - 2 * button_width, actions_y, button_width, 26),
 		ui.BoxStyle{ transparent: true }, ui.TextStyle{ size: 12, color: theme.muted_foreground })
-	children << ui.Element{
+	post := ui.Element{
 		...ui.button('review:draft:post', tr(.review_post),
 			ui.rect(width - 8 - button_width, actions_y, button_width, 26),
 			ui.BoxStyle{ bg: sidebar_selection_color(desktop_is_dark()), radius: 13 },
@@ -246,6 +251,14 @@ fn (app &Desktop) review_composer(draft ReviewDraft, x f64, y f64, width f64, th
 		enabled: draft.ready()
 	}
 	height := actions_y + 34
-	return ui.view('review-draft-composer', ui.rect(x, y, width, height),
-		ui.BoxStyle{ bg: theme.muted, radius: 9 }, children)
+	frame := ui.rect(x, y, width, height)
+	$if windows {
+		palette := windows_review_palette(desktop_is_dark())
+		fill := if post.enabled { theme.primary } else { palette.recess }
+		children << windows_surface_button(post, windows_panel_box(fill, fill, 4), palette.accent_fg, true)
+		return ui.view('review-draft-composer', frame, windows_panel_box(palette.card, palette.border, 8),
+			children)
+	}
+	children << post
+	return ui.view('review-draft-composer', frame, ui.BoxStyle{ bg: theme.muted, radius: 9 }, children)
 }

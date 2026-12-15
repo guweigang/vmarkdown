@@ -110,10 +110,24 @@ fn test_review_cards_show_distinct_icons_and_fit_actions_in_a_narrow_sidebar() {
 		}
 		assert cards.map(it.children.filter(it.image_path != '')[0].image_path) == icons
 		for card in cards {
-			assert card.children[0].id.starts_with('review-card-glass:')
-			assert card.children[0].frame == ui.rect(0, 0, card.frame.width, card.frame.height)
-			assert card.box.radius == 12
-			actions := card.children.filter(it.id.starts_with('review:'))
+			mut actions := card.children.filter(it.id.starts_with('review:'))
+			$if windows {
+				palette := windows_review_palette(desktop_is_dark())
+				assert !card.box.transparent
+				assert card.box.bg == palette.card
+				assert card.box.border_top == 1
+				assert card.box.radius == 8
+				assert card.children[0].id == 'review-icon-background'
+				actions = actions.map(if it.id.ends_with(':surface') {
+					ui.Element{ ...it.children[0], frame: it.frame }
+				} else {
+					it
+				})
+			} $else {
+				assert card.children[0].id.starts_with('review-card-glass:')
+				assert card.children[0].frame == ui.rect(0, 0, card.frame.width, card.frame.height)
+				assert card.box.radius == 12
+			}
 			locate := actions.filter(it.id.starts_with('review:locate:'))[0]
 			assert locate.frame.y == 5
 			assert locate.box.transparent

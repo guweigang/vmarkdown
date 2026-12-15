@@ -49,10 +49,14 @@ const windows_tab_menu_prefix = 'windows-tab-menu:'
 
 fn (window &DesktopWindow) windows_tab_menus(element ui.Element) ui.Element {
 	mut menu := element.menu.clone()
+	mut box := element.box
 	if element.id.starts_with(tabs_id + ':') {
 		for index, document in window.documents {
 			if element.id != ui.tab_bar_tab_action(tabs_id, document.id) {
 				continue
+			}
+			if index == window.active {
+				box = ui.BoxStyle{ ...box, radius: 6, border_left: 1, border_top: 1 }
 			}
 			for scope in [TabCloseScope.tab, .others, .left, .right] {
 				if window.tab_close_targets(index, scope).len > 0 {
@@ -80,7 +84,12 @@ fn (window &DesktopWindow) windows_tab_menus(element ui.Element) ui.Element {
 	if menu.len == element.menu.len && element.children.len == 0 {
 		return element
 	}
-	return ui.Element{ ...element, menu: menu, children: element.children.map(window.windows_tab_menus(it)) }
+	return ui.Element{
+		...element
+		box:      box
+		menu:     menu
+		children: element.children.map(window.windows_tab_menus(it))
+	}
 }
 
 fn (mut window DesktopWindow) handle_windows_tab_menu(action string) bool {
@@ -112,13 +121,23 @@ fn (mut window DesktopWindow) handle_windows_tab_menu(action string) bool {
 fn windows_desktop_theme(base ui.ComponentTheme, dark bool) ui.ComponentTheme {
 	return ui.ComponentTheme{
 		...base
-		background:       if dark { u32(0x202020) } else { u32(0xffffff) }
-		foreground:       if dark { u32(0xf5f5f5) } else { u32(0x1b1b1b) }
-		muted:            if dark { u32(0x272727) } else { u32(0xf5f5f5) }
-		muted_foreground: if dark { u32(0xc5c5c5) } else { u32(0x595959) }
-		border:           if dark { u32(0x3b3b3b) } else { u32(0xe0e0e0) }
-		primary:          if dark { u32(0x60cdff) } else { u32(0x005fb8) }
+		background:         if dark { u32(0x202020) } else { u32(0xffffff) }
+		foreground:         if dark { u32(0xf5f5f5) } else { u32(0x1b1b1b) }
+		muted:              if dark { u32(0x272727) } else { u32(0xf5f5f5) }
+		muted_foreground:   if dark { u32(0xc5c5c5) } else { u32(0x595959) }
+		border:             if dark { u32(0x3b3b3b) } else { u32(0xe0e0e0) }
+		primary:            if dark { u32(0x60cdff) } else { u32(0x005fb8) }
+		primary_foreground: if dark { u32(0x13252d) } else { u32(0xffffff) }
 	}
+}
+
+fn windows_navigation_selection(dark bool) u32 {
+	return if dark { u32(0x363636) } else { u32(0xe8e8e8) }
+}
+
+fn windows_navigation_indicator(height f64, accent u32) ui.Element {
+	return ui.view('', ui.rect(2, (height - 16) / 2, 2, 16),
+		ui.BoxStyle{ bg: accent, radius: 1 }, [])
 }
 
 fn windows_chrome_button(id string, label string, symbol string, frame ui.Rect, selected bool, theme ui.ComponentTheme) ui.Element {
@@ -146,7 +165,7 @@ fn windows_chrome_button(id string, label string, symbol string, frame ui.Rect, 
 			ui.BoxStyle{ bg: theme.primary, radius: 1 }, [])
 	}
 	return ui.with_tooltip(ui.Element{
-		...ui.button_view(id, frame, ui.BoxStyle{ bg: theme.muted, transparent: !selected, radius: 4 },
+		...ui.button_view(id, frame, ui.BoxStyle{ bg: windows_navigation_selection(desktop_is_dark()), transparent: !selected, radius: 4 },
 			content)
 		accessibility_label: label
 	}, label)
@@ -172,12 +191,16 @@ fn windows_outline_row(index int, label string, frame ui.Rect, indent f64, selec
 	width := math.max(0, frame.width - x - 8)
 	style := ui.TextStyle{ font_family: 'Segoe UI', size: 12, color: color, valign: .middle }
 	text := windows_single_line(label, width, style)
+	mut children := [ui.label('', text, ui.rect(x, 0, width, frame.height), style)]
+	if selected {
+		children << windows_navigation_indicator(frame.height, theme.primary)
+	}
 	return ui.with_tooltip(ui.Element{
 		...ui.button_view('heading:' + index.str(), frame, ui.BoxStyle{
-			bg:          theme.border
+			bg:          windows_navigation_selection(desktop_is_dark())
 			radius:      4
 			transparent: !selected
-		}, [ui.label('', text, ui.rect(x, 0, width, frame.height), style)])
+		}, children)
 		accessibility_label: label
 	}, label)
 }

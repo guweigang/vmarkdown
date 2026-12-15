@@ -596,8 +596,9 @@ fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.El
 		controls << ui.with_tooltip(ui.label('status', status, ui.rect(status_x, 13, status_width, 22),
 			ui.TextStyle{ color: theme.muted_foreground, size: 12, align: .center }), status)
 	}
+	surface := $if windows { theme.muted } $else { theme.background }
 	return ui.view('document-footer', ui.rect(x, y, width, footer_height),
-		ui.BoxStyle{ bg: theme.background, border_top: 1, border_color: theme.border }, controls)
+		ui.BoxStyle{ bg: surface, border_top: 1, border_color: theme.border }, controls)
 }
 
 fn (app &Desktop) outline_content(width f64, height f64, theme ui.ComponentTheme) ui.Element {
@@ -639,6 +640,15 @@ fn (app &Desktop) outline_content(width f64, height f64, theme ui.ComponentTheme
 }
 
 fn welcome_action(id string, label string, frame ui.Rect, theme ui.ComponentTheme) []ui.Element {
+	$if windows {
+		palette := windows_review_palette(desktop_is_dark())
+		primary := id == 'open'
+		fill := if primary { theme.primary } else { palette.card }
+		border := if primary { theme.primary } else { palette.border }
+		color := if primary { palette.accent_fg } else { theme.foreground }
+		button := ui.button(id, label, frame, ui.BoxStyle{}, ui.TextStyle{ size: 14, align: .center })
+		return [windows_surface_button(button, windows_panel_box(fill, border, 4), color, primary)]
+	}
 	return [
 		control_glass(id, frame, theme),
 		ui.button(id, label, frame, ui.BoxStyle{ transparent: true, radius: frame.height / 2 },

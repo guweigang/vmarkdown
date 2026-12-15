@@ -195,14 +195,24 @@ fn directory_tree_style(tree ui.Element, dark bool) ui.Element {
 	for group in tree.children {
 		mut rows := []ui.Element{cap: group.children.len}
 		for row in group.children {
-			rows << if row.accessibility_role == 'treeitem'
-				&& row.accessibility_value.split(', ').contains('selected') {
-				ui.Element{
+			if row.accessibility_role != 'treeitem'
+				|| !row.accessibility_value.split(', ').contains('selected') {
+				rows << row
+				continue
+			}
+			$if windows {
+				mut children := row.children.clone()
+				children << windows_navigation_indicator(row.frame.height, desktop_theme().primary)
+				rows << ui.Element{
+					...row
+					box:      ui.BoxStyle{ bg: windows_navigation_selection(dark), radius: 4 }
+					children: children
+				}
+			} $else {
+				rows << ui.Element{
 					...row
 					box: ui.BoxStyle{ bg: sidebar_selection_color(dark), radius: 8 }
 				}
-			} else {
-				row
 			}
 		}
 		groups << ui.Element{ ...group, children: rows }

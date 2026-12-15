@@ -504,7 +504,13 @@ fn review_card_actions(entry ReviewEntry, can_accept bool, width f64, y f64, the
 			ui.rect(width - 12 - button_width, y, button_width, 26),
 			ui.BoxStyle{ bg: theme.background, radius: 5 },
 			ui.TextStyle{ size: size, color: theme.foreground, bold: true })
-		actions << if button_width >= 48 { ui.with_native_style(button) } else { button }
+		$if windows {
+			palette := windows_review_palette(desktop_is_dark())
+			actions << windows_surface_button(button,
+				windows_panel_box(theme.primary, theme.primary, 4), palette.accent_fg, true)
+		} $else {
+			actions << if button_width >= 48 { ui.with_native_style(button) } else { button }
+		}
 	}
 	return actions
 }
@@ -548,8 +554,12 @@ fn review_card_diff(before string, after string, frame ui.Rect, theme ui.Compone
 			passage)
 		y += 20
 	}
-	return ui.view('', ui.rect(frame.x, frame.y, frame.width, y + 4),
-		ui.BoxStyle{ bg: theme.background, opacity: 0.55, radius: 7 }, children)
+	diff_frame := ui.rect(frame.x, frame.y, frame.width, y + 4)
+	$if windows {
+		palette := windows_review_palette(dark)
+		return ui.view('review-diff', diff_frame, windows_panel_box(palette.recess, palette.border, 4), children)
+	}
+	return ui.view('', diff_frame, ui.BoxStyle{ bg: theme.background, opacity: 0.55, radius: 7 }, children)
 }
 
 fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme) ui.Element {
@@ -600,11 +610,17 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 		locate_width := if can_locate { 49.0 } else { 0.0 }
 		name_width := math.max(0, row_width - 43 - locate_width)
 		metadata := if state == '' { title } else { '${title} · ${state}' }
-		mut children := [
+		name_x := $if windows { 40.0 } $else { 32.0 }
+		mut children := []ui.Element{}
+		$if windows {
+			children << ui.view('review-icon-background', ui.rect(8, 6, 23, 23),
+				ui.BoxStyle{ bg: review_tint(entry.kind, dark), radius: 5 }, [])
+		}
+		children << [
 			review_card_icon(entry.kind, dark),
-			ui.with_tooltip(ui.label('', entry.author, ui.rect(32, 7, name_width, 17),
+			ui.with_tooltip(ui.label('', entry.author, ui.rect(name_x, 7, math.max(0, name_width - (name_x - 32)), 17),
 				ui.TextStyle{ size: 12, bold: true, color: theme.foreground }), entry.author),
-			ui.with_tooltip(ui.label('', metadata, ui.rect(32, 24, row_width - 43, 14),
+			ui.with_tooltip(ui.label('', metadata, ui.rect(name_x, 24, row_width - name_x - 11, 14),
 				ui.TextStyle{ size: 10.5, color: theme.muted_foreground }), metadata),
 		]
 		if can_locate {
@@ -660,60 +676,82 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 			}
 		}
 		if selected {
-			children << ui.view('', ui.rect(2, 10, 2, card_height - 20),
-				ui.BoxStyle{ bg: theme.primary, opacity: 0.6, radius: 1 }, [])
+			children << ui.view('review-selected-rail', ui.rect(2, 10, 2, card_height - 20),
+				ui.BoxStyle{ bg: theme.primary, opacity: $if windows { 1.0 } $else { 0.6 }, radius: 1 }, [])
 		}
-		frame := ui.rect(0, 0, row_width, card_height)
-		mut layers := [ui.Element{
-			...ui.view('review-card-glass:' + entry.id, frame, glass_material(theme, 12), [])
-			key: 'glass'
-		}]
 		card_id := 'review-card:' + entry.id
-		$if !macos {
-			if app.review.hovered_card == card_id {
-				color := if dark { u32(0xffffff) } else { u32(0x14141a) }
-				layers << ui.Element{
-					...ui.view('', ui.rect(1, 1, row_width - 2, card_height - 2), ui.BoxStyle{
-						gradient: ui.linear_gradient(90,
-							ui.GradientStop{ color: color, opacity: if dark { 0.11 } else { 0.045 } },
-							ui.GradientStop{
-								color:    color
-								position: 1
-								opacity:  if dark {
-									0.04
+		card_frame := ui.rect(8, y, row_width, card_height)
+		$if windows {
+			palette := windows_review_palette(dark)
+			hovered := app.review.hovered_card == card_id
+			bg := if selected {
+				palette.selected
+			} else if hovered {
+				palette.hover
+			} else {
+				palette.card
+			}
+			border := if selected { theme.primary } else { palette.border }
+			rows << ui.with_hover(ui.Element{
+				...ui.view(card_id, card_frame, windows_panel_box(bg, border, 8), children)
+				key: card_id
+			})
+		} $else {
+			frame := ui.rect(0, 0, row_width, card_height)
+			mut layers := [ui.Element{
+				...ui.view('review-card-glass:' + entry.id, frame, glass_material(theme, 12), [])
+				key: 'glass'
+			}]
+			$if !macos {
+				if app.review.hovered_card == card_id {
+					color := if dark { u32(0xffffff) } else { u32(0x14141a) }
+					layers << ui.Element{
+						...ui.view('', ui.rect(1, 1, row_width - 2, card_height - 2), ui.BoxStyle{
+							gradient: ui.linear_gradient(90,
+								ui.GradientStop{ color: color, opacity: if dark {
+									0.11
 								} else {
-									0.02
-								}
-							})
-						radius:   11
-					}, [])
-					key: 'hover-light'
+									0.045
+								} },
+								ui.GradientStop{
+									color:    color
+									position: 1
+									opacity:  if dark {
+										0.04
+									} else {
+										0.02
+									}
+								})
+							radius:   11
+						}, [])
+						key: 'hover-light'
+					}
 				}
 			}
-		}
-		if selected {
-			layers << ui.Element{
-				...ui.view('', frame, ui.BoxStyle{ bg: theme.primary, opacity: 0.08, radius: 12 }, [])
-				key: 'selected-tint'
+			if selected {
+				layers << ui.Element{
+					...ui.view('', frame, ui.BoxStyle{ bg: theme.primary, opacity: 0.08, radius: 12 }, [])
+					key: 'selected-tint'
+				}
 			}
-		}
-		layers << children
-		card := ui.Element{
-			...ui.view(card_id, ui.rect(8, y, row_width, card_height), ui.BoxStyle{
-				transparent:   true
-				radius:        12
-				border_top:    0.5
-				border_bottom: 0.5
-				border_left:   0.5
-				border_right:  0.5
-				border_color:  theme.border
-			}, layers)
-			key: card_id
-		}
-		$if macos {
-			rows << card
-		} $else {
-			rows << ui.with_hover(card)
+			layers << children
+			card := ui.Element{
+				...ui.view(card_id, card_frame, ui.BoxStyle{
+					transparent:   true
+					radius:        12
+					border_top:    0.5
+					border_bottom: 0.5
+					border_left:   0.5
+					border_right:  0.5
+					border_color:  theme.border
+				}, layers)
+				key: card_id
+			}
+			$if macos {
+				rows << card
+			} $else {
+				rows << ui.with_hover(card)
+			}
 		}
 
 		y += card_height + 10
@@ -728,7 +766,7 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 			ui.TextStyle{ size: 12, color: theme.muted_foreground })
 	}
 	section_width := math.max(0, (width - 28) / 3)
-	section_height := ui.tab_bar_height(.pill, .small)
+	section_height := $if windows { 30.0 } $else { ui.tab_bar_height(.pill, .small) }
 	tab_theme := sidebar_tab_theme(theme)
 	mut controls := []ui.Element{cap: 4}
 	for i, section in [ReviewSection.revisions, .comments, .marks] {
@@ -744,7 +782,7 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 			.marks { UiText.review_section_marks }
 		}
 		selected := app.review.section == section
-		controls << ui.Element{
+		button := ui.Element{
 			...ui.button('review:section:${section}', tr(caption),
 				ui.rect(10 + i * (section_width + 4), 2, section_width, section_height),
 				ui.BoxStyle{ bg: tab_theme.primary, radius: section_height / 2, transparent: !selected },
@@ -758,6 +796,11 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 					}
 				})
 			accessibility_value: if selected { 'selected' } else { '' }
+		}
+		$if windows {
+			controls << windows_review_section(button, selected, theme)
+		} $else {
+			controls << button
 		}
 	}
 	list_y := section_height + 9
