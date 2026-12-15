@@ -170,6 +170,8 @@ function Test-DocumentFlows($Executable, $Scratch) {
 
         [void][SearchProbe]::SetForegroundWindow($root)
         [Windows.Forms.SendKeys]::SendWait('^s')
+        $saveError = [SearchProbe]::Find($root, 'STATIC', 'Could not save the file')
+        if ($saveError -ne [IntPtr]::Zero) { throw [SearchProbe]::Text($saveError) }
         [void](Wait-Until { (Get-Content -LiteralPath $fixture -Raw).Replace("`r`n", "`n") -eq $saved } 'Ctrl+S did not save the exact Unicode edit and ordinary periods.')
         [Windows.Forms.SendKeys]::SendWait('^w')
         [void](Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Open…', $true) } 'The saved tab did not close.')
