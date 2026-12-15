@@ -205,7 +205,7 @@ Mermaid diagrams use the installed Microsoft Edge browser for background renderi
 "@ | Set-Content "$stage/README-Windows.txt" -Encoding utf8
 
     if ($NativeDocument) {
-        Add-Content "$stage/README-Windows.txt" 'Launch with --native-document to try the Scintilla and RichEdit document surfaces. Other documents open in the established editor.'
+        Add-Content "$stage/README-Windows.txt" 'Double-click VMarkdown-Desktop.exe to open this experimental build with Scintilla Source and RichEdit Read/Edit. Documents that need unsupported features open in the established view.'
     }
     Compress-Archive -Path $stage -DestinationPath $archive -Force
     Expand-Archive -LiteralPath $archive -DestinationPath "$scratch/extracted"

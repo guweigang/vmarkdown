@@ -52,9 +52,6 @@ $if desktop_native_document ? {
 
 	fn enable_windows_native_document() {
 		mut native := unsafe { windows_document }
-		if '--native-document' !in os.args {
-			return
-		}
 		path := os.join_path(os.dir(os.executable()), 'Scintilla.dll')
 		if os.is_file(path) {
 			native.enabled = C.vmd_native_document_initialize(path.to_wide(), windows_native_document_event,

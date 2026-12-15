@@ -64,7 +64,7 @@ try {
     $original = "# 中文🙂 heading`r`n`r`n| Left | Right |`r`n| --- | --- |`r`n| one | cell |`r`n"
     [IO.File]::WriteAllText($fixture, $original, [Text.UTF8Encoding]::new($false))
     $profile = New-Item -ItemType Directory (Join-Path $scratch 'profile')
-    $launch = '--native-document "' + $fixture + '"'
+    $launch = '"' + $fixture + '"'
     $ready = Join-Path $scratch 'native-ready.txt'
     $probeEnvironment = @{ APPDATA = $profile.FullName; VMD_NATIVE_DOCUMENT_READY = $ready }
     $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment $probeEnvironment
