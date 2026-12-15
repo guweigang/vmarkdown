@@ -588,19 +588,22 @@ function Test-DocumentMemory($Executable, $Scratch) {
         $baseline = & $sample 'start' 0
         $closed = @()
         foreach ($round in 1..4) {
-            $open = Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Open…', $true) } 'The stress run did not return to the welcome view.'
-            [void][SearchProbe]::Post($open, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-            $picker = Wait-Until { [SearchProbe]::OwnedDialog($root) } 'The native multi-file picker did not open.'
-            [void][SearchProbe]::SetForegroundWindow($picker)
-            Set-Clipboard -Value (($paths | ForEach-Object { '"' + $_ + '"' }) -join ' ')
-            [Windows.Forms.SendKeys]::SendWait('%n')
-            [Windows.Forms.SendKeys]::SendWait('^a')
-            [Windows.Forms.SendKeys]::SendWait('^v')
-            [Windows.Forms.SendKeys]::SendWait('{ENTER}')
-            [void](Wait-Until {
-                $proc.Refresh()
-                $proc.MainWindowTitle -match '^Memory-\d{2}\.md'
-            } 'The selected Markdown files did not open.')
+            foreach ($path in $paths) {
+                [void][SearchProbe]::SetForegroundWindow($root)
+                [Windows.Forms.SendKeys]::SendWait('^o')
+                $picker = Wait-Until { [SearchProbe]::OwnedDialog($root) } 'The native Markdown picker did not open.'
+                [void][SearchProbe]::SetForegroundWindow($picker)
+                Set-Clipboard -Value $path
+                [Windows.Forms.SendKeys]::SendWait('%n')
+                [Windows.Forms.SendKeys]::SendWait('^a')
+                [Windows.Forms.SendKeys]::SendWait('^v')
+                [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+                $name = [IO.Path]::GetFileName($path)
+                [void](Wait-Until {
+                    $proc.Refresh()
+                    $proc.MainWindowTitle.StartsWith($name)
+                } "The native picker did not open $name.")
+            }
             [void][SearchProbe]::SetForegroundWindow($root)
             foreach ($mode in @('^3', '^1', '^2')) {
                 [Windows.Forms.SendKeys]::SendWait($mode)
@@ -610,7 +613,7 @@ function Test-DocumentMemory($Executable, $Scratch) {
             foreach ($i in 1..$paths.Count) {
                 $proc.Refresh()
                 $title = $proc.MainWindowTitle
-                if ($title -notmatch '^Memory-\d{2}\.md') { throw "The picker opened fewer than $($paths.Count) unique tabs." }
+                if ($title -notmatch '^Memory-\d{2}\.md') { throw "Expected a document before close $i, found window title '$title'." }
                 [Windows.Forms.SendKeys]::SendWait('^w')
                 [void](Wait-Until {
                     $proc.Refresh()
