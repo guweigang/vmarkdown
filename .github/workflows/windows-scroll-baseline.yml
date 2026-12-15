@@ -12,13 +12,19 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: guweigang/vhttpd
+          ref: 00be6f1c3db53869d2ab4cc5c637e716b562cd8d
+          path: vhttpd-fixture
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: 49522808013
           name: VMarkdown-Desktop-windows-native-experiment
           path: package
-      - run: ./desktop/tests/capture-windows.ps1 -Archive package/VMarkdown-Desktop-windows-x64.zip -OutputDirectory captures -FastDragOnly
+      - run: ./desktop/tests/capture-windows.ps1 -Archive package/VMarkdown-Desktop-windows-x64.zip -OutputDirectory captures -FastDragOnly -ScrollFixture vhttpd-fixture/README.md
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Archive,
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [switch]$FastDragOnly
+    [switch]$FastDragOnly,
+    [string]$ScrollFixture
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -84,6 +85,8 @@ public static class WindowCapture {
     }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(
         IntPtr window, System.Text.StringBuilder name, int capacity);
+
+    [DllImport("dwmapi.dll")] public static extern int DwmFlush();
 
     private static ScrollInfo VerticalScroll(IntPtr window) {
         var info = new ScrollInfo { Size = (uint)Marshal.SizeOf<ScrollInfo>(), Mask = 0x17 };
@@ -284,8 +287,10 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
   $travel = $bar.Bottom - ($thumb.Bottom - $thumb.Top) - $y - 25
   $previous = [WindowCapture]::ScrollPosition($scroll)
   $mismatches = 0
+  $compared = 0
   [WindowCapture]::MovePointer($x, $y)
   [WindowCapture]::SetPointerDown($true)
+  Start-Sleep -Milliseconds 140
   try {
     foreach ($checkpoint in 0.62, 0.18, 0.76, 0.25, 0.82, 0.34) {
       foreach ($fraction in 0.90, 0.08, 0.67, 0.12, $checkpoint) {
@@ -300,12 +305,21 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
       }
       if ($position -eq $previous) { throw "The $label scrollbar did not track the pointer." }
       $previous = $position
-      [Threading.Thread]::Sleep(50)
+      [Threading.Thread]::Sleep(75)
+      [void][WindowCapture]::DwmFlush()
+      $position = [WindowCapture]::ScrollPosition($scroll)
       $before = Get-ViewportBitmap $scroll
       try {
         [WindowCapture]::RepaintViewport($scroll)
+        [void][WindowCapture]::DwmFlush()
         $after = Get-ViewportBitmap $scroll
         try {
+          $repaintPosition = [WindowCapture]::ScrollPosition($scroll)
+          if ($repaintPosition -ne $position) {
+            Write-Host "${label}: position moved during the comparison ($position to $repaintPosition)."
+            continue
+          }
+          $compared++
           if ((Get-BitmapDigest $before) -ne (Get-BitmapDigest $after)) {
             $before.Save("$out/$label-$position-dragging.png")
             $after.Save("$out/$label-$position-repainted.png")
@@ -316,7 +330,8 @@ function Test-RapidThumbDrag([IntPtr]$root, [string]$label, [string]$expectedCla
     }
   } finally { [WindowCapture]::SetPointerDown($false) }
   if ($mismatches) { throw "$label differed from a full repaint at $mismatches checkpoints." }
-  Write-Host "PASS: $label matched a full repaint at all six fast-drag checkpoints."
+  if ($compared -lt 3) { throw "$label never reached enough stable positions for a pixel comparison ($compared)." }
+  Write-Host "PASS: $label matched a full repaint at $compared fast-drag checkpoints."
 }
 
 function Test-RapidDocumentScroll([string]$exe, [string]$workspace, [string]$fallback, [string]$scratch, [string]$out) {
@@ -425,6 +440,7 @@ Try `vmarkdown preview README.md` in the terminal.
 New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
 $out = (Resolve-Path -LiteralPath $OutputDirectory).Path
 if ($FastDragOnly) {
+  if ($ScrollFixture) { $fixture = (Resolve-Path -LiteralPath $ScrollFixture).Path }
   Test-RapidDocumentScroll $exe $workspace $fixture $scratch $out
   return
 }
