@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Archive,
-    [string]$CaptureDirectory
+    [string]$CaptureDirectory,
+    [switch]$DocumentFlows
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -18,6 +19,10 @@ public static class SearchProbe {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wparam, StringBuilder data);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll", EntryPoint="SendMessageW")] public static extern IntPtr Message(IntPtr window, uint message, IntPtr wparam, IntPtr data);
+    [DllImport("user32.dll", EntryPoint="PostMessageW")] public static extern bool Post(IntPtr window, uint message, IntPtr wparam, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(ChildCallback callback, IntPtr data);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
     [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet=CharSet.Unicode)] public static extern IntPtr PutText(IntPtr window, uint message, IntPtr wparam, string text);
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref ThreadInfo info);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
@@ -39,12 +44,38 @@ public static class SearchProbe {
         return -1;
     }
     public static bool SetAppearance(IntPtr window, string title) {
-        var bar = GetMenu(window);
-        var appearance = GetSubMenu(bar, MenuPosition(bar, "Appearance"));
-        var position = MenuPosition(appearance, title);
+        return ActivateMenu(window, "Appearance", title);
+    }
+    static IntPtr FindMenu(IntPtr window, string[] sections, int count) {
+        var menu = GetMenu(window);
+        for (var i = 0; i < count; i++) {
+            var position = MenuPosition(menu, sections[i]);
+            if (position < 0) return IntPtr.Zero;
+            menu = GetSubMenu(menu, position);
+        }
+        return menu;
+    }
+    public static bool HasMenu(IntPtr window, string section, string title) {
+        return MenuPosition(FindMenu(window, new[] { section }, 1), title) >= 0;
+    }
+    public static bool ActivateMenu(IntPtr window, params string[] sections) {
+        var menu = FindMenu(window, sections, sections.Length - 1);
+        var position = MenuPosition(menu, sections[sections.Length - 1]);
         if (position < 0) return false;
-        Message(window, 0x0111, (IntPtr)GetMenuItemID(appearance, position), IntPtr.Zero);
+        Message(window, 0x0111, (IntPtr)GetMenuItemID(menu, position), IntPtr.Zero);
         return true;
+    }
+    public static IntPtr OwnedDialog(IntPtr root) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((window, data) => {
+            if (!IsWindowVisible(window) || GetWindow(window, 4) != root) return true;
+            var name = new StringBuilder(32);
+            GetClassName(window, name, name.Capacity);
+            if (name.ToString() != "#32770") return true;
+            found = window;
+            return false;
+        }, IntPtr.Zero);
+        return found;
     }
     [StructLayout(LayoutKind.Sequential)]
     struct ThreadInfo {
@@ -90,6 +121,81 @@ function Wait-Until([scriptblock]$Condition, [string]$Failure) {
         Start-Sleep -Milliseconds 150
     } while ([DateTime]::UtcNow -lt $deadline)
     throw $Failure
+}
+
+function Test-DocumentFlows($Executable, $Scratch) {
+    $profile = (New-Item -ItemType Directory "$Scratch/doc-profile").FullName
+    $fixture = Join-Path $Scratch '打开验证.md'
+    $original = "# File audit`n`nOriginal paragraph."
+    $saved = $original + ' 中文 0.3.0.'
+    $original | Set-Content -LiteralPath $fixture -Encoding utf8NoBOM -NoNewline
+    $proc = Start-Process $Executable -Environment @{APPDATA=$profile} -PassThru
+    try {
+        $root = Wait-Until {
+            $proc.Refresh()
+            if (!$proc.HasExited) { $proc.MainWindowHandle }
+        } 'A new Windows window did not appear.'
+        [void][SearchProbe]::SetForegroundWindow($root)
+        [Windows.Forms.SendKeys]::SendWait('^w')
+        $open = Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Open…', $true) } 'Closing the blank tab did not show the welcome Open button.'
+        [void][SearchProbe]::Post($open, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        $picker = Wait-Until { [SearchProbe]::OwnedDialog($root) } 'The welcome Open button did not open the native file picker.'
+        [void][SearchProbe]::SetForegroundWindow($picker)
+        Set-Clipboard -Value $fixture
+        [Windows.Forms.SendKeys]::SendWait('%n^a^v{ENTER}')
+        [void](Wait-Until { $proc.Refresh(); $proc.MainWindowTitle.StartsWith('打开验证.md') } 'The file picker did not open the selected Markdown in a tab.')
+        Write-Host 'PASS: Welcome Open opens a Unicode Markdown filename through the native file picker.'
+
+        [void][SearchProbe]::SetForegroundWindow($root)
+        [Windows.Forms.SendKeys]::SendWait('^3')
+        $source = Wait-Until {
+            $h = [SearchProbe]::Focus($root)
+            if ([SearchProbe]::Text($h).Contains('Original paragraph.')) { $h }
+        } 'Source did not receive focus after Ctrl+3.'
+        [void][SearchProbe]::Message($source, 0x00B1, [IntPtr]::Zero, [IntPtr](-1))
+        [void][SearchProbe]::PutText($source, 0x00C2, [IntPtr]1, $saved)
+        [void][SearchProbe]::Post($root, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+        $prompt = Wait-Until { [SearchProbe]::OwnedDialog($root) } 'Closing the dirty window did not ask before discarding changes.'
+        $keep = [SearchProbe]::GetDlgItem($prompt, 7)
+        if ($keep -eq [IntPtr]::Zero) { throw 'The discard confirmation had no No button.' }
+        [void][SearchProbe]::Message($keep, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        [void](Wait-Until {
+            !$proc.HasExited -and [SearchProbe]::OwnedDialog($root) -eq [IntPtr]::Zero -and
+                [SearchProbe]::Text($source).Contains('中文 0.3.0.')
+        } 'Cancelling close did not preserve the unsaved edit.')
+        if ((Get-Content -LiteralPath $fixture -Raw) -ne $original) { throw 'Cancelling close wrote the edit to disk.' }
+
+        [void][SearchProbe]::SetForegroundWindow($root)
+        [Windows.Forms.SendKeys]::SendWait('^s')
+        [void](Wait-Until { (Get-Content -LiteralPath $fixture -Raw).Replace("`r`n", "`n") -eq $saved } 'Ctrl+S did not save the exact Unicode edit and ordinary periods.')
+        [Windows.Forms.SendKeys]::SendWait('^w')
+        [void](Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Open…', $true) } 'The saved tab did not close.')
+        if (![SearchProbe]::ActivateMenu($root, 'File', 'Open Recent', '打开验证.md')) { throw 'The saved document was absent from Open Recent.' }
+        [void](Wait-Until { $proc.Refresh(); $proc.MainWindowTitle.StartsWith('打开验证.md') } 'Open Recent did not reopen the saved tab.')
+        Write-Host 'PASS: The dirty window asks before closing. Cancel preserves the edit, and saving and reopening preserve the file.'
+
+        if (![SearchProbe]::ActivateMenu($root, 'Language', '简体中文')) { throw 'The Chinese language menu was missing.' }
+        [void](Wait-Until {
+            [SearchProbe]::HasMenu($root, '视图', '浏览') -and
+                [SearchProbe]::Find($root, 'UI2Container', '浏览', $true) -ne [IntPtr]::Zero
+        } 'The Chinese footer and View menu did not update together.')
+        [Windows.Forms.SendKeys]::SendWait('^3')
+        [void](Wait-Until { [SearchProbe]::Text([SearchProbe]::Focus($root)).Contains('# File audit') } 'Ctrl+3 did not go to Source in Chinese.')
+        [Windows.Forms.SendKeys]::SendWait('^2')
+        [void](Wait-Until { [SearchProbe]::Find($root, 'STATIC', 'Original paragraph.') } 'Ctrl+2 did not show rendered content in Chinese.')
+        if (![SearchProbe]::ActivateMenu($root, '语言', 'English')) { throw 'The English language menu was missing.' }
+        [void](Wait-Until {
+            [SearchProbe]::HasMenu($root, 'View', 'Read') -and
+                [SearchProbe]::Find($root, 'UI2Container', 'Read', $true) -ne [IntPtr]::Zero
+        } 'The English footer and View menu did not update together.')
+        Write-Host 'PASS: Windows updates the footer and native View menu when switching Chinese and English.'
+    } finally {
+        if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
+            Stop-Process -InputObject $proc -Force
+            $proc.WaitForExit()
+        }
+        $proc.Dispose()
+    }
 }
 
 function Get-SearchBounds([IntPtr]$Handle) {
@@ -161,6 +267,10 @@ New-Item -ItemType Directory $scratch | Out-Null
 try {
     Expand-Archive -LiteralPath $Archive -DestinationPath "$scratch/extracted"
     $exe = "$scratch/extracted/VMarkdown-Desktop-windows-x64/VMarkdown-Desktop.exe"
+    if ($DocumentFlows) {
+        Test-DocumentFlows $exe $scratch
+        return
+    }
     $folder = (New-Item -ItemType Directory "$scratch/workspace").FullName
     $profile = (New-Item -ItemType Directory "$scratch/profile").FullName
     $dirty = Join-Path $folder 'Draft.md'

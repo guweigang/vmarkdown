@@ -52,10 +52,7 @@ fn local_image_path(src string, document string) ?string {
 	}
 	if src.to_lower().starts_with('file:') {
 		url := urllib.parse(src) or { return none }
-		if (url.host != '' && url.host.to_lower() != 'localhost') || !os.is_abs_path(url.path) {
-			return none
-		}
-		return os.norm_path(url.path)
+		return local_file_url_path(url)
 	}
 	if !os.is_abs_path(src) {
 		url := urllib.parse(src) or { return none }

@@ -8,6 +8,35 @@ import ui
 
 fn C.vmd_windows_title_bar(voidptr, bool)
 fn C.vmd_windows_window_icon(voidptr)
+fn C.vmd_windows_observe_document_window(voidptr, fn () bool, fn ())
+fn C.vmd_windows_confirm_discard(voidptr, &u16, &u16) bool
+
+fn windows_confirm_discard(title string, text string) bool {
+	wide_title := title.to_wide()
+	wide_text := text.to_wide()
+	defer {
+		unsafe {
+			free(wide_title)
+			free(wide_text)
+		}
+	}
+	return C.vmd_windows_confirm_discard(ui.native_window_handle(), wide_title, wide_text)
+}
+
+fn configure_windows_document_window() {
+	handle := ui.native_window_handle()
+	C.vmd_windows_window_icon(handle)
+	C.vmd_windows_title_bar(handle, (unsafe { desktop }).preferences.dark())
+	C.vmd_windows_observe_document_window(handle, confirm_workspace_close, windows_system_theme_changed)
+}
+
+fn windows_system_theme_changed() {
+	window := unsafe { desktop }
+	if window.preferences.appearance == .system {
+		C.vmd_windows_title_bar(ui.native_window_handle(), window.preferences.dark())
+		ui.request_refresh()
+	}
+}
 
 fn windows_desktop_theme(base ui.ComponentTheme, dark bool) ui.ComponentTheme {
 	return ui.ComponentTheme{

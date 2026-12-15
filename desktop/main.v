@@ -30,8 +30,7 @@ fn main() {
 			observe_review_clicks()
 			apply_window_appearance(window.preferences.appearance)
 		} $else $if windows {
-			C.vmd_windows_window_icon(ui.native_window_handle())
-			C.vmd_windows_title_bar(ui.native_window_handle(), window.preferences.dark())
+			configure_windows_document_window()
 		}
 		save_recent_files(window.recent_files)
 		window.preferences.follow_appearance()

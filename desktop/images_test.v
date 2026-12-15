@@ -1,16 +1,28 @@
 module main
 
+import os
 import ui
 
 fn test_preview_resolves_image_paths_relative_to_the_document() {
 	doc := '/tmp/docs/chapter/draft.md'
-	assert local_image_path('../images/paper%20fold.png', doc)? == '/tmp/docs/images/paper fold.png'
-	assert local_image_path('/tmp/images/logo.png', doc)? == '/tmp/images/logo.png'
-	assert local_image_path('file://localhost/tmp/images/paper%20fold.png', doc)? == '/tmp/images/paper fold.png'
+	assert local_image_path('../images/paper%20fold.png', doc)? == os.norm_path('/tmp/docs/images/paper fold.png')
+	assert local_image_path('/tmp/images/logo.png', doc)? == os.norm_path('/tmp/images/logo.png')
+	assert local_image_path('file://localhost/tmp/images/paper%20fold.png', doc)? == os.norm_path('/tmp/images/paper fold.png')
 	assert local_image_path('missing.png', '') == none
 	assert local_image_path('https://example.com/image.png', doc) == none
 	assert remote_image_url('HTTPS://example.com/image.png')
 	assert !remote_image_url('data:image/gif;base64,AA')
+}
+
+fn test_windows_image_file_urls_keep_the_drive_letter() {
+	$if windows {
+		document := 'C:/workspace/docs/index.md'
+		target := os.norm_path('D:/images/图 像.png')
+		assert local_image_path('file:///D:/images/图%20像.png', document)? == target
+		assert local_image_path('file://localhost/D:/images/图%20像.png', document)? == target
+		assert local_image_path('D:/images/图%20像.png', document)? == target
+		assert local_image_path('file://remote/D:/images/图%20像.png', document) == none
+	}
 }
 
 fn test_preview_discovers_images_in_nested_blocks() {

@@ -30,19 +30,18 @@ fn (prefs &DesktopPreferences) chinese() bool {
 }
 
 fn (mut prefs DesktopPreferences) follow_appearance() {
-	if prefs.appearance != .system || prefs.following_appearance {
-		return
-	}
-	prefs.following_appearance = true
-	// vlang/ui repaints after each timer callback, so the theme can follow macOS.
-	ui.after(2.0, fn () {
-		mut window := unsafe { desktop }
-		$if windows {
-			C.vmd_windows_title_bar(ui.native_window_handle(), window.preferences.dark())
+	$if !windows {
+		if prefs.appearance != .system || prefs.following_appearance {
+			return
 		}
-		window.preferences.following_appearance = false
-		window.preferences.follow_appearance()
-	})
+		prefs.following_appearance = true
+		// vlang/ui repaints after each timer callback.
+		ui.after(2.0, fn () {
+			mut window := unsafe { desktop }
+			window.preferences.following_appearance = false
+			window.preferences.follow_appearance()
+		})
+	}
 }
 
 fn (window &DesktopWindow) document_menus() []ui.Menu {

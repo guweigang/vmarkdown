@@ -51,11 +51,14 @@ $if !macos {
 	}
 
 	fn confirm_discard(title string, text string) bool {
+		$if windows {
+			return windows_confirm_discard(title, text)
+		}
 		return ui.confirm(title, text)
 	}
 
 	fn confirm_destructive(title string, text string, _ string) bool {
-		return ui.confirm(title, text)
+		return confirm_discard(title, text)
 	}
 
 	fn desktop_image(path string) ui.TextViewImage {

@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][string]$Compiler,
     [Parameter(Mandatory)][string]$UiDirectory,
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [switch]$VerifyRendering
+    [switch]$VerifyRendering,
+    [switch]$VerifyDesktopTests
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/..").Path
@@ -63,6 +64,13 @@ try {
     Get-Content "$ui/v.mod" | Where-Object { $_ -notmatch '^\s*subdirs:' } |
         Set-Content "$module/v.mod" -Encoding utf8NoBOM
 
+    $sdkFlags = '/FI"' + "$root/desktop/msvc_sdk_compat.h" + '"'
+    if ($VerifyDesktopTests) {
+        & $v -cc msvc -cflags $sdkFlags -path "$modules|@vlib|@vmodules" test desktop
+        if ($LASTEXITCODE -ne 0) { throw 'The Windows desktop unit suite failed.' }
+        return
+    }
+
     Copy-Item assets/VMD.ico "$scratch/VMD.ico"
     @"
 1 ICON "VMD.ico"
@@ -98,7 +106,6 @@ END
         Pop-Location
     }
 
-    $sdkFlags = '/FI"' + "$root/desktop/msvc_sdk_compat.h" + '"'
     $resource = '"' + "$scratch/vmarkdown.res" + '"'
     & $v -prod -cc msvc -cflags $sdkFlags -ldflags $resource -subsystem console `
         -path "$modules|@vlib|@vmodules" -o $binary desktop

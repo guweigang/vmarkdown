@@ -1,7 +1,46 @@
 #pragma once
 
 #include <windows.h>
+#include <commctrl.h>
 #include <dwmapi.h>
+#include <wchar.h>
+
+typedef bool (*vmd_windows_confirm_close_fn)(void);
+typedef void (*vmd_windows_theme_changed_fn)(void);
+
+static vmd_windows_confirm_close_fn vmd_windows_confirm_close;
+static vmd_windows_theme_changed_fn vmd_windows_theme_changed;
+
+static LRESULT CALLBACK vmd_windows_document_proc(HWND window, UINT message, WPARAM wparam,
+		LPARAM lparam, UINT_PTR subclass, DWORD_PTR data) {
+	(void)data;
+	if (message == WM_CLOSE) {
+		static bool confirming;
+		if (confirming) return 0;
+		confirming = true;
+		bool close = vmd_windows_confirm_close();
+		confirming = false;
+		if (!close) return 0;
+	}
+	if (message == WM_THEMECHANGED || (message == WM_SETTINGCHANGE && lparam != 0
+		&& _wcsicmp((const wchar_t *)lparam, L"ImmersiveColorSet") == 0)) {
+		vmd_windows_theme_changed();
+	}
+	if (message == WM_NCDESTROY) RemoveWindowSubclass(window, vmd_windows_document_proc, subclass);
+	return DefSubclassProc(window, message, wparam, lparam);
+}
+
+static inline void vmd_windows_observe_document_window(void *handle,
+		vmd_windows_confirm_close_fn confirm_close, vmd_windows_theme_changed_fn theme_changed) {
+	if (handle == NULL) return;
+	vmd_windows_confirm_close = confirm_close;
+	vmd_windows_theme_changed = theme_changed;
+	SetWindowSubclass((HWND)handle, vmd_windows_document_proc, 1, 0);
+}
+
+static inline bool vmd_windows_confirm_discard(void *handle, const wchar_t *title, const wchar_t *text) {
+	return MessageBoxW((HWND)handle, text, title, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+}
 
 static inline void vmd_windows_title_bar(void *handle, bool dark) {
 	HWND window = (HWND)handle;

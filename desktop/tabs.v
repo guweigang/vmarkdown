@@ -292,6 +292,22 @@ fn (window &DesktopWindow) unsaved_document_titles() []string {
 	return window.documents.filter(it.dirty()).map(it.title())
 }
 
+fn confirm_workspace_close() bool {
+	mut window := unsafe { desktop }
+	mut app := window.current()
+	app.capture_view()
+	names := window.unsaved_document_titles()
+	if names.len == 0 {
+		return true
+	}
+	detail := if names.len == 1 {
+		tr(.discard_details).replace('{name}', names[0])
+	} else {
+		tr(.discard_window_details).replace('{names}', names.join('\n'))
+	}
+	return confirm_discard(tr(.discard_question), detail)
+}
+
 fn (mut window DesktopWindow) confirm_close(index int) {
 	window.confirm_close_tabs(index, .tab)
 }

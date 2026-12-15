@@ -21,15 +21,15 @@ fn test_recent_files_keep_latest_first_and_disambiguate_matching_names() {
 
 fn test_desktop_markdown_links_resolve_relative_to_the_linking_document() {
 	document := '/workspace/docs/index.md'
-	assert local_markdown_link('./Reference%20Guide.MD#setup', document)? == '/workspace/docs/Reference Guide.MD'
-	assert local_markdown_link('../README.md', document)? == '/workspace/README.md'
-	assert local_markdown_link('/other/%E4%B8%AD%E6%96%87.markdown', document)? == '/other/中文.markdown'
-	assert local_markdown_link('file://localhost/other/a%23b.md', '')? == '/other/a#b.md'
-	assert local_markdown_link('file:///other/Guide.md', '')? == '/other/Guide.md'
-	assert local_markdown_link('file://README.md', document)? == '/workspace/docs/README.md'
-	assert local_markdown_link('file://articles/Reference%20Guide.MD#setup', document)? == '/workspace/docs/articles/Reference Guide.MD'
-	assert local_markdown_link('file://../README.md', document)? == '/workspace/README.md'
-	assert local_markdown_link('FILE://./docs.v2/chapter.md', document)? == '/workspace/docs/docs.v2/chapter.md'
+	assert local_markdown_link('./Reference%20Guide.MD#setup', document)? == os.norm_path('/workspace/docs/Reference Guide.MD')
+	assert local_markdown_link('../README.md', document)? == os.norm_path('/workspace/README.md')
+	assert local_markdown_link('/other/%E4%B8%AD%E6%96%87.markdown', document)? == os.norm_path('/other/中文.markdown')
+	assert local_markdown_link('file://localhost/other/a%23b.md', '')? == os.norm_path('/other/a#b.md')
+	assert local_markdown_link('file:///other/Guide.md', '')? == os.norm_path('/other/Guide.md')
+	assert local_markdown_link('file://README.md', document)? == os.norm_path('/workspace/docs/README.md')
+	assert local_markdown_link('file://articles/Reference%20Guide.MD#setup', document)? == os.norm_path('/workspace/docs/articles/Reference Guide.MD')
+	assert local_markdown_link('file://../README.md', document)? == os.norm_path('/workspace/README.md')
+	assert local_markdown_link('FILE://./docs.v2/chapter.md', document)? == os.norm_path('/workspace/docs/docs.v2/chapter.md')
 
 	for href in ['https://example.com/README.md', '//example.com/README.md',
 		'file://example.com/README.md', 'file://%2f%2fhost/README.md', 'file://host:123/README.md',
@@ -38,6 +38,17 @@ fn test_desktop_markdown_links_resolve_relative_to_the_linking_document() {
 	}
 	assert local_markdown_link('./README.md', '') == none
 	assert local_markdown_link('file://README.md', '') == none
+}
+
+fn test_windows_markdown_links_resolve_local_drive_paths() {
+	$if windows {
+		document := 'C:/workspace/docs/index.md'
+		target := os.norm_path('D:/Reference Guide.md')
+		assert local_markdown_link('file:///D:/Reference%20Guide.md#setup', document)? == target
+		assert local_markdown_link('file://localhost/D:/Reference%20Guide.md', document)? == target
+		assert local_markdown_link('D:/Reference%20Guide.md#setup', document)? == target
+		assert local_markdown_link('file://remote/D:/Reference%20Guide.md', document) == none
+	}
 }
 
 fn test_desktop_document_width_tracks_window_and_outline() {

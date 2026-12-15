@@ -69,22 +69,6 @@ fn update_toolbar_glass(_ voidptr) {
 	C.vmd_update_toolbar_glass(ui.native_window_handle())
 }
 
-fn confirm_workspace_close() bool {
-	mut window := unsafe { desktop }
-	mut app := window.current()
-	app.capture_view()
-	names := window.unsaved_document_titles()
-	if names.len == 0 {
-		return true
-	}
-	detail := if names.len == 1 {
-		tr(.discard_details).replace('{name}', names[0])
-	} else {
-		tr(.discard_window_details).replace('{names}', names.join('\n'))
-	}
-	return confirm_discard(tr(.discard_question), detail)
-}
-
 fn update_window_edited(edited bool) {
 	window := macos.Id(ui.native_window_handle())
 	if window != unsafe { nil } && macos.msg_bool(window, 'isDocumentEdited') != edited {
