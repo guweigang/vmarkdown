@@ -33,8 +33,11 @@ static LRESULT CALLBACK vmd_native_document_host_proc(HWND window, UINT message,
 	(void)data;
 	if (message == WM_NOTIFY && lparam && ((NMHDR *)lparam)->hwndFrom == vmd_document_active) {
 		UINT code = ((NMHDR *)lparam)->code;
-		if (code == SCN_UPDATEUI || code == EN_SELCHANGE || code == SCN_CHANGE)
-			vmd_native_document_queue(code == SCN_CHANGE ? 2 : 1);
+		if (code == SCN_UPDATEUI || code == EN_SELCHANGE)
+			vmd_native_document_queue(1);
+		if (code == SCN_MODIFIED &&
+			(((SCNotification *)lparam)->modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)))
+			vmd_native_document_queue(2);
 	}
 	if (message == WM_COMMAND && (HWND)lparam == vmd_document_active && HIWORD(wparam) == EN_CHANGE)
 		vmd_native_document_queue(2);

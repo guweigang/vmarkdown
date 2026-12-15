@@ -36,6 +36,21 @@ $if desktop_native_document ? {
 		}
 	}
 
+	// Preserve the established document view for blocks without a native
+	// representation or where the formatter would change their semantics.
+	fn native_rtf_supported(node ui.TextViewNode) bool {
+		if node.kind in [.html_block, .frontmatter, .thematic_break, .link, .image, .blockquote]
+			|| (node.kind == .list && node.ordered) {
+			return false
+		}
+		for child in node.children {
+			if !native_rtf_supported(child) {
+				return false
+			}
+		}
+		return true
+	}
+
 	// Project a supported Markdown tree onto the native RichEdit document.
 	fn native_rtf_node(mut rtf strings.Builder, node ui.TextViewNode) {
 		match node.kind {

@@ -85,6 +85,7 @@ $if desktop_native_document ? {
 			&& app.preview.anchors.len == 0 && app.preview.doc.links.len == 0
 			&& app.preview.task_marks.len == 0 && app.preview.mermaid.len == 0
 			&& app.preview.empty_targets.len == 0 && app.preview.doc.code_blocks.len == 0
+			&& native_rtf_supported(app.preview.doc.root)
 	}
 
 	fn windows_native_document_view(window &DesktopWindow, app &Desktop, frame ui.Rect, theme ui.ComponentTheme) ?ui.Element {
