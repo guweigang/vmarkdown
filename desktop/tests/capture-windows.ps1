@@ -320,14 +320,14 @@ foreach ($theme in @('light', 'dark')) {
       }
     } finally { $graphics.Dispose(); $bitmap.Dispose() }
     Write-Host "Captured $theme at $([WindowCapture]::GetDpiForWindow($hwnd)) DPI."
-    Assert-VisiblePng $hwnd "$theme-edit-image" $out
-    Test-DocumentThumbDrag $hwnd $theme 'edit' $out
-    [Windows.Forms.SendKeys]::SendWait('^2')
+    Assert-VisiblePng $hwnd "$theme-read-image" $out
+    Test-DocumentThumbDrag $hwnd $theme 'read' $out
+    [Windows.Forms.SendKeys]::SendWait('^1')
     Start-Sleep -Milliseconds 500
     [WindowCapture]::ScrollToTop([WindowCapture]::DocumentScroll($hwnd))
     Start-Sleep -Milliseconds 400
-    Assert-VisiblePng $hwnd "$theme-read-image" $out
-    Test-DocumentThumbDrag $hwnd $theme 'read' $out
+    Assert-VisiblePng $hwnd "$theme-edit-image" $out
+    Test-DocumentThumbDrag $hwnd $theme 'edit' $out
     [WindowCapture]::OpenAbout($hwnd)
     Start-Sleep -Milliseconds 500
     Assert-VisiblePng $hwnd "$theme-about-logo" $out

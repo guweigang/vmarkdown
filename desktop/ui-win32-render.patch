@@ -214,7 +214,7 @@
 +
 +// Decode when the source changes. Resizing the control reuses the same image.
 +static inline int ui2_win_set_image(void *hwnd_ptr, const wchar_t *path) {
-@@ -1926,17 +2000,25 @@
+@@ -1926,17 +2000,47 @@
 -	if (hwnd == NULL) return NULL;
 -	HBITMAP image = NULL;
 -	if (path != NULL && path[0] != 0) {
@@ -248,12 +248,34 @@
 +	if (dc == NULL) return;
 +	RECT client;
 +	if (!GetClientRect(hwnd, &client) || client.right <= 0 || client.bottom <= 0) return;
-+	ui2_win_paint_parent_background(hwnd, dc);
++
++	// On a composited scroll surface the paint DC can be shared by siblings.
++	// Reconstruct the backdrop in an image-sized buffer before copying it back.
++	HDC buffer = CreateCompatibleDC(dc);
++	if (buffer == NULL) return;
++	HBITMAP bitmap = CreateCompatibleBitmap(dc, client.right, client.bottom);
++	if (bitmap == NULL) {
++		DeleteDC(buffer);
++		return;
++	}
++	HGDIOBJ old = SelectObject(buffer, bitmap);
++	if (old == NULL || old == HGDI_ERROR) {
++		DeleteObject(bitmap);
++		DeleteDC(buffer);
++		return;
++	}
++	ui2_win_paint_parent_background(hwnd, buffer);
 +	void *image = GetPropW(hwnd, ui2_image_property);
-+	if (image == NULL) return;
-+	ui2_gdip_api *api = ui2_gdip();
-+	void *graphics = NULL;
-+	if (api->from_hdc(dc, &graphics) != 0 || graphics == NULL) return;
-+	api->interpolation(graphics, 7 /* InterpolationModeHighQualityBicubic */);
-+	api->draw_image(graphics, image, 0, 0, client.right, client.bottom);
-+	api->delete_graphics(graphics);
++	if (image != NULL) {
++		ui2_gdip_api *api = ui2_gdip();
++		void *graphics = NULL;
++		if (api->from_hdc(buffer, &graphics) == 0 && graphics != NULL) {
++			api->interpolation(graphics, 7 /* InterpolationModeHighQualityBicubic */);
++			api->draw_image(graphics, image, 0, 0, client.right, client.bottom);
++			api->delete_graphics(graphics);
++		}
++	}
++	BitBlt(dc, 0, 0, client.right, client.bottom, buffer, 0, 0, SRCCOPY);
++	SelectObject(buffer, old);
++	DeleteObject(bitmap);
++	DeleteDC(buffer);
