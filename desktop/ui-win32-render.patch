@@ -3,15 +3,22 @@
 @@ -53,0 +54,2 @@
 +
 +fn C.ui2_win_begin_refresh()
-@@ -305,0 +308,4 @@
-+
+@@ -306,0 +309,4 @@
 +fn C.ui2_win_move_scrolled_widget(hwnd voidptr, kind int, x int, y int, width int, height int)
 +
 +fn C.ui2_win_invalidate_scroll(hwnd voidptr)
-@@ -1224 +1230 @@
++
+@@ -311,3 +317 @@
+-fn C.ui2_win_set_bitmap(hwnd voidptr, path &u16, width int, height int) voidptr
+-
+-fn C.ui2_win_clear_bitmap(hwnd voidptr)
++fn C.ui2_win_set_image(hwnd voidptr, path &u16) int
+@@ -441 +444,0 @@
+-	images             map[string]voidptr
+@@ -1224 +1227 @@
 -	mut previous := voidptr(unsafe { nil })
 +	mut rendered := []voidptr{cap: children.len}
-@@ -1229,3 +1235,9 @@
+@@ -1229,3 +1232,9 @@
 -			C.ui2_win_place_after(hwnd, previous)
 -			previous = hwnd
 -		}
@@ -24,17 +31,69 @@
 +		hwnd := rendered[index]
 +		C.ui2_win_place_after(hwnd, previous)
 +		previous = hwnd
-@@ -1906 +1918 @@
+@@ -1564,2 +1573 @@
+-			image_sig := '${el.image_path.bytes().hex()}:${int(el.frame.width)}:${int(el.frame.height)}'
+-			if created || (st.node_image_path[key] or { '' }) != image_sig {
++			if created || (st.node_image_path[key] or { '' }) != el.image_path {
+@@ -1567,3 +1575,4 @@
+-				bitmap := C.ui2_win_set_bitmap(hwnd, wide_path, int(el.frame.width), int(el.frame.height))
+-				if bitmap == unsafe { nil } && el.image_path.len > 0 {
+-					eprintln('ui: Windows native images currently require a BMP file: ${el.image_path}')
++				loaded := C.ui2_win_set_image(hwnd, wide_path)
++				unsafe { free(wide_path) }
++				if loaded == 0 && el.image_path.len > 0 {
++					eprintln('ui: Windows could not decode image: ${el.image_path}')
+@@ -1571,7 +1580 @@
+-				if bitmap == unsafe { nil } {
+-					st.images.delete(key)
+-				} else {
+-					st.images[key] = bitmap
+-				}
+-				unsafe { free(wide_path) }
+-				st.node_image_path[key] = image_sig
++				st.node_image_path[key] = el.image_path
+@@ -1806,9 +1808,0 @@
+-	if kind == .image {
+-		bitmap := st.images[key] or { voidptr(unsafe { nil }) }
+-		if hwnd != unsafe { nil } && C.ui2_win_is_window(hwnd) != 0 {
+-			C.ui2_win_clear_bitmap(hwnd)
+-		} else if bitmap != unsafe { nil } {
+-			C.ui2_win_delete_object(bitmap)
+-		}
+-		st.images.delete(key)
+-	}
+@@ -1906 +1900 @@
 -		C.ui2_win_set_widget_frame(hwnd, windows_widget_kind(kind), int(frame.x) - x_position,
 +		C.ui2_win_move_scrolled_widget(hwnd, windows_widget_kind(kind), int(frame.x) - x_position,
-@@ -1909 +1921 @@
+@@ -1909 +1903 @@
 -	C.ui2_win_invalidate(st.nodes[scroll_key] or { return })
 +	C.ui2_win_invalidate_scroll(st.nodes[scroll_key] or { return })
-@@ -2394,0 +2407 @@
+@@ -2394,0 +2389 @@
 +			C.ui2_win_begin_refresh()
 --- a/windows/native_helpers_windows.h
 +++ b/windows/native_helpers_windows.h
-@@ -665,0 +666,7 @@
+@@ -332,0 +333,3 @@
++static inline void ui2_win_clear_image(HWND hwnd);
++static inline void ui2_win_paint_image(HWND hwnd, HDC dc);
++
+@@ -336 +339,15 @@
+-	(void)reference_data;
++	if (reference_data == UI2_WIN_IMAGE) {
++		if (message == WM_NCDESTROY) ui2_win_clear_image(hwnd);
++		if (message == WM_ERASEBKGND) return 1;
++		if (message == WM_PAINT) {
++			PAINTSTRUCT paint;
++			HDC dc = BeginPaint(hwnd, &paint);
++			if (dc != NULL) ui2_win_paint_image(hwnd, dc);
++			EndPaint(hwnd, &paint);
++			return 0;
++		}
++		if (message == WM_PRINTCLIENT) {
++			ui2_win_paint_image(hwnd, (HDC)wparam);
++			return 0;
++		}
++	}
+@@ -665,0 +683,7 @@
 +static inline int ui2_win_in_composited_scroll(HWND parent) {
 +	for (; parent != NULL; parent = GetParent(parent)) {
 +		if (GetWindowLongPtrW(parent, GWL_EXSTYLE) & WS_EX_COMPOSITED) return 1;
@@ -42,22 +101,25 @@
 +	return 0;
 +}
 +
-@@ -676 +683,3 @@
+@@ -676 +700,3 @@
 -		style |= WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
 +		style |= WS_CLIPSIBLINGS;
 +		// The composited scroll pass must paint the background under transparent labels.
 +		if (!ui2_win_in_composited_scroll(parent)) style |= WS_CLIPCHILDREN;
-@@ -681 +690 @@
+@@ -681 +707 @@
 -		style |= WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_VSCROLL;
 +		style |= WS_CLIPSIBLINGS | WS_VSCROLL;
-@@ -682,0 +692,2 @@
+@@ -682,0 +709,2 @@
 +		// Paint the entire viewport bottom to top before presenting it.
 +		if (!ui2_win_in_composited_scroll(parent)) ex_style |= WS_EX_COMPOSITED;
-@@ -814,0 +826,3 @@
+@@ -740 +768 @@
+-		SetWindowSubclass(hwnd, ui2_win_control_subclass, 1, 0);
++		SetWindowSubclass(hwnd, ui2_win_control_subclass, 1, (DWORD_PTR)kind);
+@@ -814,0 +843,3 @@
 +// The backend has one root window. Worker threads can also request a refresh.
 +static volatile LONG ui2_win_refresh_pending;
 +
-@@ -816 +830,8 @@
+@@ -816 +847,8 @@
 -	if (hwnd != NULL) PostMessageW((HWND)hwnd, UI2_WM_REFRESH, 0, 0);
 +	if (hwnd == NULL || InterlockedCompareExchange(&ui2_win_refresh_pending, 1, 0) != 0)
 +		return;
@@ -67,7 +129,7 @@
 +
 +static inline void ui2_win_begin_refresh(void) {
 +	InterlockedExchange(&ui2_win_refresh_pending, 0);
-@@ -844,4 +865,11 @@
+@@ -844,4 +882,11 @@
 -	if (hwnd != NULL) {
 -		SetWindowPos((HWND)hwnd, NULL, x, y, width, height,
 -			SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
@@ -83,7 +145,7 @@
 +	}
 +	SetWindowPos(window, NULL, x, y, width, height,
 +		SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
-@@ -857,0 +886,11 @@
+@@ -857,0 +903,11 @@
 +static inline void ui2_win_move_scrolled_widget(void *hwnd, int kind, int x, int y,
 +		int width, int height) {
 +	SetWindowPos((HWND)hwnd, NULL, x, y, width,
@@ -95,7 +157,7 @@
 +	RedrawWindow((HWND)hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 +}
 +
-@@ -859,6 +898,4 @@
+@@ -859,6 +915,4 @@
 -	if (hwnd == NULL) return;
 -	(void)previous;
 -	// Rendering visits siblings from back to front. Moving each visited child to
@@ -106,8 +168,77 @@
 +	HWND above = (HWND)previous;
 +	if (window == NULL || GetWindow(window, GW_HWNDPREV) == above) return;
 +	SetWindowPos(window, above == NULL ? HWND_TOP : above,
-@@ -1795 +1832,3 @@
+@@ -1637,0 +1692,3 @@
++typedef int (WINAPI *ui2_gdip_load_bitmap_fn)(const wchar_t *, void **);
++typedef int (WINAPI *ui2_gdip_draw_image_fn)(void *, void *, int, int, int, int);
++
+@@ -1660,0 +1718,4 @@
++	ui2_gdip_load_bitmap_fn load_bitmap;
++	ui2_gdip_draw_image_fn draw_image;
++	ui2_gdip_set_int_fn interpolation;
++	ui2_gdip_path_fn dispose_image;
+@@ -1692,0 +1754,4 @@
++	UI2_GDIP(load_bitmap, ui2_gdip_load_bitmap_fn, "GdipCreateBitmapFromFile")
++	UI2_GDIP(draw_image, ui2_gdip_draw_image_fn, "GdipDrawImageRectI")
++	UI2_GDIP(interpolation, ui2_gdip_set_int_fn, "GdipSetInterpolationMode")
++	UI2_GDIP(dispose_image, ui2_gdip_path_fn, "GdipDisposeImage")
+@@ -1795 +1860,3 @@
 -	ui2_win_paint_parent_background(hwnd, dc);
 +	if (parent != NULL && (transparent || radius > 0.5 || opacity < 1.0 || vertex_count > 0)) {
 +		ui2_win_paint_parent_background(hwnd, dc);
 +	}
+@@ -1923,2 +1990,9 @@
+-static inline void *ui2_win_set_bitmap(void *hwnd_ptr, const wchar_t *path,
+-		int width, int height) {
++static const wchar_t ui2_image_property[] = L"UI2DecodedImage";
++
++static inline void ui2_win_clear_image(HWND hwnd) {
++	void *image = RemovePropW(hwnd, ui2_image_property);
++	if (image != NULL) ui2_gdip()->dispose_image(image);
++}
++
++// Decode when the source changes. Resizing the control reuses the same image.
++static inline int ui2_win_set_image(void *hwnd_ptr, const wchar_t *path) {
+@@ -1926,17 +2000,25 @@
+-	if (hwnd == NULL) return NULL;
+-	HBITMAP image = NULL;
+-	if (path != NULL && path[0] != 0) {
+-		image = (HBITMAP)LoadImageW(NULL, path, IMAGE_BITMAP,
+-			width > 0 ? width : 0, height > 0 ? height : 0,
+-			LR_LOADFROMFILE | LR_CREATEDIBSECTION);
+-	}
+-	HBITMAP old = (HBITMAP)SendMessageW(hwnd, STM_SETIMAGE, IMAGE_BITMAP, (LPARAM)image);
+-	if (old != NULL && old != image) DeleteObject(old);
+-	return image;
+-}
+-
+-static inline void ui2_win_clear_bitmap(void *hwnd_ptr) {
+-	HWND hwnd = (HWND)hwnd_ptr;
+-	if (hwnd == NULL) return;
+-	HBITMAP old = (HBITMAP)SendMessageW(hwnd, STM_SETIMAGE, IMAGE_BITMAP, 0);
+-	if (old != NULL) DeleteObject(old);
++	ui2_win_clear_image(hwnd);
++	ui2_gdip_api *api = ui2_gdip();
++	void *image = NULL;
++	if (api == NULL || path == NULL || path[0] == 0
++		|| api->load_bitmap(path, &image) != 0 || image == NULL) return 0;
++	if (!SetPropW(hwnd, ui2_image_property, image)) {
++		api->dispose_image(image);
++		return 0;
++	}
++	return 1;
++}
++
++static inline void ui2_win_paint_image(HWND hwnd, HDC dc) {
++	if (dc == NULL) return;
++	RECT client;
++	if (!GetClientRect(hwnd, &client) || client.right <= 0 || client.bottom <= 0) return;
++	ui2_win_paint_parent_background(hwnd, dc);
++	void *image = GetPropW(hwnd, ui2_image_property);
++	if (image == NULL) return;
++	ui2_gdip_api *api = ui2_gdip();
++	void *graphics = NULL;
++	if (api->from_hdc(dc, &graphics) != 0 || graphics == NULL) return;
++	api->interpolation(graphics, 7 /* InterpolationModeHighQualityBicubic */);
++	api->draw_image(graphics, image, 0, 0, client.right, client.bottom);
++	api->delete_graphics(graphics);

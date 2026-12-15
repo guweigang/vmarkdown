@@ -37,6 +37,46 @@ public static class WindowCapture {
     [DllImport("user32.dll")] private static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr window, IntPtr rect, IntPtr region, uint flags);
     [DllImport("user32.dll")] private static extern IntPtr SendMessageW(IntPtr window, uint message, UIntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] private static extern IntPtr GetMenu(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr GetSubMenu(IntPtr menu, int index);
+    [DllImport("user32.dll")] private static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll")] private static extern uint GetMenuItemID(IntPtr menu, int index);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetMenuString(
+        IntPtr menu, uint item, System.Text.StringBuilder text, int capacity, uint flags);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowStyle(IntPtr window, int index);
+
+    private static int MenuPosition(IntPtr menu, string title) {
+        for (var i = 0; i < GetMenuItemCount(menu); i++) {
+            var buffer = new System.Text.StringBuilder(128);
+            GetMenuString(menu, (uint)i, buffer, buffer.Capacity, 0x400);
+            if (buffer.ToString().Replace("&", "") == title) return i;
+        }
+        return -1;
+    }
+    public static void OpenAbout(IntPtr window) {
+        var menu = GetMenu(window);
+        var help = GetSubMenu(menu, MenuPosition(menu, "Help"));
+        var index = MenuPosition(help, "About VMarkdown");
+        if (index < 0) throw new InvalidOperationException("About VMarkdown menu item not found.");
+        SendMessageW(window, 0x111, (UIntPtr)GetMenuItemID(help, index), IntPtr.Zero);
+    }
+    public static Rect ImageBounds(IntPtr root) {
+        var bounds = new Rect();
+        EnumChildWindows(root, (window, data) => {
+            var name = new System.Text.StringBuilder(24);
+            GetClassName(window, name, name.Capacity);
+            if (!name.ToString().Equals("STATIC", StringComparison.OrdinalIgnoreCase)) return true;
+            // SS_BITMAP identifies the image control independently of its pixels.
+            if (!IsWindowVisible(window) || (GetWindowStyle(window, -16) & 0x1f) != 0x0e) return true;
+            GetWindowRect(window, out bounds);
+            return false;
+        }, IntPtr.Zero);
+        if (bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top)
+            throw new InvalidOperationException("Image control not found.");
+        return bounds;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(
+        IntPtr window, System.Text.StringBuilder name, int capacity);
 
     private static ScrollInfo VerticalScroll(IntPtr window) {
         var info = new ScrollInfo { Size = (uint)Marshal.SizeOf<ScrollInfo>(), Mask = 0x17 };
@@ -117,6 +157,29 @@ function Get-ViewportBitmap([IntPtr]$scroll) {
   } finally { $graphics.Dispose() }
 }
 
+function Assert-VisiblePng([IntPtr]$root, [string]$label, [string]$out) {
+  $rect = [WindowCapture]::ImageBounds($root)
+  $bitmap = [Drawing.Bitmap]::new($rect.Right - $rect.Left + 2, $rect.Bottom - $rect.Top)
+  $graphics = [Drawing.Graphics]::FromImage($bitmap)
+  try {
+    $graphics.CopyFromScreen($rect.Left - 2, $rect.Top, 0, 0, $bitmap.Size)
+    $bitmap.Save("$out/windows-$label.png", [Drawing.Imaging.ImageFormat]::Png)
+    $colored = 0
+    for ($y = 0; $y -lt $bitmap.Height; $y++) {
+      for ($x = 2; $x -lt $bitmap.Width; $x++) {
+        $pixel = $bitmap.GetPixel($x, $y)
+        if ([Math]::Max($pixel.R, [Math]::Max($pixel.G, $pixel.B)) -
+            [Math]::Min($pixel.R, [Math]::Min($pixel.G, $pixel.B)) -ge 30) { $colored++ }
+      }
+    }
+    if ($colored -lt 100) { throw "No visible PNG colors in $label." }
+    if ($bitmap.GetPixel(4, 2).ToArgb() -ne $bitmap.GetPixel(0, 2).ToArgb()) {
+      throw "The transparent PNG corner did not show the page background in $label."
+    }
+    Write-Host "PASS: $label displays a PNG with transparent corners."
+  } finally { $graphics.Dispose(); $bitmap.Dispose() }
+}
+
 function Get-BitmapDigest($bitmap) {
   $data = [IO.MemoryStream]::new()
   try {
@@ -180,6 +243,13 @@ Expand-Archive -LiteralPath $Archive -DestinationPath "$scratch/extracted"
 $exe = (Resolve-Path $scratch/extracted/VMarkdown-Desktop-windows-x64/VMarkdown-Desktop.exe).Path
 $workspace = (New-Item -ItemType Directory "$scratch/samples").FullName
 New-Item -ItemType Directory "$workspace/Notes" | Out-Null
+$image = [Drawing.Bitmap]::new(64, 48)
+$painter = [Drawing.Graphics]::FromImage($image)
+try {
+  $painter.Clear([Drawing.Color]::Transparent)
+  $painter.FillRectangle([Drawing.Brushes]::OrangeRed, 8, 8, 48, 32)
+  $image.Save("$workspace/图片.png", [Drawing.Imaging.ImageFormat]::Png)
+} finally { $painter.Dispose(); $image.Dispose() }
 '# Release notes' | Set-Content "$workspace/Notes/Release.md"
 '# Keyboard shortcuts' | Set-Content "$workspace/Shortcuts.md"
 $fixture = Join-Path $workspace 'Workspace Guide.md'
@@ -187,6 +257,8 @@ $fixture = Join-Path $workspace 'Workspace Guide.md'
 # Workspace Guide · 项目指南
 
 Edit, read, and review Markdown in the same workspace.
+
+![Image fixture](图片.png)
 
 ## First steps
 
@@ -248,10 +320,17 @@ foreach ($theme in @('light', 'dark')) {
       }
     } finally { $graphics.Dispose(); $bitmap.Dispose() }
     Write-Host "Captured $theme at $([WindowCapture]::GetDpiForWindow($hwnd)) DPI."
+    Assert-VisiblePng $hwnd "$theme-edit-image" $out
     Test-DocumentThumbDrag $hwnd $theme 'edit' $out
     [Windows.Forms.SendKeys]::SendWait('^2')
     Start-Sleep -Milliseconds 500
+    [WindowCapture]::ScrollToTop([WindowCapture]::DocumentScroll($hwnd))
+    Start-Sleep -Milliseconds 400
+    Assert-VisiblePng $hwnd "$theme-read-image" $out
     Test-DocumentThumbDrag $hwnd $theme 'read' $out
+    [WindowCapture]::OpenAbout($hwnd)
+    Start-Sleep -Milliseconds 500
+    Assert-VisiblePng $hwnd "$theme-about-logo" $out
   } finally {
     if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
       Stop-Process -InputObject $proc -Force
