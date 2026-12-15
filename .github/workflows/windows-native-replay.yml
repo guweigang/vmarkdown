@@ -1,0 +1,20 @@
+name: Replay packaged Windows native document
+on:
+  push:
+    branches: [codex/windows-native-document-replay]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: windows-2025
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: VMarkdown-Desktop-windows-native-experiment
+          path: dist
+          run-id: 49516412697
+          github-token: ${{ github.token }}
+      - run: ./desktop/tests/native-document-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip
