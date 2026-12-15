@@ -4,6 +4,8 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$VerifyRendering,
     [switch]$VerifyDesktopTests,
+    [int]$TestShard = 0,
+    [int]$TestShardCount = 1,
     [switch]$NativeDocument
 )
 $ErrorActionPreference = 'Stop'
@@ -101,7 +103,21 @@ try {
     }
 
     if ($VerifyDesktopTests) {
-        & $v -cc msvc -cflags $sdkFlags -path "$modules|@vlib|@vmodules" test desktop
+        if ($TestShardCount -lt 1 -or $TestShard -lt 0 -or $TestShard -ge $TestShardCount) {
+            throw 'Invalid Windows desktop test shard.'
+        }
+        $testTargets = @('desktop')
+        if ($TestShardCount -gt 1) {
+            $files = @(Get-ChildItem "$root/desktop" -Recurse -File |
+                Where-Object { $_.Name -match '_test(?:[.][a-zA-Z0-9_]+)?[.]v$' } |
+                Sort-Object -Property FullName)
+            $testTargets = @(for ($i = $TestShard; $i -lt $files.Count; $i += $TestShardCount) {
+                $files[$i].FullName
+            })
+            if ($testTargets.Count -eq 0) { throw 'Windows desktop test shard has no files.' }
+            Write-Host "Windows desktop test shard $($TestShard + 1)/$TestShardCount ($($testTargets.Count) files)"
+        }
+        & $v -cc msvc -cflags $sdkFlags -path "$modules|@vlib|@vmodules" test @testTargets
         if ($LASTEXITCODE -ne 0) { throw 'The Windows desktop unit suite failed.' }
         return
     }

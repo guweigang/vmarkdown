@@ -146,11 +146,9 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 
 fn (window &DesktopWindow) tab_header(width f64, theme ui.ComponentTheme) ui.Element {
 	config := window.tab_config(width, theme)
-	controls_height := $if windows {
-		math.min(2 * header_height - toolbar_control_size, 2 * config.frame.y + config.frame.height)
-	} $else {
-		header_height
-	}
+	center := config.frame.y + config.frame.height / 2
+	control_height := math.min(toolbar_control_size, 2 * math.min(center, header_height - center))
+	control_y := center - control_height / 2
 	shown := window.directory_width(width) > 0
 	files_label := tr(if shown {
 		.hide_files
@@ -164,14 +162,15 @@ fn (window &DesktopWindow) tab_header(width f64, theme ui.ComponentTheme) ui.Ele
 		toolbar_glass('new-tab', width - new_tab_inset, toolbar_control_size, header_height),
 		toolbar_glass('workspace-search', width - search_button_inset, toolbar_control_size,
 			header_height),
-		toolbar_icon('toggle-directory', files_label, 'sidebar.left', 13, controls_height,
-			shown, theme),
-		toolbar_icon('workspace-more', tr(.workspace_more), 'ellipsis', workspace_more_x,
-			controls_height, false, theme),
-		toolbar_icon('new-tab', tr(.new_tab), 'plus', width - new_tab_inset, controls_height,
-			false, theme),
-		toolbar_icon('workspace-search-open', tr(.workspace_search), 'magnifyingglass',
-			width - search_button_inset, controls_height, window.search.visible, theme),
+		toolbar_icon_at('toggle-directory', files_label, 'sidebar.left',
+			ui.rect(13, control_y, toolbar_control_size, control_height), toolbar_symbol_size, shown, theme),
+		toolbar_icon_at('workspace-more', tr(.workspace_more), 'ellipsis',
+			ui.rect(workspace_more_x, control_y, toolbar_control_size, control_height), toolbar_symbol_size, false, theme),
+		toolbar_icon_at('new-tab', tr(.new_tab), 'plus',
+			ui.rect(width - new_tab_inset, control_y, toolbar_control_size, control_height), toolbar_symbol_size, false, theme),
+		toolbar_icon_at('workspace-search-open', tr(.workspace_search), 'magnifyingglass',
+			ui.rect(width - search_button_inset, control_y, toolbar_control_size, control_height),
+			toolbar_symbol_size, window.search.visible, theme),
 	]
 	if bar := ui.tab_bar(config) {
 		$if windows {
