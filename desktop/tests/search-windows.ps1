@@ -503,9 +503,10 @@ try {
                 Test-SearchPaint $root $theme $false $null
                 Write-Host "PASS: $theme search renders readable 队列 highlights and a distinct selection border moved by Down and Up."
             }
-            $search = [SearchProbe]::Focus($root)
+            $search = Wait-Until { [SearchProbe]::Find($root, 'EDIT', '队列', $true) } 'The search field no longer contained the previous query after theme changes.'
             [void][SearchProbe]::Message($search, 0x00B1, [IntPtr]::Zero, [IntPtr](-1))
             [void][SearchProbe]::PutText($search, 0x00C2, [IntPtr]1, 'viewport-check')
+            if ([SearchProbe]::Text($search) -ne 'viewport-check') { throw 'The native search field did not accept the long-list query.' }
             [void](Wait-Until { [SearchProbe]::Find($root, 'STATIC', '90 matches') } 'The long search result list did not load.')
             [Windows.Forms.SendKeys]::SendWait('{DOWN 50}')
             [void](Wait-Until { [SearchProbe]::Find($root, 'UI2Container', 'viewport-check 51') } 'Keyboard navigation did not mount the selected result.')
