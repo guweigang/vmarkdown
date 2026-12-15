@@ -223,39 +223,12 @@ fn append_native_menu_commands(menu macos.Id, commands []ui.MenuItem, mut action
 $if gcboehm ? {
 	fn C.vmd_seconds_since_input() f64
 	fn C.vmd_schedule_memory_release(fn ())
-	fn C.GC_gcollect_and_unmap()
 
-	const desktop_idle_release_bytes = 160 * 1024 * 1024
-
-	fn release_idle_memory() {
-		collect_idle_memory(false)
+	fn desktop_input_is_idle() bool {
+		return C.vmd_seconds_since_input() >= 2.0 && !visual_has_marked_text()
 	}
 
-	fn release_remaining_idle_memory() {
-		collect_idle_memory(true)
-	}
-
-	fn collect_idle_memory(second_pass bool) {
-		heap := gc_heap_usage()
-		if ui.native_window_handle() == unsafe { nil }
-			|| (!second_pass && heap.heap_size < desktop_idle_release_bytes)
-			|| (second_pass && heap.free_bytes < 64 * 1024 * 1024) {
-			return
-		}
-		if C.vmd_seconds_since_input() < 2.0 || visual_has_marked_text()
-			|| unsafe { desktop }.current().visual.pending_lines > 0 {
-			C.vmd_schedule_memory_release(if second_pass {
-				release_remaining_idle_memory
-			} else {
-				release_idle_memory
-			})
-			return
-		}
-		// A full collection can stop the UI thread. Return spare heap pages only
-		// after the user pauses, outside the native drawing and input callbacks.
-		C.GC_gcollect_and_unmap()
-		if !second_pass && gc_heap_usage().free_bytes >= 64 * 1024 * 1024 {
-			C.vmd_schedule_memory_release(release_remaining_idle_memory)
-		}
+	fn defer_desktop_memory_release(callback fn ()) {
+		C.vmd_schedule_memory_release(callback)
 	}
 }

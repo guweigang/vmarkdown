@@ -624,7 +624,7 @@ function Test-DocumentMemory($Executable, $Scratch) {
                 } "Closing $title did not activate the next tab or welcome page.")
             }
             [void](Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Open…', $true) } 'File tabs remained open after Ctrl+W.')
-            Start-Sleep -Seconds 3
+            Start-Sleep -Seconds 5
             $closed += & $sample 'closed' $round
         }
         if ($baseline.gdi -eq 0 -or $baseline.user -eq 0) {

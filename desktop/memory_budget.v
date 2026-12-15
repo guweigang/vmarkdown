@@ -4,6 +4,12 @@ import os
 import ui
 import vmarkdown
 
+$if windows && msvc && gcboehm ? {
+	// Packaged Windows builds compile Boehm from source. Enable its native
+	// VirtualFree decommit path so the idle collection can return spare pages.
+	#flag windows -DUSE_MUNMAP=1
+}
+
 const desktop_tab_limit = 32
 const desktop_document_bytes = 8 * 1024 * 1024
 const desktop_preview_limits = vmarkdown.ParseLimits{
@@ -130,10 +136,48 @@ fn (mut window DesktopWindow) trim_background_documents() {
 }
 
 fn schedule_idle_memory_release() {
-	$if macos && gcboehm ? {
+	$if (macos || windows) && gcboehm ? {
 		if gc_heap_usage().heap_size >= desktop_idle_release_bytes
 			&& ui.native_window_handle() != unsafe { nil } {
-			C.vmd_schedule_memory_release(release_idle_memory)
+			defer_desktop_memory_release(release_idle_memory)
+		}
+	}
+}
+
+$if (macos || windows) && gcboehm ? {
+	fn C.GC_gcollect_and_unmap()
+
+	const desktop_idle_release_bytes = 160 * 1024 * 1024
+	const desktop_idle_second_pass_bytes = 64 * 1024 * 1024
+
+	fn release_idle_memory() {
+		collect_idle_memory(false)
+	}
+
+	fn release_remaining_idle_memory() {
+		collect_idle_memory(true)
+	}
+
+	fn collect_idle_memory(second_pass bool) {
+		heap := gc_heap_usage()
+		if ui.native_window_handle() == unsafe { nil }
+			|| (!second_pass && heap.heap_size < desktop_idle_release_bytes)
+			|| (second_pass && heap.free_bytes < desktop_idle_second_pass_bytes) {
+			return
+		}
+		if !desktop_input_is_idle() || unsafe { desktop }.current().visual.pending_lines > 0 {
+			defer_desktop_memory_release(if second_pass {
+				release_remaining_idle_memory
+			} else {
+				release_idle_memory
+			})
+			return
+		}
+		// A full collection can stop the UI thread. Return spare heap pages only
+		// after the user pauses, outside the native drawing and input callbacks.
+		C.GC_gcollect_and_unmap()
+		if !second_pass && gc_heap_usage().free_bytes >= desktop_idle_second_pass_bytes {
+			defer_desktop_memory_release(release_remaining_idle_memory)
 		}
 	}
 }

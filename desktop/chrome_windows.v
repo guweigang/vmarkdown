@@ -237,3 +237,21 @@ fn windows_single_line(text string, width f64, style ui.TextStyle) string {
 	}
 	return '…'
 }
+
+$if gcboehm ? {
+	fn C.vmd_windows_input_is_idle() bool
+	fn C.vmd_windows_defer_memory_release(voidptr, fn ())
+
+	fn desktop_input_is_idle() bool {
+		$if desktop_native_document ? {
+			if C.vmd_native_document_is_composing() {
+				return false
+			}
+		}
+		return C.vmd_windows_input_is_idle()
+	}
+
+	fn defer_desktop_memory_release(callback fn ()) {
+		C.vmd_windows_defer_memory_release(ui.native_window_handle(), callback)
+	}
+}
