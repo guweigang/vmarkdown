@@ -4,10 +4,10 @@ import ui
 
 #include "@VMODROOT/desktop/review_navigation_darwin.m"
 
-fn C.vmd_observe_review_clicks(voidptr)
+fn C.vmd_observe_review_clicks(voidptr, voidptr)
 
 fn observe_review_clicks() {
-	C.vmd_observe_review_clicks(voidptr(native_review_click))
+	C.vmd_observe_review_clicks(ui.native_window_handle(), voidptr(native_review_click))
 }
 
 fn native_review_click(window voidptr, x f64, y f64, reveal bool) bool {

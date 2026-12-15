@@ -184,3 +184,15 @@ for ((line = 1; line <= 90; line++)); do
   printf '队列条目 %s\n\n' "$line" >> "$search_root/Queue.md"
 done
 VMD_TEST_CASE=workspace-search run_native_test 45 "$search_root" "$search_root/Draft.md"
+
+memory_workspace="$scratch/memory-budget"
+mkdir "$memory_workspace"
+printf '# Start\n' > "$memory_workspace/Start.md"
+for ((folder = 0; folder < 18; folder++)); do
+  mkdir "$memory_workspace/folder-$folder"
+  for ((section = 0; section < 120; section++)); do
+    printf '## Section %d\n\nMeasured paragraph in document %d.\n\n- List item\n' "$section" "$folder"
+  done > "$memory_workspace/folder-$folder/Long.md"
+done
+VMD_TEST_CASE=memory-budget VMD_MEMORY_ROUNDS=1 VMD_MEMORY_FIXTURES="$memory_workspace" \
+  run_native_test 60 "$memory_workspace" "$memory_workspace/Start.md"

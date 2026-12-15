@@ -39,6 +39,10 @@ fn (preview &DesktopPreview) workspace_rendered_hit(start int, end int) ?ui.Text
 
 fn (mut app Desktop) prepare_workspace_hit(hit WorkspaceHit, query string, mode DesktopMode) bool {
 	offset := workspace_hit_offset(app.source, hit, query) or { return false }
+	if mode != .source && app.preview_suspended {
+		app.resume_document_preview() or { return false }
+	}
+	app.suspended_read_position = none
 	if mode != .source && app.preview_source != app.source {
 		app.update_preview() or { return false }
 	}

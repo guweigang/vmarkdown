@@ -8,6 +8,9 @@ import ui
 
 const mermaid_plugin_name = 'vmd-rendered-mermaid'
 const max_mermaid_source_bytes = 50000
+const max_document_diagrams = 16
+const max_pending_diagrams = 32
+const max_cached_diagrams = 64
 
 struct MermaidBlock {
 	index int
@@ -29,6 +32,8 @@ struct MermaidResult {
 struct MermaidRenderer {
 mut:
 	images    map[string]ui.TextViewImage
+	budget    CacheBudget
+	revision  int
 	requested map[string]bool
 	queue     []MermaidRequest
 	active    string
@@ -43,6 +48,9 @@ fn mermaid_blocks(doc ui.TextViewDocument) []MermaidBlock {
 		if block.lang.to_lower() == 'mermaid' && block.code.len > 0
 			&& block.code.len <= max_mermaid_source_bytes {
 			blocks << MermaidBlock{ index: block.index, code: block.code, key: sha256.hexhash(block.code) }
+			if blocks.len >= max_document_diagrams {
+				break
+			}
 		}
 	}
 	return blocks
@@ -58,9 +66,10 @@ fn mermaid_resources() string {
 fn (mut renderer MermaidRenderer) request(block MermaidBlock, dark bool) ?ui.TextViewImage {
 	key := block.key + if dark { '-dark' } else { '-light' }
 	if image := renderer.images[key] {
-		return image
+		renderer.budget.touch(key, key.len, max_cached_diagrams, 1024 * 1024)
+		return if image.path != '' { image } else { none }
 	}
-	if key !in renderer.requested {
+	if key !in renderer.requested && renderer.queue.len < max_pending_diagrams {
 		renderer.requested[key] = true
 		renderer.queue << MermaidRequest{ key: key, code: block.code, dark: dark }
 		renderer.start_next()
@@ -75,6 +84,9 @@ fn (mut renderer MermaidRenderer) start_next() {
 	if renderer.directory == '' {
 		directory := os.join_path(os.temp_dir(), 'vmd-mermaid-' + rand.uuid_v4())
 		os.mkdir(directory, mode: 0o700) or {
+			for request in renderer.queue {
+				renderer.requested.delete(request.key)
+			}
 			renderer.queue.clear()
 			return
 		}
@@ -90,10 +102,22 @@ fn (mut renderer MermaidRenderer) start_next() {
 fn mermaid_rendered(width f64, height f64) {
 	mut window := unsafe { desktop }
 	mut renderer := &window.mermaid_renderer
-	if width > 0 && height > 0 {
-		renderer.images[renderer.active] = ui.TextViewImage{ path: renderer.output, width: width, height: height }
-		ui.request_refresh()
+	key := renderer.active
+	if key == '' {
+		return
 	}
+	renderer.images[key] = if width > 0 && height > 0 {
+		ui.TextViewImage{ path: renderer.output, width: width, height: height }
+	} else {
+		ui.TextViewImage{}
+	}
+	for victim in renderer.budget.touch(key, key.len, max_cached_diagrams, 1024 * 1024) {
+		renderer.images.delete(victim)
+		renderer.requested.delete(victim)
+		os.rm(os.join_path(renderer.directory, victim + '.png')) or {}
+	}
+	renderer.revision++
+	ui.request_refresh()
 	renderer.active = ''
 	renderer.start_next()
 }

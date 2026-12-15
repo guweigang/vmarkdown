@@ -53,10 +53,14 @@ fn project_review_edits(source string, entries []ReviewEntry, author string, ret
 		working.write_string(source[cursor..range.start])
 		start := working.len
 		retained := show_deleted && revision.entry.replacement == '' && range.start < range.end
-		working.write_string(if retained { source[range.start..range.end] } else { revision.entry.replacement })
+		working.write_string(if retained {
+			source[range.start..range.end]
+		} else {
+			revision.entry.replacement
+		})
 		patches << ProjectedRevision{
 			...revision
-			working: ui.TextViewRange{ start: start, end: working.len }
+			working:  ui.TextViewRange{ start: start, end: working.len }
 			retained: retained
 		}
 		cursor = range.end
@@ -197,14 +201,15 @@ fn (window &DesktopWindow) record_revision(mut app Desktop) ! {
 		window.save_revision(mut app, working, source, source[..caret].runes().len)!
 		app.review.edit_history.redo.clear()
 		app.review.edit_history.undo << ReviewEditStep{
-			start: start
-			removed: working.source[start..end].clone()
-			inserted: change.text
+			start:        start
+			removed:      working.source[start..end].clone()
+			inserted:     change.text.clone()
 			before_caret: end
-			after_caret: caret
+			after_caret:  caret
 		}
-		if app.review.edit_history.undo.len > 100 {
-			app.review.edit_history.undo.delete(0)
+		first := retained_history_start(app.review.edit_history.undo.map(it.removed.len + it.inserted.len))
+		if first > 0 {
+			app.review.edit_history.undo.delete_many(0, first)
 		}
 	}
 	next := project_review_edits(base, app.review.entries, app.review.author, true)

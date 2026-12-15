@@ -58,6 +58,10 @@ $if desktop_ui_test ? {
 	}
 
 	fn run_macos_ui_test() {
+		if os.getenv('VMD_TEST_CASE') == 'memory-budget' {
+			after_native_test(start_native_memory_test)
+			return
+		}
 		if os.getenv('VMD_TEST_CASE') == 'about' {
 			after_native_test(check_native_about)
 			return

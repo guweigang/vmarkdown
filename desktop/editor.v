@@ -188,7 +188,7 @@ fn (mut app Desktop) switch_mode(mode DesktopMode) {
 }
 
 fn (mut app Desktop) restore_document_mode(mode DesktopMode) {
-	if app.mode == .source && app.source != app.preview_source {
+	if app.mode == .source && (app.preview_suspended || app.source != app.preview_source) {
 		app.update_preview() or {
 			app.set_status(.preview_failed, err.msg())
 			ui.refresh()

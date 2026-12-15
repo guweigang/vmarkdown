@@ -66,11 +66,11 @@ struct PreviewHtmlTag {
 }
 
 fn preview_html_fragments(source string) []PreviewHtmlFragment {
-	ast := vmarkdown.parse_with_options(source, vmarkdown.ParseOptions{
+	ast := vmarkdown.parse_with_limits(source, vmarkdown.ParseOptions{
 		...desktop_parse_options
 		no_html_blocks: false
 		no_html_spans:  false
-	}) or { return [] }
+	}, desktop_preview_limits) or { return [] }
 	mut fragments := []PreviewHtmlFragment{}
 	for kind in [vmarkdown.AstNodeKind.raw_html_block, .raw_html_inline] {
 		for visit in ast.find_all(kind) {
@@ -103,10 +103,7 @@ fn render_desktop_preview_html(source string) !PreviewHtml {
 	}
 	if fragments.len == 0 {
 		return PreviewHtml{
-			html: vmarkdown.render_html_with_options(source,
-				parser:            desktop_parse_options
-				task_mark_offsets: true
-			)!
+			html: desktop_render_html(source)!
 		}
 	}
 	prefix := 'VMDHTML' + rand.uuid_v4().replace('-', '')
@@ -158,17 +155,11 @@ fn render_desktop_preview_html(source string) !PreviewHtml {
 	}
 	if replacements.len == 0 {
 		return PreviewHtml{
-			html: vmarkdown.render_html_with_options(source,
-				parser:            desktop_parse_options
-				task_mark_offsets: true
-			)!
+			html: desktop_render_html(source)!
 		}
 	}
 	markdown.write_string(source[offset..])
-	rendered := vmarkdown.render_html_with_options(markdown.str(),
-		parser:            desktop_parse_options
-		task_mark_offsets: true
-	)!
+	rendered := desktop_render_html(markdown.str())!
 	return PreviewHtml{
 		html:          rendered.replace_each(replacements)
 		block_marker:  prefix
@@ -176,6 +167,12 @@ fn render_desktop_preview_html(source string) !PreviewHtml {
 		inline_html:   inline_html
 		translations:  translations
 	}
+}
+
+fn desktop_render_html(source string) !string {
+	return vmarkdown.render_html_with_limits(source,
+		vmarkdown.HtmlRenderOptions{ parser: desktop_parse_options, task_mark_offsets: true },
+		vmarkdown.HtmlRenderLimits{ max_input_bytes: desktop_document_bytes + 1024 * 1024, max_output_bytes: 32 * 1024 * 1024 })
 }
 
 fn (preview PreviewHtml) rendered_blocks(rendered string) []vmarkdown.SourceSpan {

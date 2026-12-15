@@ -10,22 +10,35 @@ const directory_resize_id = 'directory-resize'
 const directory_min_width = 140.0
 const directory_default_width = 228.0
 const directory_max_width = 480.0
+const directory_entry_limit = 512
+const directory_scan_limit = 4096
+const directory_branch_limit = 24
 const markdown_extensions = ['md', 'markdown', 'mdown', 'mkd', 'txt']
 
 struct DirectoryPane {
 mut:
-	root         string
-	workspace    bool
-	shown        bool
-	nodes        []ui.TreeViewNode
-	state        ui.TreeViewState
-	offset       f64
-	pending_file string
-	resize       SidebarResize
+	root            string
+	workspace       bool
+	shown           bool
+	nodes           []ui.TreeViewNode
+	loaded_branches []string
+	state           ui.TreeViewState
+	offset          f64
+	pending_file    string
+	resize          SidebarResize
 }
 
-fn directory_entries(path string) ![]ui.TreeViewNode {
-	mut names := os.ls(path)!
+fn directory_entries(path string, required ...string) ![]ui.TreeViewNode {
+	pinned := required[0] or { '' }
+	mut pinned_node := ?ui.TreeViewNode(none)
+	mut total := 0
+	mut names, truncated := bounded_directory_names(path, directory_scan_limit)!
+	if pinned != '' && os.dir(pinned) == path {
+		name := os.file_name(pinned)
+		if name !in names {
+			names << name
+		}
+	}
 	names.sort(a.to_lower() < b.to_lower())
 	mut folders := []ui.TreeViewNode{}
 	mut files := []ui.TreeViewNode{}
@@ -44,24 +57,50 @@ fn directory_entries(path string) ![]ui.TreeViewNode {
 		if os.is_dir(child) {
 			// Keep symlink directories visible, without recursing through cycles.
 			symlink := os.is_link(child)
-			folders << ui.TreeViewNode{
+			node := ui.TreeViewNode{
 				id:           child
 				text:         name
 				icon:         'folder'
 				has_children: !symlink
 				enabled:      !symlink
 			}
+			total++
+			if child == pinned {
+				pinned_node = node
+			}
+			if folders.len < directory_entry_limit {
+				folders << node
+			}
 		} else if os.is_file(child) {
 			editable := os.file_ext(name).to_lower().trim_left('.') in markdown_extensions
-			files << ui.TreeViewNode{
+			node := ui.TreeViewNode{
 				id:      child
 				text:    name
 				icon:    if editable { 'doc.text.fill' } else { 'doc' }
 				enabled: editable
 			}
+			total++
+			if child == pinned {
+				pinned_node = node
+			}
+			if files.len < directory_entry_limit {
+				files << node
+			}
 		}
 	}
-	folders << files
+	folders << files[..int(math.min(files.len, directory_entry_limit - folders.len))]
+	if total > directory_entry_limit || truncated {
+		if node := pinned_node {
+			if !folders.any(it.id == pinned) {
+				folders[folders.len - 1] = node
+			}
+		}
+		folders << ui.TreeViewNode{
+			id:      os.join_path(path, '.') + os.path_separator + '__vmd_more__'
+			text:    tr(.directory_entry_limit)
+			enabled: false
+		}
+	}
 	return folders
 }
 
@@ -76,6 +115,7 @@ fn (mut pane DirectoryPane) set_root(path string) ! {
 	nodes := directory_entries(root)!
 	pane.root = root
 	pane.nodes = nodes
+	pane.loaded_branches = []
 	pane.state = ui.TreeViewState{}
 	pane.offset = 0
 	pane.pending_file = ''
@@ -239,6 +279,13 @@ fn (pane &DirectoryPane) panel(width f64, height f64, theme ui.ComponentTheme) u
 }
 
 fn (mut pane DirectoryPane) apply(step ui.TreeViewStep) ! {
+	if step.load != '' {
+		if relative := pane.relative_file(step.load) {
+			if relative.count(os.path_separator) >= directory_branch_limit {
+				return error(tr(.directory_depth_limit))
+			}
+		}
+	}
 	children := if step.load != '' { directory_entries(step.load)! } else { []ui.TreeViewNode{} }
 	pane.state = step.state
 	if step.selection || step.expand != '' || step.collapse != '' {
@@ -246,6 +293,14 @@ fn (mut pane DirectoryPane) apply(step ui.TreeViewStep) ! {
 	}
 	if step.load != '' {
 		pane.nodes = ui.tree_view_with_children(pane.nodes, step.load, children)
+		pane.touch_directory_branch(step.load)
+	}
+	if step.collapse != '' {
+		pane.forget_directory_branch(step.collapse)
+	}
+	if step.expand != '' {
+		pane.touch_directory_branch(step.expand)
+		pane.trim_directory_branches(step.expand)
 	}
 }
 
@@ -268,11 +323,58 @@ fn (mut pane DirectoryPane) select_file(path string) {
 	}
 }
 
+fn (mut pane DirectoryPane) touch_directory_branch(path string) {
+	node := ui.tree_view_find(pane.nodes, path) or { return }
+	if node.children.len == 0 {
+		return
+	}
+	pane.loaded_branches = pane.loaded_branches.filter(it != path)
+	pane.loaded_branches << path
+}
+
+fn directory_is_within(path string, folder string) bool {
+	return path == folder || path.starts_with(folder.trim_right(os.path_separator) + os.path_separator)
+}
+
+// Keep the disclosure control when dropping a branch so it can reload from disk.
+fn directory_forget_children(nodes []ui.TreeViewNode, folder string) []ui.TreeViewNode {
+	mut updated := nodes.clone()
+	for i, node in nodes {
+		if node.id == folder {
+			updated[i] = ui.TreeViewNode{ ...node, children: [], expanded: false, loading: false, has_children: true }
+			break
+		}
+		if node.children.len > 0 && directory_is_within(folder, node.id) {
+			updated[i] = ui.TreeViewNode{ ...node, children: directory_forget_children(node.children, folder) }
+			break
+		}
+	}
+	return updated
+}
+
+fn (mut pane DirectoryPane) forget_directory_branch(folder string) {
+	node := ui.tree_view_find(pane.nodes, folder) or { return }
+	if node.children.len > 0 {
+		pane.nodes = directory_forget_children(pane.nodes, folder)
+	}
+	pane.loaded_branches = pane.loaded_branches.filter(!directory_is_within(it, folder))
+}
+
+fn (mut pane DirectoryPane) trim_directory_branches(protected_path string) {
+	for pane.loaded_branches.len > directory_branch_limit {
+		victim := pane.loaded_branches.filter(!directory_is_within(protected_path, it))[0] or { break }
+		pane.forget_directory_branch(victim)
+	}
+}
+
 fn (mut pane DirectoryPane) load_parents(path string) {
 	relative := pane.relative_file(path) or { return }
 	parts := relative.split(os.path_separator)
 	mut parent := pane.root
-	for part in parts[..parts.len - 1] {
+	for depth, part in parts[..parts.len - 1] {
+		if depth >= directory_branch_limit {
+			break
+		}
 		parent = os.join_path(parent, part)
 		if ui.tree_view_find(pane.nodes, parent) == none {
 			pane.refresh_parent(parent)
@@ -282,9 +384,12 @@ fn (mut pane DirectoryPane) load_parents(path string) {
 			return
 		}
 		if node.has_children && node.children.len == 0 {
-			children := directory_entries(parent) or { return }
+			required := os.join_path(parent, parts[depth + 1])
+			children := directory_entries(parent, required) or { return }
 			pane.nodes = ui.tree_view_with_children(pane.nodes, parent, children)
 		}
+		pane.touch_directory_branch(parent)
+		pane.trim_directory_branches(parent)
 	}
 }
 
@@ -316,7 +421,7 @@ fn (mut pane DirectoryPane) refresh_parent(path string) {
 		}
 		node.children
 	}
-	fresh := directory_entries(parent) or { return }
+	fresh := directory_entries(parent, path) or { return }
 	mut indexed := map[string]ui.TreeViewNode{}
 	for entry in old {
 		indexed[entry.id] = entry
@@ -330,6 +435,11 @@ fn (mut pane DirectoryPane) refresh_parent(path string) {
 		pane.nodes = merged
 	} else {
 		pane.nodes = ui.tree_view_with_children(pane.nodes, parent, merged)
+	}
+	for id in pane.loaded_branches.clone() {
+		if ui.tree_view_find(pane.nodes, id) == none {
+			pane.loaded_branches = pane.loaded_branches.filter(it != id)
+		}
 	}
 }
 

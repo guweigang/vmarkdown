@@ -111,8 +111,9 @@ fn (mut app Desktop) record_document_edit(source string, caret int, blank ?EditB
 		after:   EditPosition{ selection: ui.TextSelection{ anchor: position, caret: position }, blank: blank }
 	}
 	app.visual.history.redo.clear()
-	if app.visual.history.undo.len > 100 {
-		app.visual.history.undo.delete(0)
+	first := retained_history_start(app.visual.history.undo.map(it.removed.len + it.added.len))
+	if first > 0 {
+		app.visual.history.undo.delete_many(0, first)
 	}
 }
 

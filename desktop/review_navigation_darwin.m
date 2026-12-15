@@ -1,17 +1,19 @@
 #import <AppKit/AppKit.h>
+#import "window_observers_darwin.h"
 #include <math.h>
 #include <stdbool.h>
 
 typedef bool (*VMDReviewClick)(void *, double, double, bool);
 
-static void vmd_observe_review_clicks(void *handler) {
+static void vmd_observe_review_clicks(void *object, void *handler) {
+    NSWindow *window = object;
     VMDReviewClick reviewClick = (VMDReviewClick)handler;
     __block NSInteger windowNumber = 0;
     __block NSPoint pressPoint = NSZeroPoint;
     __block BOOL dragged = NO;
-    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp
-                                         handler:^NSEvent *(NSEvent *event) {
-        NSWindow *window = event.window;
+    vmd_add_event_monitor(window, NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp,
+        ^NSEvent *(NSEvent *event) {
+        if (event.window != window) return event;
         NSView *content = window.contentView;
         if (event.type == NSEventTypeLeftMouseDown) {
             windowNumber = 0;
@@ -44,5 +46,5 @@ static void vmd_observe_review_clicks(void *handler) {
             }
         }
         return nil;
-    }];
+    });
 }

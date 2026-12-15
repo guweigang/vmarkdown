@@ -21,32 +21,38 @@ enum TabCloseScope {
 @[heap]
 struct DesktopWindow {
 mut:
-	documents           []&Desktop
-	active              int = -1
-	next_id             int
-	untitled            int
-	preferences         DesktopPreferences
-	about_open          bool
-	empty               &Desktop = &Desktop{}
-	remote_images       RemoteImages
-	mermaid_renderer    MermaidRenderer
-	highlight_loaded    bool
-	highlight_context   voidptr
-	code_highlights     map[string][]CodeColorSpan
-	directory           DirectoryPane
-	review_store        ReviewStore = JsonReviewStore{}
-	review_author       string
-	review_author_open  bool
-	review_author_focus string
-	recent_files        []string
-	pending_selection   ?DesktopTextSelection
-	table_pointer       ?TableMenuPointer
-	search              WorkspaceSearchPane
-	edit_chrome_pending bool
-	edit_chrome         EditChromeChanges
+	documents             []&Desktop
+	active                int = -1
+	tab_clock             u64
+	next_id               int
+	untitled              int
+	preferences           DesktopPreferences
+	about_open            bool
+	empty                 &Desktop = &Desktop{}
+	remote_images         RemoteImages
+	mermaid_renderer      MermaidRenderer
+	highlight_loaded      bool
+	highlight_context     voidptr
+	code_highlights       map[string][]CodeColorSpan
+	code_highlight_budget CacheBudget
+	directory             DirectoryPane
+	review_store          ReviewStore = JsonReviewStore{}
+	review_author         string
+	review_author_open    bool
+	review_author_focus   string
+	recent_files          []string
+	pending_selection     ?DesktopTextSelection
+	table_pointer         ?TableMenuPointer
+	search                WorkspaceSearchPane
+	edit_chrome_pending   bool
+	edit_chrome           EditChromeChanges
 }
 
 fn (mut window DesktopWindow) new_tab() {
+	if window.documents.len >= desktop_tab_limit {
+		window.current().set_status(.document_tab_limit, '')
+		return
+	}
 	window.untitled++
 	window.documents << &Desktop{
 		id:              'file-${window.next_id}'
@@ -55,6 +61,7 @@ fn (mut window DesktopWindow) new_tab() {
 	}
 	window.next_id++
 	window.active = window.documents.len - 1
+	window.trim_background_documents()
 }
 
 fn (window &DesktopWindow) current() &Desktop {
@@ -73,8 +80,15 @@ fn (mut window DesktopWindow) open_tab(path string) ! {
 			return
 		}
 	}
+	if window.documents.len >= desktop_tab_limit {
+		return error(tr(.document_tab_limit))
+	}
+	original := read_desktop_document(absolute)!
+	if window.open_text_bytes() + original.text.len > desktop_open_text_bytes {
+		return error(tr(.document_buffer_limit))
+	}
 	mut document := &Desktop{ id: 'file-${window.next_id}' }
-	document.open_document(absolute)!
+	document.load_document(absolute, original)!
 	window.load_review_entries(mut document) or {
 		document.set_status(.review_load_failed, err.msg())
 	}
@@ -82,6 +96,7 @@ fn (mut window DesktopWindow) open_tab(path string) ! {
 	window.documents << document
 	window.active = window.documents.len - 1
 	window.remember_recent_file(absolute)
+	window.trim_background_documents()
 }
 
 fn (mut window DesktopWindow) close_tab(index int) {
@@ -224,13 +239,14 @@ fn (mut window DesktopWindow) save_untitled(mut app Desktop) ! {
 }
 
 fn (mut window DesktopWindow) restore_active() {
-	for mut document in window.documents {
-		if document.id != window.current().id {
-			document.reader_pages.evict(-1, -1, 0)
-			document.reader_scroll = none
+	window.trim_background_documents()
+	mut app := window.current()
+	if app.mode != .source {
+		app.resume_document_preview() or {
+			app.mode = .source
+			app.set_status(.preview_failed, err.msg())
 		}
 	}
-	mut app := window.current()
 	previous_root := window.directory.root
 	window.directory.follow_file(window.directory.file_location(app))
 	if previous_root != window.directory.root && window.directory.shown {
