@@ -28,9 +28,9 @@ fn windows_reader_layers(layers []ui.Element, frame ui.Rect, document_height f64
 	// HWND can collapse distant descendant positions at Win32's coordinate
 	// limits, painting unrelated text runs over one another.
 	origin := windows_reader_origin(offset, frame.height)
-	bottom := offset + 2 * frame.height
+	bottom := math.min(offset + 2 * frame.height, math.max(frame.height, document_height))
 	mounted := ui.draggable_view(selection_hit_id,
-		ui.rect(0, origin, frame.width, bottom - origin), ui.BoxStyle{ transparent: true },
+		ui.rect(0, origin, frame.width, math.max(0, bottom - origin)), ui.BoxStyle{ transparent: true },
 		windows_reader_local(layers, origin))
 	// The scroll range is based on the whole document. This zero-width extent
 	// supplies its logical height without a document-height paint surface.
