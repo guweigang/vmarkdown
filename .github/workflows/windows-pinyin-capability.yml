@@ -5,11 +5,37 @@ on:
     paths: [.github/workflows/windows-pinyin-capability.yml]
 permissions:
   contents: read
+  actions: read
 jobs:
   pinyin:
     runs-on: windows-2025
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49522808013
+          name: VMarkdown-Desktop-windows-native-experiment
+          path: package
+      - name: Verify the executable starts with no arguments
+        run: |
+          Expand-Archive package/VMarkdown-Desktop-windows-x64.zip -DestinationPath launch
+          $app = Start-Process -FilePath launch/VMarkdown-Desktop-windows-x64/VMarkdown-Desktop.exe -PassThru
+          try {
+            for ($i = 0; $i -lt 60; $i++) {
+              $app.Refresh()
+              if ($app.HasExited) { throw "The app exited with code $($app.ExitCode)" }
+              if ($app.MainWindowHandle -ne [IntPtr]::Zero -and $app.MainWindowTitle -like '*VMarkdown*') {
+                Write-Host "PASS: launched without arguments, window: $($app.MainWindowTitle)"
+                break
+              }
+              Start-Sleep -Milliseconds 250
+            }
+            if ($i -eq 60) { throw 'VMarkdown window did not appear' }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id -Force }
+          }
       - name: Discover and install the actual Microsoft Pinyin input service
         shell: pwsh
         run: |
@@ -18,7 +44,8 @@ jobs:
           $feature = Get-WindowsCapability -Online -Name $basic
           $feature | Format-List
           Get-ChildItem "$env:WINDIR/System32/InputMethod/CHS" -ErrorAction SilentlyContinue | Select-Object Name
-          if ($feature.State -ne 'Installed') {
+          $ime = Join-Path $env:WINDIR 'System32/InputMethod/CHS/ChsIME.exe'
+          if (!(Test-Path $ime) -and $feature.State -ne 'Installed') {
             Add-WindowsCapability -Online -Name $basic -ErrorAction Stop
           }
           $languages = Get-WinUserLanguageList
@@ -27,3 +54,11 @@ jobs:
           Set-WinUserLanguageList $languages -Force
           Get-WinUserLanguageList | Format-List LanguageTag, InputMethodTips
           Get-ChildItem "$env:WINDIR/System32/InputMethod/CHS" -ErrorAction SilentlyContinue | Select-Object Name
+          if (!(Test-Path $ime)) { throw 'Microsoft Pinyin ChsIME.exe is absent after capability setup.' }
+      - name: Exercise Pinyin composition and confirmation in both native controls
+        run: ./desktop/tests/pinyin-native-windows.ps1 -Archive package/VMarkdown-Desktop-windows-x64.zip -OutputDirectory ime-screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pinyin-screenshots
+          path: ime-screenshots
