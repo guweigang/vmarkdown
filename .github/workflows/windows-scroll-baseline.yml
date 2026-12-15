@@ -35,6 +35,9 @@ jobs:
           name: VMarkdown-Desktop-windows-native-experiment
           path: package
       - run: ./desktop/tests/capture-windows.ps1 -Archive package/VMarkdown-Desktop-windows-x64.zip -OutputDirectory captures -FastDragOnly -CanvasOnly -ScrollFixture vhttpd-fixture/README.md
+      - name: Verify document images, dark scrollbars, and Mermaid
+        if: always()
+        run: ./desktop/tests/capture-windows.ps1 -Archive package/VMarkdown-Desktop-windows-x64.zip -OutputDirectory captures
       - uses: actions/upload-artifact@v4
         if: always()
         with:
