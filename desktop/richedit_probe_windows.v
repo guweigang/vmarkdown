@@ -24,6 +24,7 @@ $if desktop_richedit_probe ? {
 	fn C.vmd_rich_strike_color(int) int
 	fn C.vmd_rich_in_table() int
 	fn C.vmd_rich_scroll(int) int
+	fn C.vmd_rich_drag_scrollbar(int) int
 	fn C.vmd_rich_timed_character(int, u16) f64
 
 	fn rich_probe_units(value string) int {
@@ -222,6 +223,22 @@ $if desktop_richedit_probe ? {
 		original := os.read_file(path)!
 		content := original + '\n\nRichEdit native input benchmark.\n\n'
 		preview := build_preview(content)!
+		C.vmd_rich_source_text(content.to_wide())
+		rich_probe_load_preview(preview)!
+		for mode in [1, 0, 2] {
+			C.vmd_rich_mode(mode)
+			source := if mode == 2 { 1 } else { 0 }
+			view := if mode == 2 {
+				'Source'
+			} else if mode == 1 {
+				'Read'
+			} else {
+				'Edit'
+			}
+			advanced := C.vmd_rich_drag_scrollbar(source)
+			assert advanced > 0, 'Dragging the RichEdit native thumb must scroll in ${view}'
+			println('PASS: RichEdit ${view} native scrollbar drag advanced ${advanced} visual lines.')
+		}
 		for round in 0 .. 3 {
 			for mode in [2, 0] {
 				source := if mode == 2 { 1 } else { 0 }

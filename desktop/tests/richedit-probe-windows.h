@@ -143,6 +143,60 @@ static int vmd_rich_scroll(int source) {
 	return (int)SendMessageW(editor, EM_GETFIRSTVISIBLELINE, 0, 0) - before;
 }
 
+typedef struct {
+	POINT thumb;
+	int delta;
+} VmdRichDrag;
+
+static DWORD WINAPI vmd_rich_move_pointer(LPVOID data) {
+	const VmdRichDrag *drag = (const VmdRichDrag *)data;
+	if (!SetCursorPos(drag->thumb.x, drag->thumb.y)) return 1;
+	mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+	Sleep(100);
+	for (int part = 1; part <= 8; part++) {
+		SetCursorPos(drag->thumb.x, drag->thumb.y + drag->delta * part / 8);
+		Sleep(32);
+	}
+	mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+	return 0;
+}
+
+static int vmd_rich_drag_scrollbar(int source) {
+	HWND editor = vmd_rich_view(source);
+	SendMessageW(editor, WM_VSCROLL, SB_TOP, 0);
+	UpdateWindow(editor);
+	SetForegroundWindow(vmd_rich_window);
+	SCROLLBARINFO bar = {0};
+	bar.cbSize = sizeof(bar);
+	if (!GetScrollBarInfo(editor, OBJID_VSCROLL, &bar)
+		|| bar.xyThumbBottom <= bar.xyThumbTop) return 0;
+	int before = (int)SendMessageW(editor, EM_GETFIRSTVISIBLELINE, 0, 0);
+	VmdRichDrag drag = {
+		{ (bar.rcScrollBar.left + bar.rcScrollBar.right) / 2,
+		  bar.rcScrollBar.top + (bar.xyThumbTop + bar.xyThumbBottom) / 2 },
+		(bar.rcScrollBar.bottom - bar.rcScrollBar.top) / 3
+	};
+	POINT original;
+	GetCursorPos(&original);
+	HANDLE worker = CreateThread(NULL, 0, vmd_rich_move_pointer, &drag, 0, NULL);
+	if (!worker) return 0;
+	MSG message;
+	do {
+		while (PeekMessageW(&message, NULL, 0, 0, PM_REMOVE)) {
+			TranslateMessage(&message);
+			DispatchMessageW(&message);
+		}
+	} while (MsgWaitForMultipleObjects(1, &worker, FALSE, INFINITE, QS_ALLINPUT) != WAIT_OBJECT_0);
+	CloseHandle(worker);
+	while (PeekMessageW(&message, NULL, 0, 0, PM_REMOVE)) {
+		TranslateMessage(&message);
+		DispatchMessageW(&message);
+	}
+	SetCursorPos(original.x, original.y);
+	UpdateWindow(editor);
+	return (int)SendMessageW(editor, EM_GETFIRSTVISIBLELINE, 0, 0) - before;
+}
+
 static double vmd_rich_timed_character(int source, wchar_t key) {
 	LARGE_INTEGER start, end, frequency;
 	QueryPerformanceFrequency(&frequency);

@@ -74,10 +74,23 @@ try {
 
     if ($RichEditProbeDocument) {
         $probe = Join-Path $output 'vmarkdown-richedit-probe.exe'
-        & $v -prod -cc msvc -cflags $sdkFlags -d desktop_richedit_probe -path "$modules|@vlib|@vmodules" -o $probe desktop
+        & $v -prod -cc msvc -cflags $sdkFlags -subsystem console -d desktop_richedit_probe -path "$modules|@vlib|@vmodules" -o $probe desktop
         if ($LASTEXITCODE -ne 0) { throw 'Could not build the RichEdit prototype.' }
-        & $probe $RichEditProbeDocument
-        if ($LASTEXITCODE -ne 0) { throw 'The RichEdit native prototype failed.' }
+        $stdout = Join-Path $output 'richedit-stdout.log'
+        $stderr = Join-Path $output 'richedit-stderr.log'
+        $process = Start-Process -FilePath $probe -ArgumentList ('"' + $RichEditProbeDocument + '"') -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        if (!$process.WaitForExit(120000)) {
+            Stop-Process -Id $process.Id -Force
+            throw 'The RichEdit native prototype timed out.'
+        }
+        $lines = Get-Content -LiteralPath $stdout
+        $lines | Write-Host
+        Get-Content -LiteralPath $stderr | Write-Host
+        if ($process.ExitCode -ne 0 -or @($lines -match '^PASS: RichEdit .* scrollbar drag').Count -ne 3 -or
+            @($lines -match 'compositor wait P95').Count -ne 6 -or
+            !($lines -match '^PASS: RichEdit Source, read-only Read')) {
+            throw "The RichEdit native prototype did not complete all checks (exit $($process.ExitCode))."
+        }
         return
     }
 
