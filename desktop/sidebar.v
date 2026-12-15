@@ -37,8 +37,9 @@ fn sidebar_tab_theme(theme ui.ComponentTheme) ui.ComponentTheme {
 fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarConfig {
 	variant := $if windows { ui.TabVariant.underline } $else { ui.TabVariant.pill }
 	compact := width < 188
-	outline_icon := if desktop_uses_appkit || compact { 'list.bullet' } else { '' }
-	review_icon := if desktop_uses_appkit || compact { 'bubble.left' } else { '' }
+	show_icons := $if windows { compact } $else { true }
+	outline_icon := if show_icons { 'list.bullet' } else { '' }
+	review_icon := if show_icons { 'bubble.left' } else { '' }
 	return ui.TabBarConfig{
 		id:                  sidebar_tabs_id
 		frame:               ui.rect(10, 6, math.max(0, width - 20),
