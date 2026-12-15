@@ -319,6 +319,13 @@ fn (mut book ReaderPages) evict(first int, last int, budget int) {
 }
 
 fn (mut app Desktop) adjust_reader_position(offset f64) {
+	$if windows {
+		// While the thumb owns the scrollbar, page-height estimates may
+		// change the range but must not move the user's current position.
+		if ui.windows_scroll_has_capture(ui.text_view_scroll_id(preview_id)) {
+			return
+		}
+	}
 	if math.abs(app.preview_y - offset) > 0.5 {
 		app.preview_y = offset
 		if app.id != '' && app.reader_scroll == none {

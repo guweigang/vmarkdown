@@ -42,7 +42,11 @@ fn (mut app Desktop) track_preview_scroll() {
 	}
 	if needs_pages || math.abs(app.preview_y - app.preview_mount_y) > height / 2
 		|| app.rendered_selection() != none {
-		ui.request_refresh()
+		$if windows {
+			ui.windows_repaint_scroll_on_refresh(ui.text_view_scroll_id(preview_id))
+		} $else {
+			ui.request_refresh()
+		}
 	}
 }
 
