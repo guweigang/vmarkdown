@@ -95,7 +95,7 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 	mut items := []ui.TabBarItem{cap: window.documents.len}
 	for document in window.documents {
 		name := document.title()
-		icon := $if windows { 'doc.text' } $else { '' }
+		icon := $if windows { 'doc' } $else { '' }
 		dirty := document.dirty()
 		state := if dirty { tr(.unsaved_tab) } else { '' }
 		caption := if dirty { '${name} — ${state}' } else { name }
@@ -124,13 +124,18 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 		variant:       variant
 		min_tab_width: 115
 		max_tab_width: 205
-		fill:          true
+		fill:          $if windows { false } $else { true }
 		animate:       false
 	}
 }
 
 fn (window &DesktopWindow) tab_header(width f64, theme ui.ComponentTheme) ui.Element {
 	config := window.tab_config(width, theme)
+	controls_height := $if windows {
+		math.min(2 * header_height - toolbar_control_size, 2 * config.frame.y + config.frame.height)
+	} $else {
+		header_height
+	}
 	shown := window.directory_width(width) > 0
 	files_label := tr(if shown {
 		.hide_files
@@ -144,14 +149,14 @@ fn (window &DesktopWindow) tab_header(width f64, theme ui.ComponentTheme) ui.Ele
 		toolbar_glass('new-tab', width - new_tab_inset, toolbar_control_size, header_height),
 		toolbar_glass('workspace-search', width - search_button_inset, toolbar_control_size,
 			header_height),
-		toolbar_icon('toggle-directory', files_label, 'sidebar.left', 13, header_height,
+		toolbar_icon('toggle-directory', files_label, 'sidebar.left', 13, controls_height,
 			shown, theme),
 		toolbar_icon('workspace-more', tr(.workspace_more), 'ellipsis', workspace_more_x,
-			header_height, false, theme),
-		toolbar_icon('new-tab', tr(.new_tab), 'plus', width - new_tab_inset, header_height,
+			controls_height, false, theme),
+		toolbar_icon('new-tab', tr(.new_tab), 'plus', width - new_tab_inset, controls_height,
 			false, theme),
 		toolbar_icon('workspace-search-open', tr(.workspace_search), 'magnifyingglass',
-			width - search_button_inset, header_height, window.search.visible, theme),
+			width - search_button_inset, controls_height, window.search.visible, theme),
 	]
 	if bar := ui.tab_bar(config) {
 		$if windows {

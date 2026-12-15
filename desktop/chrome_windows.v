@@ -153,11 +153,30 @@ fn windows_chrome_button(id string, label string, symbol string, frame ui.Rect, 
 			valign:      .middle
 		})
 	} else {
-		icon := if symbol == 'sidebar.left' { 'folder' } else { symbol }
-		content << ui.Element{
-			...ui.image('', 'symbol:' + icon, ui.rect((frame.width - 18) / 2, (frame.height - 18) / 2,
-				18, 18))
-			text_style: ui.TextStyle{ color: color }
+		// Use glyphs shared by the system icon fonts on Windows 10 and 11.
+		glyph := match symbol {
+			'sidebar.left' { '\ue8b7' } // Folder
+			'ellipsis' { '\ue712' }
+			'plus' { '\ue710' }
+			'magnifyingglass' { '\ue721' }
+			'list.bullet' { '\uea37' }
+			'doc.on.doc' { '\ue8c8' }
+			'xmark' { '\ue711' }
+			else { '' }
+		}
+		if glyph != '' {
+			content << ui.label('', glyph, ui.rect(0, 0, frame.width, frame.height), ui.TextStyle{
+				font_family: 'Segoe MDL2 Assets'
+				size:        15
+				color:       color
+				align:       .center
+				valign:      .middle
+			})
+		} else {
+			content << ui.Element{
+				...ui.image('', 'symbol:' + symbol, ui.rect((frame.width - 18) / 2, (frame.height - 18) / 2, 18, 18))
+				text_style: ui.TextStyle{ color: color }
+			}
 		}
 	}
 	if selected {

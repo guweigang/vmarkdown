@@ -485,7 +485,7 @@ function Test-ReviewPanel($Executable, $Scratch, $CaptureDirectory) {
             foreach ($section in @('Changes', 'Comments', 'Marks')) {
                 $target = Wait-Until {
                     $h = [SearchProbe]::Find($root, 'BUTTON', $section, $true)
-                    if (!$h -and $section -eq 'Comments') { $h = [SearchProbe]::Find($root, 'BUTTON', 'Notes', $true) }
+                    if ($h -eq [IntPtr]::Zero -and $section -eq 'Comments') { $h = [SearchProbe]::Find($root, 'BUTTON', 'Notes', $true) }
                     $h
                 } "The $section selector did not mount."
                 [void][SearchProbe]::Message($target, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
@@ -494,6 +494,11 @@ function Test-ReviewPanel($Executable, $Scratch, $CaptureDirectory) {
                 $locate = Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Locate', $true) } "The $section card had no valid anchor."
                 $changeBounds = Get-SearchBounds ([SearchProbe]::Find($root, 'BUTTON', 'Changes', $true))
                 $locateBounds = Get-SearchBounds $locate
+                $author = if ($section -eq 'Comments') { 'Morgan' } else { 'Alice' }
+                $authorHandle = Wait-Until { [SearchProbe]::Find($root, 'STATIC', $author, $true) } "The $author card label did not mount."
+                $authorBounds = Get-SearchBounds $authorHandle
+                $tab = Wait-Until { [SearchProbe]::FindHeaderTab($root, 'Review.md') } 'The active document tab did not mount.'
+                $tabBounds = Get-SearchBounds $tab
                 $window = Get-SearchBounds $root
                 [Windows.Forms.Cursor]::Position = [Drawing.Point]::new($window.Left + 30, $window.Top + 60)
                 Start-Sleep -Milliseconds 300
@@ -511,6 +516,17 @@ function Test-ReviewPanel($Executable, $Scratch, $CaptureDirectory) {
                         }
                     }
                     if ($found -lt 150) { throw "$theme $section lacks its painted card background ($found pixels)." }
+                    foreach ($label in @($authorBounds, $tabBounds)) {
+                        $ink = 0
+                        for ($y = $label.Top - $window.Top + 2; $y -lt $label.Bottom - $window.Top - 2; $y++) {
+                            for ($x = $label.Left - $window.Left + 5; $x -lt $label.Right - $window.Left - 15; $x++) {
+                                $p = $bitmap.GetPixel($x, $y)
+                                $brightness = (3 * $p.R + 6 * $p.G + $p.B) / 10
+                                if (($theme -eq 'Light' -and $brightness -lt 95) -or ($theme -eq 'Dark' -and $brightness -gt 160)) { $ink++ }
+                            }
+                        }
+                        if ($ink -lt 20) { throw "$theme $section has a mounted label that was painted over." }
+                    }
                 } finally {
                     $graphics.Dispose()
                     $bitmap.Dispose()
