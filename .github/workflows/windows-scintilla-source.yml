@@ -30,6 +30,8 @@ jobs:
         run: ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui -OutputDirectory dist -ScintillaSource
       - name: Verify Source switching, saves, undo and missing DLL fallback
         run: ./desktop/tests/native-document-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64-scintilla.zip -ScintillaSourceOnly
+      - name: Verify live appearance and Read annotations in the candidate
+        run: ./desktop/tests/search-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64-scintilla.zip -SelectionAppearance -CaptureDirectory dist/windows-canvas
       - name: Verify Read and Edit canvas with Scintilla Source
         run: ./desktop/tests/capture-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64-scintilla.zip -OutputDirectory dist/windows-canvas -FastDragOnly -CanvasOnly
       - uses: actions/upload-artifact@v4

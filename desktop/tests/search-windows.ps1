@@ -663,7 +663,9 @@ copy-code-check
         Save-AppearanceFrame $root $CaptureDirectory 'dark-selection-actions'
         Click-Screen ([int](($button.Left + $button.Right) / 2)) ([int](($button.Top + $button.Bottom) / 2))
         [void](Wait-Until {
-            (Test-Path -LiteralPath "$fixture.review.json") -and (Get-Content -LiteralPath "$fixture.review.json" -Raw) -match 'underline'
+            if (!(Test-Path -LiteralPath "$fixture.review.json")) { return $false }
+            $marks = (Get-Content -LiteralPath "$fixture.review.json" -Raw | ConvertFrom-Json).entries
+            @($marks | Where-Object { $_.kind -in @(2, 'underline') -and $_.anchor.exact }).Count -eq 1
         } 'Clicking Underline did not save a review mark.')
         [void](Wait-Until {
             $box = [SearchProbe]::CanvasBounds($root)
@@ -696,6 +698,11 @@ copy-code-check
         Click-Screen ([int](($button.Left + $button.Right) / 2)) ([int](($button.Top + $button.Bottom) / 2))
         [void](Wait-Until { ([string](Get-Clipboard -Raw)).TrimEnd() -eq 'copy-code-check' } 'The code copy control did not copy the block.')
         Write-Host 'PASS: Windows caption switches without resizing, tree background follows appearance, Read selection toolbar is opaque, clicking Underline paints a persisted mark, and the code icon copies.'
+    } catch {
+        if ($root -and !$proc.HasExited) {
+            Save-AppearanceFrame $root $CaptureDirectory 'appearance-failure'
+        }
+        throw
     } finally {
         if (!$proc.HasExited) { Stop-Process -InputObject $proc -Force; $proc.WaitForExit() }
         $proc.Dispose()
