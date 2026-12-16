@@ -56,9 +56,7 @@ $if desktop_native_document ? {
 		path := os.join_path(os.dir(os.executable()), 'Scintilla.dll')
 		native.enabled = C.vmd_native_document_initialize(path.to_wide(), windows_native_document_event,
 			windows_native_document_key, ui.windows_paint_native_scrollbars)
-		if native.enabled {
-			ui.windows_on_rendered(schedule_windows_native_document)
-		} else {
+		if !native.enabled {
 			eprintln('VMarkdown: the configured Windows document controls could not be loaded.')
 		}
 	}

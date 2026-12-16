@@ -13,6 +13,7 @@ fn C.vmd_windows_source_scroll_line(voidptr) int
 fn C.vmd_windows_source_scroll_to_line(voidptr, int)
 fn C.vmd_windows_reveal_source(voidptr)
 fn C.vmd_windows_source_remove_edge(voidptr)
+fn C.vmd_windows_source_gutter(voidptr, u32, u32)
 
 fn windows_source_native_text(text string) string {
 	return text.replace('\r\n', '\n').replace('\n', '\r\n')
@@ -88,7 +89,7 @@ fn (app &Desktop) windows_bounded_source(frame ui.Rect, config ui.CodeEditorConf
 			ui.TextStyle{ font_family: 'Consolas', size: config.font_size, color: config.theme.foreground, lines: 0 })
 		readonly:            config.read_only
 		accessibility_label: config.label
-		padding_left:        12
+		padding_left:        70
 	}
 }
 
@@ -123,6 +124,23 @@ fn configure_windows_document_window() {
 	C.vmd_windows_window_icon(handle)
 	apply_windows_appearance((unsafe { desktop }).preferences.dark())
 	C.vmd_windows_observe_document_window(handle, confirm_workspace_close, windows_system_theme_changed)
+	ui.windows_on_rendered(windows_document_rendered)
+	windows_document_rendered()
+}
+
+fn windows_document_rendered() {
+	window := unsafe { desktop }
+	if window.active >= 0 && window.active < window.documents.len {
+		app := window.documents[window.active]
+		if app.mode == .source && app.windows_source_viewport {
+			theme := ui.code_editor_theme(window.preferences.dark())
+			C.vmd_windows_source_gutter(ui.windows_native_view_handle(app.editor_text_id()),
+				theme.line_number, theme.gutter_background)
+		}
+	}
+	$if desktop_native_document ? {
+		schedule_windows_native_document()
+	}
 }
 
 fn windows_system_theme_changed() {

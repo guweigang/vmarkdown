@@ -5,6 +5,7 @@
 #include <dwmapi.h>
 #include <wchar.h>
 #include "menu_theme_windows.h"
+#include "source_gutter_windows.h"
 
 #define VMD_WINDOWS_PAINT_COMPLETE_FRAME (WM_APP + 220)
 

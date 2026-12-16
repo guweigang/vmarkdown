@@ -675,6 +675,67 @@ function Assert-DirectorySurface($Root, [bool]$Dark) {
     return $true
 }
 
+function Test-SourceGutterInk([IntPtr]$Source, [int]$Margin, [int]$Row, [bool]$Dark) {
+    $start = [SearchProbe]::Message($Source, 0xBB, [IntPtr]$Row, [IntPtr]::Zero).ToInt32() # EM_LINEINDEX
+    if ($start -lt 0) { throw "The Source row $Row is missing." }
+    $position = [SearchProbe]::Message($Source, 0xD6, [IntPtr]$start, [IntPtr]::Zero).ToInt32() # EM_POSFROMCHAR
+    if ($position -eq -1) { throw "The Source row $Row has no screen position." }
+    $bounds = [SearchProbe]::ClientBounds($Source)
+    $y = $bounds.Top + ($position -shr 16)
+    $image = [Drawing.Bitmap]::new(28, 14)
+    $graphics = [Drawing.Graphics]::FromImage($image)
+    try {
+        $graphics.CopyFromScreen(($bounds.Left + $Margin - 38), $y, 0, 0, $image.Size)
+        for ($dy = 0; $dy -lt $image.Height; $dy++) {
+            for ($dx = 0; $dx -lt $image.Width; $dx++) {
+                $pixel = $image.GetPixel($dx, $dy)
+                if (($Dark -and $pixel.G -ge 105) -or (!$Dark -and $pixel.G -le 175)) {
+                    return $true
+                }
+            }
+        }
+        return $false
+    } finally {
+        $graphics.Dispose()
+        $image.Dispose()
+    }
+}
+
+function Test-SourceGutter($Root, [IntPtr]$Source, [bool]$Dark, $CaptureDirectory) {
+    if ([SearchProbe]::Find($Root, 'Scintilla', '') -eq $Source) {
+        # SCI_GETMARGINTYPEN and SCI_GETMARGINWIDTHN on the number margin.
+        if ([SearchProbe]::Message($Source, 2241, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -ne 1 -or
+            [SearchProbe]::Message($Source, 2243, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -le 0) {
+            throw 'Scintilla Source lost its line-number margin.'
+        }
+        return
+    }
+    $margin = [SearchProbe]::Message($Source, 0xD4, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -band 0xffff # EM_GETMARGINS
+    if ($margin -lt 38) { throw 'The large-file Source editor has no space for line numbers.' }
+    $first = [SearchProbe]::Message($Source, 0xCE, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() # EM_GETFIRSTVISIBLELINE
+    [void](Wait-Until { Test-SourceGutterInk $Source $margin $first $Dark } 'No Source line number was painted in the current theme.')
+    if (!$Dark) { return }
+    Save-AppearanceFrame $Root $CaptureDirectory 'dark-source-line-numbers'
+
+    $text = [SearchProbe]::Text($Source)
+    $wrapStart = $text.IndexOf('Wrap check 中文 😀', [StringComparison]::Ordinal)
+    $nextStart = $text.IndexOf('After wrap check.', [StringComparison]::Ordinal)
+    if ($wrapStart -lt 0 -or $nextStart -le $wrapStart) { throw 'The wrap fixture is missing in Source.' }
+    $wrapRow = [SearchProbe]::Message($Source, 0xC9, [IntPtr]$wrapStart, [IntPtr]::Zero).ToInt32() # EM_LINEFROMCHAR
+    $nextRow = [SearchProbe]::Message($Source, 0xC9, [IntPtr]$nextStart, [IntPtr]::Zero).ToInt32()
+    if ($nextRow -le $wrapRow + 1) { throw 'The Source fixture did not soft-wrap.' }
+
+    $continuation = $wrapRow + 1
+    [void][SearchProbe]::Message($Source, 0xB6, [IntPtr]::Zero, [IntPtr]($continuation - $first)) # EM_LINESCROLL
+    [void](Wait-Until {
+        [SearchProbe]::Message($Source, 0xCE, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -eq $continuation -and
+            !(Test-SourceGutterInk $Source $margin $continuation $Dark) -and
+            (Test-SourceGutterInk $Source $margin $nextRow $Dark)
+    } 'Source line numbers were misaligned after scrolling onto a wrapped continuation.')
+    Save-AppearanceFrame $Root $CaptureDirectory 'dark-source-wrapped-line-numbers'
+    [void][SearchProbe]::Message($Source, 0xB6, [IntPtr]::Zero, [IntPtr]($first - $continuation))
+}
+
 function Test-SourceScrollAppearance($Root, [IntPtr]$Source, $CaptureDirectory) {
     $bar = Wait-Until {
         $bounds = [SearchProbe]::VerticalBar($Source)
@@ -685,6 +746,7 @@ function Test-SourceScrollAppearance($Root, [IntPtr]$Source, $CaptureDirectory) 
     [void](Wait-Until {
         (Get-ScreenPixel $trackX $trackY) -eq 0x272727
     } 'The Source scrollbar was light before the first wheel event.')
+    Test-SourceGutter $Root $Source $true $CaptureDirectory
     Save-AppearanceFrame $Root $CaptureDirectory 'dark-source-scrollbar-initial'
 
     [void][SearchProbe]::SetCursorPos([int](($bar.Left + $bar.Right) / 2), $trackY)
@@ -722,6 +784,7 @@ function Test-SourceScrollAppearance($Root, [IntPtr]$Source, $CaptureDirectory) 
     [void][SearchProbe]::SetCursorPos([int](($bar.Left + $bar.Right) / 2), $trackY)
     Start-Sleep -Milliseconds 300
     if ((Get-ScreenPixel $trackX $trackY) -le 0x808080) { throw 'Hovering the light scrollbar darkened its track.' }
+    Test-SourceGutter $Root $Source $false $CaptureDirectory
     Save-AppearanceFrame $Root $CaptureDirectory 'light-source-scrollbar-hover'
     if (![SearchProbe]::SetAppearance($Root, 'Dark')) { throw 'The dark appearance menu was unavailable.' }
     [void](Wait-Until { (Get-ScreenPixel $trackX $trackY) -eq 0x272727 } 'The Source scrollbar did not switch back to dark.')
@@ -766,6 +829,8 @@ Chosen words for the underline check.
 copy-code-check
 ```
 '@ | Set-Content -LiteralPath $fixture -Encoding utf8NoBOM
+    @('', ('Wrap check 中文 😀 ' * 22).TrimEnd(), 'After wrap check.') |
+        Add-Content -LiteralPath $fixture -Encoding utf8NoBOM
     1..650 | ForEach-Object {
         if ($_ % 50 -eq 1) { "`n## Section $_" }
         "`nParagraph $_ exercises the visible document viewport with enough text to wrap after dragging either sidebar."

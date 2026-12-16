@@ -50,10 +50,8 @@ try {
         }
         & git apply --unidiff-zero $renderPatch
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows rendering fixes.' }
-        if ($ScintillaSource -or $RichEdit) {
-            & git apply (Join-Path $PSScriptRoot 'ui-win32-native-document.patch')
-            if ($LASTEXITCODE -ne 0) { throw 'Could not apply the native document hosting hook.' }
-        }
+        & git apply (Join-Path $PSScriptRoot 'ui-win32-native-document.patch')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not apply the native document hosting hook.' }
         & git apply (Join-Path $PSScriptRoot 'ui-win32-scroll-frame.patch')
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows scroll frame update.' }
         Copy-Item "$PSScriptRoot/windows-ui/document_canvas_windows.*" "$module/windows"
