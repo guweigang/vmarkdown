@@ -12,6 +12,55 @@ fn C.vmd_windows_resize_guide(voidptr, int, int, int)
 fn C.vmd_windows_source_scroll_line(voidptr) int
 fn C.vmd_windows_source_scroll_to_line(voidptr, int)
 fn C.vmd_windows_reveal_source(voidptr)
+fn C.vmd_windows_source_remove_edge(voidptr)
+
+fn windows_source_native_text(text string) string {
+	return text.replace('\r\n', '\n').replace('\n', '\r\n')
+}
+
+// Count a CRLF pair as one logical character when crossing the Win32 model boundary.
+fn windows_source_logical_offset(text string, offset int) int {
+	prefix := text[..byte_offset(text, offset)]
+	return prefix.runes().len - prefix.count('\r\n')
+}
+
+fn windows_source_rune_at_logical_offset(text string, offset int) int {
+	runes := text.runes()
+	mut logical := 0
+	for i, ch in runes {
+		if logical >= offset {
+			return i
+		}
+		if ch != `\r` || i + 1 == runes.len || runes[i + 1] != `\n` {
+			logical++
+		}
+	}
+	return runes.len
+}
+
+fn windows_source_convert_selection(from string, to string, selection ui.TextSelection) ui.TextSelection {
+	return ui.TextSelection{
+		anchor: windows_source_rune_at_logical_offset(to, windows_source_logical_offset(from, selection.anchor))
+		caret:  windows_source_rune_at_logical_offset(to, windows_source_logical_offset(from, selection.caret))
+	}
+}
+
+fn windows_source_model_text(previous string, native string) string {
+	before := previous.replace('\r\n', '\n')
+	after := native.replace('\r\n', '\n')
+	if before == after {
+		return previous
+	}
+	change := ui.code_edit_between(before, after)
+	start := byte_offset(previous, windows_source_rune_at_logical_offset(previous, change.start))
+	end := byte_offset(previous, windows_source_rune_at_logical_offset(previous, change.end))
+	inserted := if previous.contains('\r\n') {
+		windows_source_native_text(change.insert)
+	} else {
+		change.insert
+	}
+	return previous[..start] + inserted + previous[end..]
+}
 
 fn windows_source_scroll_line(id string) int {
 	return C.vmd_windows_source_scroll_line(ui.windows_native_view_handle(id))
@@ -35,7 +84,7 @@ fn windows_source_field_needs_viewport(element ui.Element) bool {
 
 fn (app &Desktop) windows_bounded_source(frame ui.Rect, config ui.CodeEditorConfig) ui.Element {
 	return ui.Element{
-		...ui.text_area(app.editor_text_id(), config.text, frame, ui.BoxStyle{ bg: config.theme.background },
+		...ui.text_area(app.editor_text_id(), windows_source_native_text(config.text), frame, ui.BoxStyle{ bg: config.theme.background },
 			ui.TextStyle{ font_family: 'Consolas', size: config.font_size, color: config.theme.foreground, lines: 0 })
 		readonly:            config.read_only
 		accessibility_label: config.label

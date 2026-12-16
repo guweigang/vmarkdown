@@ -62,7 +62,21 @@ fn (app &Desktop) editor_config(frame ui.Rect) ui.CodeEditorConfig {
 
 fn (mut app Desktop) read_editor() {
 	id := app.editor_text_id()
-	source := if app.review.tracking { app.original.text } else { ui.text(id) }
+	native := if app.review.tracking { app.original.text } else { ui.text(id) }
+	mut source := native
+	mut selection := desktop_text_selection(id, native)
+	$if windows {
+		if app.windows_source_viewport {
+			declared := if app.review.tracking {
+				windows_source_native_text(native)
+			} else {
+				native
+			}
+			source = windows_source_model_text(app.source, declared)
+			selection = windows_source_convert_selection(declared, source, desktop_text_selection(id,
+				declared))
+		}
+	}
 	if source != app.source {
 		app.visual.history = VisualEditHistory{}
 		app.source_vertical = none
@@ -71,7 +85,7 @@ fn (mut app Desktop) read_editor() {
 		app.review.target = none
 		app.sync_source_outline()
 	}
-	app.editor_selection = desktop_text_selection(id, app.source)
+	app.editor_selection = selection
 }
 
 fn (mut app Desktop) sync_source_outline() {
@@ -136,6 +150,18 @@ fn (mut app Desktop) capture_view() {
 fn (app &Desktop) apply_editor_selection() {
 	$if windows && desktop_native_document ? {
 		if windows_native_reveal(app, true) {
+			return
+		}
+	}
+	$if windows {
+		if app.windows_source_viewport {
+			id := app.editor_text_id()
+			C.vmd_windows_source_remove_edge(ui.windows_native_view_handle(id))
+			text := windows_source_native_text(app.source)
+			selection := windows_source_convert_selection(app.source, text, app.editor_selection)
+			location, length := ui.code_editor_selection_to_native(text, selection)
+			ui.focus(id)
+			ui.text_area_set_selection(id, location, length)
 			return
 		}
 	}

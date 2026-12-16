@@ -779,6 +779,11 @@ copy-code-check
             if ($scintilla -ne [IntPtr]::Zero) { $scintilla }
             else { [SearchProbe]::Find($root, 'Edit', 'Chosen words') }
         } 'Cannot find the visible Source editor.'
+        $expectedSourcePrefix = "Chosen words for the underline check.`n`n" +
+            '```text' + "`ncopy-code-check`n"
+        [void](Wait-Until {
+            [SearchProbe]::Text($source).Replace("`r`n", "`n").StartsWith($expectedSourcePrefix)
+        } 'The Source editor did not preserve the original paragraph and fence line breaks.')
         [void](Wait-Until {
             $bar = [SearchProbe]::VerticalBar($source)
             $bar.Right -gt $bar.Left -and (Get-ScreenPixel ($bar.Left + 2) ($bar.Top + 150)) -eq 0x272727

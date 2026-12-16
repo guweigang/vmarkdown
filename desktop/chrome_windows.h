@@ -22,6 +22,16 @@ static inline void vmd_windows_source_scroll_to_line(void *handle, int line) {
 	if (delta != 0) SendMessageW((HWND)handle, EM_LINESCROLL, 0, delta);
 }
 
+static inline void vmd_windows_source_remove_edge(void *handle) {
+	HWND window = (HWND)handle;
+	if (window == NULL) return;
+	LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+	if (!(style & WS_EX_CLIENTEDGE)) return;
+	SetWindowLongPtrW(window, GWL_EXSTYLE, style & ~WS_EX_CLIENTEDGE);
+	SetWindowPos(window, NULL, 0, 0, 0, 0,
+		SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
 static inline void vmd_windows_reveal_source(void *handle) {
 	if (handle != NULL) SendMessageW((HWND)handle, EM_SCROLLCARET, 0, 0);
 }
