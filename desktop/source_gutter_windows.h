@@ -8,6 +8,7 @@ typedef struct {
 	COLORREF background;
 	int *line_starts;
 	int line_count;
+	int margin;
 	bool dirty;
 } VmdSourceGutter;
 
@@ -19,6 +20,11 @@ static RECT vmd_source_gutter_bounds(HWND edit) {
 	int margin = LOWORD(SendMessageW(edit, EM_GETMARGINS, 0, 0));
 	if (margin < gutter.right) gutter.right = margin;
 	return gutter;
+}
+
+static void vmd_source_restore_margin(HWND edit, int margin) {
+	if (LOWORD(SendMessageW(edit, EM_GETMARGINS, 0, 0)) != margin)
+		SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN, MAKELPARAM(margin, 0));
 }
 
 static void vmd_source_index_lines(HWND edit, VmdSourceGutter *gutter) {
@@ -110,6 +116,9 @@ static LRESULT CALLBACK vmd_source_gutter_proc(HWND edit, UINT message, WPARAM w
 
 	LRESULT result = DefSubclassProc(edit, message, wparam, lparam);
 	if (!IsWindow(edit)) return result;
+	// EDIT resets its margins to the new font's defaults on WM_SETFONT.
+	if (message == WM_SETFONT || message == WM_SIZE)
+		vmd_source_restore_margin(edit, gutter->margin);
 	switch (message) {
 		case WM_PAINT: {
 			HDC dc = GetDC(edit);
@@ -135,7 +144,8 @@ static LRESULT CALLBACK vmd_source_gutter_proc(HWND edit, UINT message, WPARAM w
 	return result;
 }
 
-static inline void vmd_windows_source_gutter(void *handle, unsigned int foreground, unsigned int background) {
+static inline void vmd_windows_source_gutter(void *handle, int margin,
+		unsigned int foreground, unsigned int background) {
 	HWND edit = (HWND)handle;
 	if (edit == NULL) return;
 	COLORREF ink = RGB(foreground >> 16, foreground >> 8, foreground);
@@ -144,7 +154,10 @@ static inline void vmd_windows_source_gutter(void *handle, unsigned int foregrou
 	VmdSourceGutter *gutter;
 	if (GetWindowSubclass(edit, vmd_source_gutter_proc, VMD_SOURCE_GUTTER_SUBCLASS, &data)) {
 		gutter = (VmdSourceGutter *)data;
-		if (gutter->foreground == ink && gutter->background == paper) return;
+		if (gutter->margin == margin && gutter->foreground == ink && gutter->background == paper) {
+			vmd_source_restore_margin(edit, margin);
+			return;
+		}
 	} else {
 		gutter = calloc(1, sizeof(*gutter));
 		if (gutter == NULL) return;
@@ -154,8 +167,10 @@ static inline void vmd_windows_source_gutter(void *handle, unsigned int foregrou
 			return;
 		}
 	}
+	gutter->margin = margin;
 	gutter->foreground = ink;
 	gutter->background = paper;
+	vmd_source_restore_margin(edit, margin);
 	RECT bounds = vmd_source_gutter_bounds(edit);
 	InvalidateRect(edit, &bounds, FALSE);
 }

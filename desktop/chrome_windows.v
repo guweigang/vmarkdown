@@ -13,7 +13,9 @@ fn C.vmd_windows_source_scroll_line(voidptr) int
 fn C.vmd_windows_source_scroll_to_line(voidptr, int)
 fn C.vmd_windows_reveal_source(voidptr)
 fn C.vmd_windows_source_remove_edge(voidptr)
-fn C.vmd_windows_source_gutter(voidptr, u32, u32)
+fn C.vmd_windows_source_gutter(voidptr, int, u32, u32)
+
+const windows_source_gutter_width = 70
 
 fn windows_source_native_text(text string) string {
 	return text.replace('\r\n', '\n').replace('\n', '\r\n')
@@ -89,7 +91,7 @@ fn (app &Desktop) windows_bounded_source(frame ui.Rect, config ui.CodeEditorConf
 			ui.TextStyle{ font_family: 'Consolas', size: config.font_size, color: config.theme.foreground, lines: 0 })
 		readonly:            config.read_only
 		accessibility_label: config.label
-		padding_left:        70
+		padding_left:        windows_source_gutter_width
 	}
 }
 
@@ -135,7 +137,7 @@ fn windows_document_rendered() {
 		if app.mode == .source && app.windows_source_viewport {
 			theme := ui.code_editor_theme(window.preferences.dark())
 			C.vmd_windows_source_gutter(ui.windows_native_view_handle(app.editor_text_id()),
-				theme.line_number, theme.gutter_background)
+				windows_source_gutter_width, theme.line_number, theme.gutter_background)
 		}
 	}
 	$if desktop_native_document ? {
