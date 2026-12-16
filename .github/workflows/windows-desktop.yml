@@ -66,6 +66,7 @@ jobs:
             dist/VMarkdown-Desktop-windows-x64.zip.sha256
           if-no-files-found: error
       - name: Verify live window appearance and Read annotations
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         shell: pwsh
         run: ./desktop/tests/search-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip -SelectionAppearance -CaptureDirectory dist/windows-selection-appearance
       - uses: actions/upload-artifact@v4

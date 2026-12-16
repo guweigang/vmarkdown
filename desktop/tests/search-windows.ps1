@@ -971,10 +971,12 @@ try {
         $editor = Wait-Until { $h = [SearchProbe]::Focus($root); if ($h -ne [IntPtr]::Zero -and [SearchProbe]::Text($h).Contains('磁盘匹配')) { $h } } 'Source editor did not receive focus.'
         [void][SearchProbe]::Message($editor, 0x00B1, [IntPtr]::Zero, [IntPtr](-1))
         [void][SearchProbe]::PutText($editor, 0x00C2, [IntPtr]1, "# Draft`n`n未保存匹配")
+        [void](Wait-Until { [SearchProbe]::Text($editor).Contains('未保存匹配') } 'The source editor did not accept the unsaved text.')
         [Windows.Forms.SendKeys]::SendWait('^+f')
         [void](Wait-Until { [SearchProbe]::Find($root, 'STATIC', 'Search Workspace') } 'Ctrl+Shift+F did not open workspace search.')
-        $query = Wait-Until { $h = [SearchProbe]::Focus($root); if ($h -ne [IntPtr]::Zero -and $h -ne $editor) { $h } } 'Search field did not receive focus.'
+        $query = Wait-Until { [SearchProbe]::Find($root, 'EDIT', '', $true) } 'The search input did not appear.'
         [void][SearchProbe]::PutText($query, 0x00C2, [IntPtr]1, '匹配')
+        if ([SearchProbe]::Text($query) -ne '匹配') { throw 'The workspace search input did not accept the query.' }
         $hit = Wait-Until { [SearchProbe]::Find($root, 'UI2Container', '未保存匹配') } 'Unsaved text did not appear in results.'
         [void](Wait-Until { [SearchProbe]::Find($root, 'STATIC', 'Saved 中文.md') } 'The disk result was not grouped under its file.')
         [void](Wait-Until { [SearchProbe]::Find($root, 'STATIC', '2 matches') } 'Disk results for the unsaved tab were not replaced.')
