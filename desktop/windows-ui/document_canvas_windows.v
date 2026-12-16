@@ -227,6 +227,18 @@ $if !ui_custom_rendering ? {
 		return keyed
 	}
 
+	// Keep the live editor mounted so its native focus and selection survive
+	// scrolling. Park it below the viewport when outside the visible range,
+	// where Win32 cannot wrap a large negative child coordinate into view.
+	fn windows_canvas_editor_top(kind Kind, frame Rect, position int, viewport_height int) int {
+		top := int(frame.y) - position
+		if viewport_height > 0 && kind in [.text_field, .text_area]
+			&& (top + int(frame.height) <= 0 || top >= viewport_height) {
+			return viewport_height
+		}
+		return top
+	}
+
 	fn windows_canvas_native_children(el Element, scene Element) []Element {
 		origin := math.floor(math.max(0, scene.frame.y - el.frame.height))
 		height := math.min(scene.frame.y + scene.frame.height, scene.frame.y + 2 * el.frame.height) - origin

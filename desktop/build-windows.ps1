@@ -59,6 +59,8 @@ try {
         Copy-Item "$PSScriptRoot/windows-ui/document_canvas_windows.*" "$module/windows"
         & git apply (Join-Path $PSScriptRoot 'ui-win32-document-canvas.patch')
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows document canvas.' }
+        & git apply (Join-Path $PSScriptRoot 'ui-win32-canvas-editor-bounds.patch')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows canvas editor bounds fix.' }
         & git apply (Join-Path $PSScriptRoot 'ui-win32-clip-backdrop.patch')
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows backdrop clipping fix.' }
 

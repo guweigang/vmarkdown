@@ -1,0 +1,37 @@
+--- a/windows/ui_windows.v
++++ b/windows/ui_windows.v
+@@ -1288,7 +1288,14 @@
+ fn windows_render_children(parent voidptr, children []Element, parent_key string, x_offset int, y_offset int, mut active map[string]bool) {
+ 	mut rendered := []voidptr{cap: children.len}
++	st := windows_state()
++	canvas_height := if parent_key in st.document_canvases {
++		int((st.node_frames[parent_key] or { Rect{} }).height)
++	} else {
++		0
++	}
+ 	for index, child in children {
+ 		key := reconciliation_child_key(parent_key, index, child)
+-		hwnd := windows_render_element(parent, child, key, parent_key, x_offset, y_offset, mut active)
++		child_offset := windows_canvas_editor_top(child.kind, child.frame, -y_offset, canvas_height) - int(child.frame.y)
++		hwnd := windows_render_element(parent, child, key, parent_key, x_offset, child_offset, mut active)
+ 		if hwnd != unsafe { nil } {
+ 			rendered << hwnd
+@@ -1984,4 +1991,9 @@
+ 	x_position := st.scroll_positions_x[scroll_key] or { 0 }
+ 	position := st.scroll_positions[scroll_key] or { 0 }
++	canvas_height := if scroll_key in st.document_canvases {
++		int((st.node_frames[scroll_key] or { Rect{} }).height)
++	} else {
++		0
++	}
+ 	for child_key, parent_key in st.node_parents {
+ 		if parent_key != scroll_key {
+@@ -1991,6 +2003,7 @@
+ 		frame := st.node_frames[child_key] or { continue }
+ 		kind := st.node_kinds[child_key] or { Kind.view }
++		top := windows_canvas_editor_top(kind, frame, position, canvas_height)
+ 		C.ui2_win_move_scrolled_widget(hwnd, windows_widget_kind(kind), int(frame.x) - x_position,
+-			int(frame.y) - position, int(frame.width), int(frame.height))
++			top, int(frame.width), int(frame.height))
+ 	}
+ 	C.ui2_win_invalidate_scroll(st.nodes[scroll_key] or { return })
