@@ -86,10 +86,16 @@ static inline void vmd_windows_title_bar(void *handle, bool dark) {
 		|| (contrast.dwFlags & HCF_HIGHCONTRASTON) == 0);
 	COLORREF caption = enabled ? RGB(32, 32, 32) : (COLORREF)0xffffffff;
 	COLORREF text = enabled ? RGB(245, 245, 245) : (COLORREF)0xffffffff;
-	DwmSetWindowAttribute(window, 20, &enabled, sizeof(enabled)); /* Immersive dark mode */
+	if (FAILED(DwmSetWindowAttribute(window, 20, &enabled, sizeof(enabled)))) {
+		DwmSetWindowAttribute(window, 19, &enabled, sizeof(enabled));
+	}
 	if (FAILED(DwmSetWindowAttribute(window, 35, &caption, sizeof(caption)))) {
 		SetWindowPos(window, NULL, 0, 0, 0, 0,
 			SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+		// Older DWM builds also cache the active and inactive caption surfaces.
+		BOOL active = GetActiveWindow() == window;
+		SendMessageW(window, WM_NCACTIVATE, !active, 0);
+		SendMessageW(window, WM_NCACTIVATE, active, 0);
 	}
 	DwmSetWindowAttribute(window, 36, &text, sizeof(text)); /* Caption text */
 	RedrawWindow(window, NULL, NULL, RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW | RDW_NOCHILDREN);
