@@ -272,7 +272,12 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 	// Mount the native controls around the scroll position.
 	app.preview_mount_y = app.preview_y
 	editor := app.visual_controls(lay, inset, frame, colors, decorations)
-	native_edit := app.mode == .edit && editor.any(it.id == app.visual_id())
+	mut native_edit := app.mode == .edit && editor.any(it.id == app.visual_id())
+	$if windows {
+		// The live field stays mounted during a drag, but the canvas paints
+		// its text so the two surfaces cannot present different frames.
+		native_edit = native_edit && !ui.windows_document_thumb_tracking(ui.text_view_scroll_id(preview_id))
+	}
 	mut active := ?ui.TextViewRange(none)
 	if native_edit {
 		if block := app.preview.visual_blocks[app.visual.active] {

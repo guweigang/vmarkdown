@@ -102,8 +102,11 @@ try {
         )
         foreach ($dependency in $archives) {
             $download = Join-Path $scratch $dependency.File
-            & curl.exe --fail --silent --show-error --location --retry 4 --retry-all-errors --connect-timeout 15 --max-time 60 "https://www.scintilla.org/$($dependency.File)" --output $download
-            if ($LASTEXITCODE -ne 0) { throw "Could not download the pinned Scintilla archive $($dependency.File)." }
+            & curl.exe --fail --silent --show-error --location --retry 1 --retry-all-errors --connect-timeout 15 --max-time 60 "https://www.scintilla.org/$($dependency.File)" --output $download
+            if ($LASTEXITCODE -ne 0) {
+                & curl.exe --fail --silent --show-error --location --retry 2 --retry-all-errors --connect-timeout 15 --max-time 60 "https://downloads.sourceforge.net/project/scintilla/SciTE/5.7.0/$($dependency.File)" --output $download
+                if ($LASTEXITCODE -ne 0) { throw "Could not download the pinned Scintilla archive $($dependency.File)." }
+            }
             if ((Get-FileHash -LiteralPath $download).Hash -ne $dependency.SHA256) {
                 throw "Scintilla checksum mismatch for $($dependency.File)."
             }

@@ -227,13 +227,19 @@ $if !ui_custom_rendering ? {
 		return keyed
 	}
 
-	// Keep the live editor mounted so its native focus and selection survive
-	// scrolling. Park it below the viewport when outside the visible range,
-	// where Win32 cannot wrap a large negative child coordinate into view.
-	fn windows_canvas_editor_top(kind Kind, frame Rect, position int, viewport_height int) int {
+	pub fn windows_document_thumb_tracking(id string) bool {
+		st := windows_state()
+		key := st.view_keys[id] or { return false }
+		return st.document_thumb_key == key
+	}
+
+	// Keep the live editor mounted while the canvas paints a thumb drag.
+	// Park off-screen editors too, to keep large Win32 child coordinates
+	// out of the visible rectangle.
+	fn windows_canvas_editor_top(kind Kind, frame Rect, position int, viewport_height int, tracking bool) int {
 		top := int(frame.y) - position
 		if viewport_height > 0 && kind in [.text_field, .text_area]
-			&& (top + int(frame.height) <= 0 || top >= viewport_height) {
+			&& (tracking || top + int(frame.height) <= 0 || top >= viewport_height) {
 			return viewport_height
 		}
 		return top
