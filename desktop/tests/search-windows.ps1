@@ -111,6 +111,13 @@ public static class SearchProbe {
     }
     [StructLayout(LayoutKind.Sequential)]
     struct Point { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    public static string Hit(int x, int y) {
+        var window = WindowFromPoint(new Point { X = x, Y = y });
+        var name = new StringBuilder(128);
+        GetClassName(window, name, name.Capacity);
+        return window + " " + name + " " + Text(window);
+    }
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr GetProp(IntPtr window, string name);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr window, ref Point point);
@@ -695,7 +702,14 @@ copy-code-check
         } 'The code copy button lost its native hit target.'
         $button = Get-SearchBounds $copy
         Set-Clipboard -Value 'previous clipboard contents'
-        Click-Screen ([int](($button.Left + $button.Right) / 2)) ([int](($button.Top + $button.Bottom) / 2))
+        $copyX = [int](($button.Left + $button.Right) / 2)
+        $copyY = [int](($button.Top + $button.Bottom) / 2)
+        Start-Sleep -Milliseconds 150
+        Write-Host "Code copy target $copy at ($copyX, $copyY), actual hit $([SearchProbe]::Hit($copyX, $copyY))"
+        Click-Screen $copyX $copyY
+        Start-Sleep -Milliseconds 180
+        $clipboard = [string](Get-Clipboard -Raw)
+        Write-Host "Code copy clipboard: <$clipboard>"
         [void](Wait-Until { ([string](Get-Clipboard -Raw)).TrimEnd() -eq 'copy-code-check' } 'The code copy control did not copy the block.')
         Write-Host 'PASS: Windows caption switches without resizing, tree background follows appearance, Read selection toolbar is opaque, clicking Underline paints a persisted mark, and the code icon copies.'
     } catch {
