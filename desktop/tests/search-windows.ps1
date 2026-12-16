@@ -121,7 +121,20 @@ public static class SearchProbe {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr GetProp(IntPtr window, string name);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr window, ref Point point);
-    public static Rect CanvasBounds(IntPtr root) {
+    [DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] public static extern IntPtr WindowStyle(IntPtr window, int index);
+    [StructLayout(LayoutKind.Sequential)] struct ScrollBar {
+        public uint Size;
+        public Rect Bounds;
+        public int Button, ThumbTop, ThumbBottom, Reserved;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst=6)] public uint[] State;
+    }
+    [DllImport("user32.dll")] static extern bool GetScrollBarInfo(IntPtr window, int id, ref ScrollBar scroll);
+    public static Rect VerticalBar(IntPtr window) {
+        var scroll = new ScrollBar { Size = (uint)Marshal.SizeOf<ScrollBar>() };
+        return GetScrollBarInfo(window, -5, ref scroll) && (scroll.State[0] & 0x18000) == 0
+            ? scroll.Bounds : new Rect();
+    }
+    public static IntPtr CanvasWindow(IntPtr root) {
         IntPtr viewport = IntPtr.Zero;
         EnumChildWindows(root, (window, data) => {
             if (!IsWindowVisible(window) || GetProp(window, "UI2DocumentPresentedOffset") == IntPtr.Zero)
@@ -129,6 +142,10 @@ public static class SearchProbe {
             viewport = window;
             return false;
         }, IntPtr.Zero);
+        return viewport;
+    }
+    public static Rect CanvasBounds(IntPtr root) {
+        IntPtr viewport = CanvasWindow(root);
         Point origin = new Point();
         if (viewport == IntPtr.Zero || !GetClientRect(viewport, out var area) ||
             !ClientToScreen(viewport, ref origin))
@@ -599,6 +616,36 @@ function Click-Screen([int]$X, [int]$Y) {
     [SearchProbe]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
 
+function Click-Control([IntPtr]$Handle) {
+    $rect = Get-SearchBounds $Handle
+    Click-Screen ([int](($rect.Left + $rect.Right) / 2)) ([int](($rect.Top + $rect.Bottom) / 2))
+}
+
+function Test-SidebarDrag($Root, [bool]$Left) {
+    $before = Get-SearchBounds ([SearchProbe]::CanvasWindow($Root))
+    $x = if ($Left) { $before.Left - 3 } else { $before.Right + 3 }
+    $y = $before.Top + 220
+    $direction = if ($Left) { 1 } else { -1 }
+    [void][SearchProbe]::SetCursorPos($x, $y)
+    [SearchProbe]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    try {
+        foreach ($step in @(10, 22, 34)) {
+            [void][SearchProbe]::SetCursorPos(($x + $direction * $step), $y)
+            Start-Sleep -Milliseconds 100
+            $frame = Get-SearchBounds ([SearchProbe]::CanvasWindow($Root))
+            if ($frame.Left -ne $before.Left -or $frame.Right -ne $before.Right) {
+                throw 'Resizing a sidebar reflowed the document while the pointer was still dragging.'
+            }
+        }
+    } finally {
+        [SearchProbe]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    }
+    [void](Wait-Until {
+        $after = Get-SearchBounds ([SearchProbe]::CanvasWindow($Root))
+        if ($Left) { $after.Left -eq $before.Left + 34 } else { $after.Right -eq $before.Right - 34 }
+    } "Sidebar width did not update on release (left=$Left).")
+}
+
 function Test-SelectionAppearance($Executable, $Scratch, $CaptureDirectory) {
     $profile = (New-Item -ItemType Directory "$Scratch/appearance-profile/vmd" -Force).Parent.FullName
     @{appearance='light'; language='en'} | ConvertTo-Json |
@@ -613,6 +660,10 @@ Chosen words for the underline check.
 copy-code-check
 ```
 '@ | Set-Content -LiteralPath $fixture -Encoding utf8NoBOM
+    1..650 | ForEach-Object {
+        if ($_ % 50 -eq 1) { "`n## Section $_" }
+        "`nParagraph $_ exercises the visible document viewport with enough text to wrap after dragging either sidebar."
+    } | Add-Content -LiteralPath $fixture -Encoding utf8NoBOM
     if ($CaptureDirectory) { New-Item -ItemType Directory -Force $CaptureDirectory | Out-Null }
     $proc = Start-Process $Executable -ArgumentList ('"' + $folder + '" "' + $fixture + '"') -Environment @{APPDATA=$profile} -PassThru
     try {
@@ -711,6 +762,53 @@ copy-code-check
         $clipboard = [string](Get-Clipboard -Raw)
         Write-Host "Code copy clipboard: <$clipboard>"
         [void](Wait-Until { ([string](Get-Clipboard -Raw)).TrimEnd() -eq 'copy-code-check' } 'The code copy control did not copy the block.')
+        $outline = Wait-Until { [SearchProbe]::Find($root, 'UI2Container', 'Outline', $true) } 'Missing Outline tab.'
+        Click-Control $outline
+        [void](Wait-Until { [SearchProbe]::Find($root, 'UI2Container', 'Section 1', $true) } 'The sidebar did not switch to Outline after marking.')
+        $review = Wait-Until { [SearchProbe]::Find($root, 'UI2Container', 'Review', $true) } 'Missing Review tab.'
+        Click-Control $review
+        [void](Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Locate', $true) } 'The sidebar did not reopen Review after marking.')
+
+        Test-SidebarDrag $root $true
+        Test-SidebarDrag $root $false
+        Save-AppearanceFrame $root $CaptureDirectory 'dark-resized-sidebars'
+
+        [Windows.Forms.SendKeys]::SendWait('^3')
+        $source = Wait-Until {
+            $scintilla = [SearchProbe]::Find($root, 'Scintilla', '')
+            if ($scintilla -ne [IntPtr]::Zero) { $scintilla }
+            else { [SearchProbe]::Find($root, 'Edit', 'Chosen words') }
+        } 'Cannot find the visible Source editor.'
+        [void](Wait-Until {
+            $bar = [SearchProbe]::VerticalBar($source)
+            $bar.Right -gt $bar.Left -and (Get-ScreenPixel ($bar.Left + 2) ($bar.Top + 150)) -eq 0x272727
+        } 'The dark Source scrollbar retained its light track.')
+        Save-AppearanceFrame $root $CaptureDirectory 'dark-source-scrollbar'
+        [Windows.Forms.SendKeys]::SendWait('^1')
+        $field = Wait-Until {
+            $canvas = [SearchProbe]::CanvasBounds($root)
+            if ($canvas.Right -le $canvas.Left) { return }
+            Click-Screen ($canvas.Left + 75) ($canvas.Top + 38)
+            [SearchProbe]::Find($root, 'Edit', 'Chosen words')
+        } 'Activating a rendered paragraph did not focus its native editor.'
+        if (([SearchProbe]::WindowStyle($field, -20).ToInt64() -band 0x200) -ne 0) {
+            throw 'The active rendered paragraph still has a native client-edge border.'
+        }
+        Save-AppearanceFrame $root $CaptureDirectory 'dark-active-paragraph'
+
+        [Windows.Forms.SendKeys]::SendWait('^t')
+        $empty = Wait-Until { [SearchProbe]::Find($root, 'Edit', '', $true) } 'The new blank Edit document did not start.'
+        if (([SearchProbe]::WindowStyle($empty, -20).ToInt64() -band 0x200) -ne 0) {
+            throw 'The blank Edit document still has a native client-edge border.'
+        }
+        Save-AppearanceFrame $root $CaptureDirectory 'dark-blank-editor'
+        if (![SearchProbe]::SetAppearance($root, 'Light')) { throw 'The light appearance menu was unavailable.' }
+        [void](Wait-Until {
+            (Get-ScreenPixel ($window.Left + 16) $treeY) -eq 0xf5f5f5 -and
+            (Get-ScreenPixel ($window.Left + 12) $treeY) -eq 0xf5f5f5
+        } 'Switching back to light left dark pixels in the directory panel or its margin.')
+        Save-AppearanceFrame $root $CaptureDirectory 'light-directory-caption'
+        Write-Host 'PASS: Both sidebar widths commit on release, the Source scrollbar follows dark appearance, rendered editors are borderless, and the directory repaints on return to light.'
         Write-Host 'PASS: Windows caption switches without resizing, tree background follows appearance, Read selection toolbar is opaque, clicking Underline paints a persisted mark, and the code icon copies.'
     } catch {
         if ($root -and !$proc.HasExited) {
