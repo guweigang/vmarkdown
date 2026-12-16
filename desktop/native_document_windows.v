@@ -17,8 +17,8 @@ $if desktop_native_document ? {
 	fn C.vmd_native_source_set(&char, bool)
 	fn C.vmd_native_source_length() int
 	fn C.vmd_native_source_text(int, &char)
-	fn C.vmd_native_source_color(int, int, int)
-	fn C.vmd_native_source_style(int, int, int)
+	fn C.vmd_native_source_color(int, int, int, bool, bool)
+	fn C.vmd_native_source_styles(int, &u8)
 	fn C.vmd_native_rich_set(&char, bool) bool
 	fn C.vmd_native_rich_length() int
 	fn C.vmd_native_rich_text(int, &u16)
@@ -202,34 +202,49 @@ $if desktop_native_document ? {
 		return true
 	}
 
+	// Style identity includes font traits. Markdown emphasis and strong text
+	// share the base foreground, so a color-only palette loses their styling.
+	struct WindowsSourceStyle {
+		color  u32
+		bold   bool
+		italic bool
+	}
+
 	fn color_windows_native_source() {
 		$if desktop_scintilla_source ? {
-			mut native := unsafe { windows_document }
-			if native.mode != .source || C.vmd_native_document_is_composing() {
+			native := unsafe { windows_document }
+			if native.mode != .source || C.vmd_native_document_is_composing()
+				|| native.text.len == 0 || native.text.len != C.vmd_native_source_length() {
 				return
 			}
-			editor_theme := ui.code_editor_theme(desktop_is_dark())
 			runs := ui.code_highlight_runs(ui.CodeHighlightConfig{
-				text:     native.text
-				language: .markdown
-				base:     ui.TextStyle{ color: native.theme.foreground, size: 15 }
-				theme:    editor_theme
+				text:      native.text
+				language:  .markdown
+				highlight: true
+				base:      ui.TextStyle{ color: native.theme.foreground, size: 15 }
+				theme:     ui.code_editor_theme(desktop_is_dark())
 			})
-			mut colors := map[u32]int{}
+			mut palette := []WindowsSourceStyle{}
+			mut styles := []u8{len: native.text.len}
 			mut start := 0
 			for run in runs {
-				color := run.style.color
-				style := if id := colors[color] {
-					id
-				} else {
-					id := colors.len + 40
-					colors[color] = id
-					C.vmd_native_source_color(id, windows_native_rgb(color), windows_native_rgb(native.theme.background))
-					id
+				appearance := WindowsSourceStyle{run.style.color, run.style.bold, run.style.italic}
+				mut position := palette.index(appearance)
+				if position < 0 {
+					position = palette.len
+					palette << appearance
+					// Scintilla reserves styles 32 through 39 for UI elements.
+					C.vmd_native_source_color(position + 40, windows_native_rgb(appearance.color),
+						windows_native_rgb(native.theme.background), appearance.bold, appearance.italic)
 				}
-				C.vmd_native_source_style(start, run.text.len, style)
-				start += run.text.len
+				style := u8(position + 40)
+				end := start + run.text.len
+				for offset in start .. end {
+					styles[offset] = style
+				}
+				start = end
 			}
+			C.vmd_native_source_styles(styles.len, styles.data)
 		}
 	}
 

@@ -299,16 +299,20 @@ static inline void vmd_native_source_text(int capacity, char *buffer) {
 	vmd_scintilla(SCI_GETTEXT, capacity, (LPARAM)buffer);
 }
 
-static inline void vmd_native_source_color(int style, int color, int background) {
+static inline void vmd_native_source_color(int style, int color, int background, bool bold, bool italic) {
 	vmd_scintilla(SCI_STYLESETFONT, style, (LPARAM)"Consolas");
 	vmd_scintilla(SCI_STYLESETSIZE, style, 11);
 	vmd_scintilla(SCI_STYLESETFORE, style, color);
 	vmd_scintilla(SCI_STYLESETBACK, style, background);
+	vmd_scintilla(SCI_STYLESETBOLD, style, bold);
+	vmd_scintilla(SCI_STYLESETITALIC, style, italic);
 }
 
-static inline void vmd_native_source_style(int start, int length, int style) {
-	vmd_scintilla(SCI_STARTSTYLING, start, 0);
-	vmd_scintilla(SCI_SETSTYLING, length, style);
+static inline void vmd_native_source_styles(int length, const unsigned char *styles) {
+	vmd_document_quiet++;
+	vmd_scintilla(SCI_STARTSTYLING, 0, 0);
+	vmd_scintilla(SCI_SETSTYLINGEX, length, (LPARAM)styles);
+	vmd_document_quiet--;
 }
 
 #endif

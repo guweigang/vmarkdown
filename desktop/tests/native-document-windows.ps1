@@ -17,11 +17,14 @@ public static class NativeDocumentProbe {
     [DllImport("user32.dll")] public static extern IntPtr GetWindowLongPtrW(IntPtr window, int index);
     [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message,
         IntPtr wparam, IntPtr lparam, uint flags, uint timeout, out IntPtr result);
-    public static int ScintillaPosition(IntPtr editor, uint message) {
-        if (SendMessageTimeoutW(editor, message, IntPtr.Zero, IntPtr.Zero, 2, 1000, out var result) == IntPtr.Zero) {
-            throw new Exception("Scintilla did not answer the position query");
+    public static int ScintillaValue(IntPtr editor, uint message, int argument) {
+        if (SendMessageTimeoutW(editor, message, new IntPtr(argument), IntPtr.Zero, 2, 1000, out var result) == IntPtr.Zero) {
+            throw new Exception("Scintilla did not answer the message " + message);
         }
         return result.ToInt32();
+    }
+    public static int ScintillaPosition(IntPtr editor, uint message) {
+        return ScintillaValue(editor, message, 0);
     }
     public static int VisibleEditorCount(IntPtr root) {
         int count = 0;
@@ -73,6 +76,9 @@ try {
     $binary = Join-Path $scratch 'VMarkdown-Desktop-windows-x64/VMarkdown-Desktop.exe'
     $fixture = Join-Path $scratch 'native-中文.md'
     $original = "# 中文🙂 heading`r`n`r`n| Left | Right |`r`n| --- | --- |`r`n| one | cell |`r`n"
+    if ($ScintillaSourceOnly) {
+        $original = $original.Replace('| Left', 'Plain **strong text** and *emphasis text*, with `snippet`.' + "`r`n`r`n| Left")
+    }
     [IO.File]::WriteAllText($fixture, $original, [Text.UTF8Encoding]::new($false))
     $profile = New-Item -ItemType Directory (Join-Path $scratch 'profile')
     $launch = '"' + $fixture + '"'
@@ -133,6 +139,29 @@ try {
     Press-Key '^3'
     Wait-Mode 'source'
     $source = Find-Editor 'Scintilla'
+    function Get-SourceStyle([string]$Needle) {
+        $position = $original.IndexOf($Needle, [StringComparison]::Ordinal)
+        if ($position -lt 0) { throw "Missing source-style fixture text: $Needle" }
+        $offset = [Text.Encoding]::UTF8.GetByteCount($original.Substring(0, $position))
+        return [NativeDocumentProbe]::ScintillaValue($source, 2010, $offset) # SCI_GETSTYLEAT
+    }
+
+    if ($ScintillaSourceOnly) {
+        $headingStyle = Get-SourceStyle 'heading'
+        $plainStyle = Get-SourceStyle 'Plain'
+        $codeStyle = Get-SourceStyle 'snippet'
+        $headingColor = [NativeDocumentProbe]::ScintillaValue($source, 2481, $headingStyle) # SCI_STYLEGETFORE
+        $plainColor = [NativeDocumentProbe]::ScintillaValue($source, 2481, $plainStyle)
+        $codeColor = [NativeDocumentProbe]::ScintillaValue($source, 2481, $codeStyle)
+        if ($headingColor -eq $plainColor -or $codeColor -eq $plainColor) {
+            throw 'Markdown headings and inline code did not receive distinct Source colors'
+        }
+        if ([NativeDocumentProbe]::ScintillaValue($source, 2483, (Get-SourceStyle 'strong text')) -ne 1 -or
+            [NativeDocumentProbe]::ScintillaValue($source, 2484, (Get-SourceStyle 'emphasis text')) -ne 1) {
+            throw 'Markdown strong text and emphasis did not receive bold and italic Source styles'
+        }
+        Write-Host 'PASS: Scintilla applies Markdown colors and font traits at UTF-8 byte offsets.'
+    }
     Send-Key 0x23 -Control -Extended
     Send-Key 0x26 -Extended
     Send-Key 0x23 -Extended
