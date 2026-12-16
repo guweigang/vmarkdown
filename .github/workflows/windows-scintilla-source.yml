@@ -3,7 +3,7 @@ name: Windows Scintilla Source
 on:
   workflow_dispatch:
   push:
-    branches: [codex/windows-scintilla-source]
+    branches: [codex/windows-scintilla-source, codex/windows-selection-appearance]
     paths: ['desktop/**', '.github/workflows/windows-scintilla-source.yml']
 
 permissions:

@@ -3,6 +3,7 @@ param(
     [string]$CaptureDirectory,
     [switch]$DocumentFlows,
     [switch]$ReviewPanel,
+    [switch]$SelectionAppearance,
     [switch]$MemoryBudget
 )
 $ErrorActionPreference = 'Stop'
@@ -32,6 +33,8 @@ public static class SearchProbe {
     [StructLayout(LayoutKind.Sequential)]
     public struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
     [DllImport("user32.dll")] static extern IntPtr GetMenu(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr GetSubMenu(IntPtr menu, int position);
@@ -557,6 +560,148 @@ function Test-ReviewPanel($Executable, $Scratch, $CaptureDirectory) {
     }
 }
 
+function Get-ScreenPixel([int]$X, [int]$Y) {
+    $image = [Drawing.Bitmap]::new(1, 1)
+    $graphics = [Drawing.Graphics]::FromImage($image)
+    try {
+        $graphics.CopyFromScreen($X, $Y, 0, 0, $image.Size)
+        return $image.GetPixel(0, 0).ToArgb() -band 0xffffff
+    } finally {
+        $graphics.Dispose()
+        $image.Dispose()
+    }
+}
+
+function Save-AppearanceFrame($Root, $Directory, $Name) {
+    if (!$Directory) { return }
+    $area = Get-SearchBounds $Root
+    $image = [Drawing.Bitmap]::new($area.Right - $area.Left, $area.Bottom - $area.Top)
+    $graphics = [Drawing.Graphics]::FromImage($image)
+    try {
+        $graphics.CopyFromScreen($area.Left, $area.Top, 0, 0, $image.Size)
+        $image.Save((Join-Path $Directory "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+    } finally {
+        $graphics.Dispose()
+        $image.Dispose()
+    }
+}
+
+function Click-Screen([int]$X, [int]$Y) {
+    [void][SearchProbe]::SetCursorPos($X, $Y)
+    [SearchProbe]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [SearchProbe]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+function Test-SelectionAppearance($Executable, $Scratch, $CaptureDirectory) {
+    $profile = (New-Item -ItemType Directory "$Scratch/appearance-profile/vmd" -Force).Parent.FullName
+    @{appearance='light'; language='en'} | ConvertTo-Json |
+        Set-Content "$profile/vmd/preferences.json" -Encoding utf8NoBOM
+    $folder = (New-Item -ItemType Directory "$Scratch/appearance-workspace").FullName
+    New-Item -ItemType Directory "$folder/Nested" | Out-Null
+    $fixture = Join-Path $folder 'Visual checks.md'
+    @'
+Chosen words for the underline check.
+
+```text
+copy-code-check
+```
+'@ | Set-Content -LiteralPath $fixture -Encoding utf8NoBOM
+    if ($CaptureDirectory) { New-Item -ItemType Directory -Force $CaptureDirectory | Out-Null }
+    $proc = Start-Process $Executable -ArgumentList ('"' + $folder + '" "' + $fixture + '"') -Environment @{APPDATA=$profile} -PassThru
+    try {
+        $root = Wait-Until {
+            $proc.Refresh()
+            if ($proc.MainWindowTitle.StartsWith('Visual checks.md')) { $proc.MainWindowHandle }
+        } 'The visual check document did not open.'
+        [void][SearchProbe]::SetForegroundWindow($root)
+        $canvas = Wait-Until {
+            $bounds = [SearchProbe]::CanvasBounds($root)
+            if ($bounds.Right -gt $bounds.Left) { $bounds }
+        } 'The document canvas did not start.'
+        $window = Get-SearchBounds $root
+        $titleX = [int](($window.Left + $window.Right) / 2)
+        $titleY = $window.Top + 16
+        $treeY = $canvas.Top + 155
+        [void](Wait-Until { (Get-ScreenPixel $titleX $titleY) -gt 0x808080 } 'The initial caption was not light.')
+        [void](Wait-Until {
+            (Get-ScreenPixel ($window.Left + 16) $treeY) -eq 0xf5f5f5
+        } 'The light directory panel did not paint its background.')
+        if (![SearchProbe]::SetAppearance($root, 'Dark')) { throw 'The dark appearance menu was unavailable.' }
+        [void](Wait-Until { (Get-ScreenPixel $titleX $titleY) -le 0x383838 } 'The caption did not turn dark before resizing.')
+        [void](Wait-Until {
+            (Get-ScreenPixel ($window.Left + 16) $treeY) -eq 0x272727 -and
+            (Get-ScreenPixel ($window.Left + 12) $treeY) -eq 0x272727
+        } 'The dark directory tree or its margin retained a light surface.')
+        $after = Get-SearchBounds $root
+        if ($after.Left -ne $window.Left -or $after.Top -ne $window.Top -or
+            $after.Right -ne $window.Right -or $after.Bottom -ne $window.Bottom) {
+            throw 'Changing appearance moved or resized the window.'
+        }
+        Save-AppearanceFrame $root $CaptureDirectory 'dark-directory-caption'
+
+        $canvas = [SearchProbe]::CanvasBounds($root)
+        $inset = [Math]::Min(42, [Math]::Max(8, ($canvas.Right - $canvas.Left) * 0.05))
+        $x = [int]($canvas.Left + $inset + 28)
+        $y = $canvas.Top + 38
+        [void][SearchProbe]::SetCursorPos($x, $y)
+        [SearchProbe]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+        try {
+            foreach ($delta in @(18, 40, 75, 104)) {
+                [void][SearchProbe]::SetCursorPos($x + $delta, $y)
+                Start-Sleep -Milliseconds 35
+            }
+        } finally {
+            [SearchProbe]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+        }
+        $underline = Wait-Until {
+            [SearchProbe]::Find($root, 'BUTTON', 'Underline (u)', $true)
+        } 'Selecting Read text did not show the Underline action.'
+        $button = Get-SearchBounds $underline
+        [void](Wait-Until {
+            (Get-ScreenPixel ($button.Left + 10) ($button.Top - 2)) -eq 0x373737
+        } 'The Read selection actions did not paint an opaque toolbar.')
+        Save-AppearanceFrame $root $CaptureDirectory 'dark-selection-actions'
+        Click-Screen ([int](($button.Left + $button.Right) / 2)) ([int](($button.Top + $button.Bottom) / 2))
+        [void](Wait-Until {
+            (Test-Path -LiteralPath "$fixture.review.json") -and (Get-Content -LiteralPath "$fixture.review.json" -Raw) -match 'underline'
+        } 'Clicking Underline did not save a review mark.')
+        [void](Wait-Until {
+            $box = [SearchProbe]::CanvasBounds($root)
+            $sample = [Drawing.Bitmap]::new(240, 35)
+            $graphics = [Drawing.Graphics]::FromImage($sample)
+            try {
+                $graphics.CopyFromScreen($box.Left + 20, $box.Top + 31, 0, 0, $sample.Size)
+                for ($line = 0; $line -lt $sample.Height; $line++) {
+                    $run = 0
+                    for ($col = 0; $col -lt $sample.Width; $col++) {
+                        if (($sample.GetPixel($col, $line).ToArgb() -band 0xffffff) -eq 0x8abaff) {
+                            $run++
+                            if ($run -ge 15) { return $true }
+                        } else { $run = 0 }
+                    }
+                }
+                return $false
+            } finally {
+                $graphics.Dispose()
+                $sample.Dispose()
+            }
+        } 'The saved underline did not paint a visible line in the Read canvas.')
+        Save-AppearanceFrame $root $CaptureDirectory 'dark-saved-underline'
+
+        $copy = Wait-Until {
+            [SearchProbe]::Find($root, 'UI2Container', 'Copy code', $true)
+        } 'The code copy button lost its native hit target.'
+        $button = Get-SearchBounds $copy
+        Set-Clipboard -Value 'previous clipboard contents'
+        Click-Screen ([int](($button.Left + $button.Right) / 2)) ([int](($button.Top + $button.Bottom) / 2))
+        [void](Wait-Until { ([string](Get-Clipboard -Raw)).TrimEnd() -eq 'copy-code-check' } 'The code copy control did not copy the block.')
+        Write-Host 'PASS: Windows caption switches without resizing, tree background follows appearance, Read selection toolbar is opaque, clicking Underline paints a persisted mark, and the code icon copies.'
+    } finally {
+        if (!$proc.HasExited) { Stop-Process -InputObject $proc -Force; $proc.WaitForExit() }
+        $proc.Dispose()
+    }
+}
+
 function Test-DocumentMemory($Executable, $Scratch) {
     $profile = (New-Item -ItemType Directory (Join-Path $Scratch 'memory-profile')).FullName
     $folder = (New-Item -ItemType Directory (Join-Path $Scratch 'memory-documents')).FullName
@@ -663,6 +808,10 @@ New-Item -ItemType Directory $scratch | Out-Null
 try {
     Expand-Archive -LiteralPath $Archive -DestinationPath "$scratch/extracted"
     $exe = "$scratch/extracted/VMarkdown-Desktop-windows-x64/VMarkdown-Desktop.exe"
+    if ($SelectionAppearance) {
+        Test-SelectionAppearance $exe $scratch $CaptureDirectory
+        return
+    }
     if ($MemoryBudget) {
         Test-DocumentMemory $exe $scratch
         return

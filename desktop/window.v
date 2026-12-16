@@ -310,6 +310,8 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 	}
 	$if macos {
 		text_config = ui.TextViewConfig{ ...text_config, align_line_baselines: app.mode == .edit }
+	} $else $if windows {
+		text_config = ui.TextViewConfig{ ...text_config, native_editor_range: active }
 	}
 	mut content := ui.rich_text_view(text_config) or {
 		return ui.label('', diagnostic(.preview_failed, err.msg()), frame, ui.TextStyle{ color: theme.foreground })
@@ -318,6 +320,7 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 		content = wire_preview_task_boxes(content, visible)
 	}
 	$if windows {
+		content = windows_code_copy_icons(content, theme)
 		if app.mode == .edit {
 			content = windows_edit_link_hits(content)
 		}
@@ -327,8 +330,10 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 			C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, update_visual_caret_rows)
 			app.queue_native_mode_focus()
 		}
-		if range := active {
-			content = hide_visual_glyphs(content, visible, range)
+		$if !windows {
+			if range := active {
+				content = hide_visual_glyphs(content, visible, range)
+			}
 		}
 	}
 	mut layers := []ui.Element{}

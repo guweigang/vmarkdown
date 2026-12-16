@@ -190,6 +190,29 @@ fn windows_chrome_button(id string, label string, symbol string, frame ui.Rect, 
 	}, label)
 }
 
+// Use one Windows glyph for the canvas copy button. Its native hit target
+// continues to use the original code-block action and accessibility label.
+fn windows_code_copy_icons(element ui.Element, theme ui.ComponentTheme) ui.Element {
+	if element.id.starts_with(preview_id + ':component:code:') && element.id.ends_with(':copy') {
+		copied := element.accessibility_value == 'Copied'
+		return ui.Element{
+			...element
+			children: [ui.label('', if copied { '\ue73e' } else { '\ue8c8' },
+				ui.rect(0, 0, element.frame.width, element.frame.height), ui.TextStyle{
+					font_family: 'Segoe MDL2 Assets'
+					size:        14
+					color:       if copied { theme.primary } else { theme.muted_foreground }
+					align:       .center
+					valign:      .middle
+				})]
+		}
+	}
+	if element.children.len == 0 {
+		return element
+	}
+	return ui.Element{ ...element, children: element.children.map(windows_code_copy_icons(it, theme)) }
+}
+
 // In Edit, a link uses the same pointer-to-caret mapping as adjacent text.
 fn windows_edit_link_hits(element ui.Element) ui.Element {
 	children := element.children.map(windows_edit_link_hits(it))

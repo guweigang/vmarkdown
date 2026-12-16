@@ -174,10 +174,13 @@ fn test_directory_selection_has_a_neutral_rounded_background() {
 	}
 	tree := ui.tree_view(pane.tree_config(228, 500, desktop_theme()))!
 	for dark in [false, true] {
-		styled := directory_tree_style(tree, dark)
+		theme := desktop_theme()
+		styled := directory_tree_style(tree, theme, dark)
 		row := styled.children[0].children.filter(it.accessibility_role == 'treeitem')[0]
 		assert row.id == ui.tree_view_row_action(directory_tree_id, '/design.md')
 		$if windows {
+			assert styled.box.bg == theme.muted && !styled.box.transparent
+			assert styled.children[0].box.bg == theme.muted && !styled.children[0].box.transparent
 			assert row.box.bg == windows_navigation_selection(dark)
 			assert row.box.radius == 4
 			assert row.children.last().frame.height == 16

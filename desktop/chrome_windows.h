@@ -80,11 +80,19 @@ static inline bool vmd_windows_confirm_discard(void *handle, const wchar_t *titl
 
 static inline void vmd_windows_title_bar(void *handle, bool dark) {
 	HWND window = (HWND)handle;
-	BOOL enabled = dark ? TRUE : FALSE;
-	if (window != NULL) {
-		/* DWMWA_USE_IMMERSIVE_DARK_MODE, including SDKs without the enum. */
-		DwmSetWindowAttribute(window, 20, &enabled, sizeof(enabled));
+	if (window == NULL) return;
+	HIGHCONTRASTW contrast = { sizeof(contrast) };
+	BOOL enabled = dark && (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0)
+		|| (contrast.dwFlags & HCF_HIGHCONTRASTON) == 0);
+	COLORREF caption = enabled ? RGB(32, 32, 32) : (COLORREF)0xffffffff;
+	COLORREF text = enabled ? RGB(245, 245, 245) : (COLORREF)0xffffffff;
+	DwmSetWindowAttribute(window, 20, &enabled, sizeof(enabled)); /* Immersive dark mode */
+	if (FAILED(DwmSetWindowAttribute(window, 35, &caption, sizeof(caption)))) {
+		SetWindowPos(window, NULL, 0, 0, 0, 0,
+			SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 	}
+	DwmSetWindowAttribute(window, 36, &text, sizeof(text)); /* Caption text */
+	RedrawWindow(window, NULL, NULL, RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW | RDW_NOCHILDREN);
 }
 
 static inline void vmd_windows_window_icon(void *handle) {

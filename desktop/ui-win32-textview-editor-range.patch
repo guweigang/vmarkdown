@@ -1,0 +1,20 @@
+--- a/core/component_textview.v
++++ b/core/component_textview.v
+@@ -245,4 +245,6 @@
+ 	scrollable bool
+ 	highlights []TextViewHighlight
++	// The native editor supplies the glyphs of this rendered range.
++	native_editor_range ?TextViewRange
+ 	// Streaming: text in the chunks fades in over fade_duration, unless the
+ 	// system asks for reduced motion. now (time.ticks()) is for tests.
+@@ -522,4 +524,10 @@
+ 			.text {
+ 				marks << b.highlight_boxes(item, ox, oy)
++				if range := b.config.native_editor_range {
++					if container == -1 && item.rendered_start >= range.start
++						&& item.rendered_end <= range.end {
++						continue
++					}
++				}
+ 				front << b.text(item, ox, oy)
+ 			}

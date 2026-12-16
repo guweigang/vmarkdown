@@ -230,7 +230,7 @@ fn directory_row_content(node ui.TreeViewNode, frame ui.Rect, selected bool) []u
 	]
 }
 
-fn directory_tree_style(tree ui.Element, dark bool) ui.Element {
+fn directory_tree_style(tree ui.Element, theme ui.ComponentTheme, dark bool) ui.Element {
 	mut groups := []ui.Element{cap: tree.children.len}
 	for group in tree.children {
 		mut rows := []ui.Element{cap: group.children.len}
@@ -242,7 +242,7 @@ fn directory_tree_style(tree ui.Element, dark bool) ui.Element {
 			}
 			$if windows {
 				mut children := row.children.clone()
-				children << windows_navigation_indicator(row.frame.height, desktop_theme().primary)
+				children << windows_navigation_indicator(row.frame.height, theme.primary)
 				rows << ui.Element{
 					...row
 					box:      ui.BoxStyle{ bg: windows_navigation_selection(dark), radius: 4 }
@@ -255,9 +255,17 @@ fn directory_tree_style(tree ui.Element, dark bool) ui.Element {
 				}
 			}
 		}
-		groups << ui.Element{ ...group, children: rows }
+		$if windows {
+			groups << ui.Element{ ...group, box: ui.BoxStyle{ bg: theme.muted }, children: rows }
+		} $else {
+			groups << ui.Element{ ...group, children: rows }
+		}
 	}
-	return ui.Element{ ...tree, children: groups }
+	$if windows {
+		return ui.Element{ ...tree, box: ui.BoxStyle{ bg: theme.muted }, children: groups }
+	} $else {
+		return ui.Element{ ...tree, children: groups }
+	}
 }
 
 fn (pane &DirectoryPane) panel(width f64, height f64, theme ui.ComponentTheme) ui.Element {
@@ -273,7 +281,7 @@ fn (pane &DirectoryPane) panel(width f64, height f64, theme ui.ComponentTheme) u
 			ui.rect(14, 48, width - 28, 24), ui.TextStyle{ color: theme.muted_foreground, size: 12 }),
 			err.msg())
 	}
-	contents << directory_tree_style(tree, desktop_is_dark())
+	contents << directory_tree_style(tree, theme, desktop_is_dark())
 	return ui.view('directory-panel', ui.rect(0, header_height, width, height),
 		ui.BoxStyle{ bg: theme.muted, border_right: 1, border_color: theme.border }, contents)
 }

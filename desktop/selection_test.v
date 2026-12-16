@@ -52,7 +52,9 @@ fn test_edit_hit_targets_span_each_wrapped_row_without_changing_read_targets() {
 	$if windows {
 		return // The Win32 document parent receives bubbled pointer events.
 	}
-	layout := ui.text_view_layout(ui.text_view_html('<p>First line with <b>formatted text</b> and enough words to wrap.</p>'), width: 180)
+	layout := ui.text_view_layout(ui.text_view_html('<p>First line with <b>formatted text</b> and enough words to wrap.</p>'),
+		width: 180
+	)
 	assert layout.lines.len > 1
 	edit := selection_targets(layout, 12, true)
 	assert edit.len == layout.lines.len
@@ -197,4 +199,23 @@ fn test_edit_underline_renders_only_the_selected_text() {
 	assert fills.all(it.frame.x >= layout.items[0].frame.x)
 	masked := underline_preview_layout(layout, app.preview.underlines, block.range, colors)
 	assert masked.items.len == layout.items.len
+}
+
+$if windows {
+	fn test_windows_canvas_suppresses_only_the_native_editors_glyphs() {
+		mut app := Desktop{ source: 'An **active** example.\n\nThe adjacent paragraph.' }
+		app.update_preview()!
+		layout := app.preview_layout(600)
+		active := app.preview.visual_blocks[0].range
+		config := ui.TextViewConfig{
+			id:     'masked-document'
+			frame:  ui.rect(0, 0, layout.width, layout.height)
+			layout: layout
+		}
+		full := ui.rich_text_view(config)!
+		assert full.children.any(it.kind == .label && it.text.contains('active'))
+		masked := ui.rich_text_view(ui.TextViewConfig{ ...config, native_editor_range: active })!
+		assert !masked.children.any(it.kind == .label && it.text.contains('active'))
+		assert masked.children.any(it.kind == .label && it.text.contains('adjacent'))
+	}
 }

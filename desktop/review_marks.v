@@ -109,7 +109,7 @@ fn review_deleted_text_runs(runs []ui.TextRun, start int, marks []ReviewDecorati
 			if left < right {
 				deleted := deletions.any(it.range.start <= left && it.range.end >= right)
 				result << ui.TextRun{
-					text: run.text[left - at..right - at]
+					text:  run.text[left - at..right - at]
 					style: if deleted {
 						ui.TextStyle{ ...run.style, color: review_deletion_accent(dark), strikethrough: true }
 					} else {
@@ -203,8 +203,15 @@ fn draw_review_marks(marks []ReviewDecoration, lay ui.TextViewLayout, inset f64,
 						math.max(1, end - start), 1), ui.BoxStyle{ bg: review_accent(.replacement, dark) }, [])
 				}
 			} else {
-				decorations << ui.view('', ui.rect(inset + start, line.baseline + 2,
-					math.max(1, end - start), 1.5), ui.BoxStyle{ bg: colors.link, radius: 1 }, [])
+				$if windows {
+					// The GDI canvas uses integer bounds. A rounded 1px shape
+					// can disappear when its corners consume the entire row.
+					decorations << ui.view('', ui.rect(inset + start, math.ceil(line.baseline + 2),
+						math.max(2, end - start), 2), ui.BoxStyle{ bg: review_accent(.underline, dark) }, [])
+				} $else {
+					decorations << ui.view('', ui.rect(inset + start, line.baseline + 2,
+						math.max(1, end - start), 1.5), ui.BoxStyle{ bg: colors.link, radius: 1 }, [])
+				}
 			}
 		}
 	}

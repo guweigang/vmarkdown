@@ -382,10 +382,21 @@ fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?
 	} else {
 		math.max(frame.y + 3, top - toolbar_height - 6)
 	}
-	background := ui.BoxStyle{ transparent: true }
-	mut buttons := [
-		ui.view('selection-actions-glass', ui.rect(0, 0, width, toolbar_height), background, []),
-	]
+	mut background := ui.BoxStyle{ transparent: true }
+	mut buttons := []ui.Element{}
+	$if windows {
+		background = ui.BoxStyle{
+			bg:            if desktop_is_dark() { u32(0x373737) } else { u32(0xf5f5f5) }
+			border_color:  if desktop_is_dark() { u32(0x737373) } else { u32(0x979797) }
+			border_left:   1
+			border_top:    1
+			border_right:  1
+			border_bottom: 1
+			radius:        6
+		}
+	} $else {
+		buttons << ui.view('selection-actions-glass', ui.rect(0, 0, width, toolbar_height), background, [])
+	}
 	format_target := app.selection_format_target(range)
 	mut button_x := 6.0
 	for index, action in actions {
