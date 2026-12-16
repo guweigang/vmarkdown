@@ -149,12 +149,19 @@ public static class WindowCapture {
         }, IntPtr.Zero);
         return count;
     }
-    public static void SwitchView(IntPtr window, string title) {
+    private static uint ViewCommand(IntPtr window, string title) {
         var menu = GetMenu(window);
         var view = GetSubMenu(menu, MenuPosition(menu, "View"));
         var index = MenuPosition(view, title);
-        if (index < 0) throw new InvalidOperationException("View menu item not found: " + title);
-        SendMessageW(window, 0x111, (UIntPtr)GetMenuItemID(view, index), IntPtr.Zero);
+        return index < 0 ? uint.MaxValue : GetMenuItemID(view, index);
+    }
+    public static bool HasView(IntPtr window, string title) {
+        return ViewCommand(window, title) != uint.MaxValue;
+    }
+    public static void SwitchView(IntPtr window, string title) {
+        var command = ViewCommand(window, title);
+        if (command == uint.MaxValue) throw new InvalidOperationException("View menu item not found: " + title);
+        SendMessageW(window, 0x111, (UIntPtr)command, IntPtr.Zero);
     }
     public static int ScrollTrackPosition(IntPtr window) { return VerticalScroll(window).Track; }
     public static IntPtr PointerWindow(int x, int y) { return WindowFromPoint(new Point {X = x, Y = y}); }
@@ -568,7 +575,8 @@ function Test-RapidDocumentScroll([string]$exe, [string]$workspace, [string]$fal
 
 function Test-CanvasEditInput([string]$exe, [string]$scratch) {
   $folder = (New-Item -ItemType Directory "$scratch/canvas-input").FullName
-  $profile = (New-Item -ItemType Directory "$folder/profile").FullName
+  $profile = (New-Item -ItemType Directory "$folder/profile/vmd" -Force).Parent.FullName
+  @{language='en'; appearance='light'} | ConvertTo-Json | Set-Content "$profile/vmd/preferences.json" -Encoding utf8NoBOM
   $fixture = Join-Path $folder 'Canvas Edit Check.md'
   @('# Canvas edit check', '', 'This [link](file://missing.md) keeps the document on the Markdown viewport.') |
     Set-Content $fixture -Encoding utf8NoBOM
@@ -581,8 +589,10 @@ function Test-CanvasEditInput([string]$exe, [string]$scratch) {
       if ($app.HasExited) { throw 'The canvas edit test app exited.' }
       $root = $app.MainWindowHandle
       $canvas = if ($root -ne [IntPtr]::Zero) { [WindowCapture]::DocumentCanvas($root) } else { [IntPtr]::Zero }
-    } until ($canvas -ne [IntPtr]::Zero -or [DateTime]::UtcNow -ge $deadline)
-    if ($canvas -eq [IntPtr]::Zero) { throw 'The edit fixture did not open in the document canvas.' }
+      $canEdit = $canvas -ne [IntPtr]::Zero -and
+        $app.MainWindowTitle.StartsWith('Canvas Edit Check.md') -and [WindowCapture]::HasView($root, 'Edit')
+    } until ($canEdit -or [DateTime]::UtcNow -ge $deadline)
+    if (!$canEdit) { throw 'The edit fixture did not open with a ready document canvas and Edit menu.' }
     [void][WindowCapture]::SetForegroundWindow($root)
     [WindowCapture]::SwitchView($root, 'Edit')
     $deadline = [DateTime]::UtcNow.AddSeconds(5)
