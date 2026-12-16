@@ -1,6 +1,6 @@
 --- a/windows/ui_windows.v
 +++ b/windows/ui_windows.v
-@@ -811,6 +811,27 @@
+@@ -811,6 +811,23 @@
  	C.ui2_win_invalidate(st.root)
  	// Content can move under a cursor that stays put.
  	windows_update_hover()
@@ -21,10 +21,6 @@
 +pub fn windows_on_rendered(callback TimerFn) {
 +	mut hook := unsafe { windows_render_hook }
 +	hook.callback = callback
-+}
-+
-+pub fn windows_native_view_handle(id string) voidptr {
-+	return windows_state().views[id] or { unsafe { nil } }
  }
  
  pub fn windows_set_dark_scrollbars(dark bool) {

@@ -19,6 +19,10 @@ $if !ui_custom_rendering ? {
 	fn C.ui2_document_load_image(&u16) voidptr
 	fn C.ui2_document_dispose_image(voidptr)
 
+	pub fn windows_native_view_handle(id string) voidptr {
+		return windows_state().views[id] or { unsafe { nil } }
+	}
+
 	const windows_canvas_scene_key = 'ui.windows.document.scene'
 	const windows_canvas_hit_prefix = 'ui.windows.document.hit:'
 	const windows_canvas_font_limit = 256
