@@ -107,7 +107,15 @@ static LRESULT CALLBACK vmd_native_document_editor_proc(HWND window, UINT messag
 	(void)id;
 	(void)data;
 	if (message == WM_PAINT || message == WM_NCPAINT || message == WM_VSCROLL ||
-		message == WM_HSCROLL || message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL) {
+		message == WM_HSCROLL || message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL ||
+		message == WM_NCMOUSEMOVE || message == WM_NCMOUSELEAVE ||
+		message == WM_NCLBUTTONDOWN || message == WM_NCLBUTTONUP ||
+		message == WM_WINDOWPOSCHANGED || message == WM_SHOWWINDOW ||
+		message == WM_CAPTURECHANGED || message == WM_CANCELMODE) {
+		if (message == WM_NCMOUSEMOVE) {
+			TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE | TME_NONCLIENT, window, 0};
+			TrackMouseEvent(&track);
+		}
 		LRESULT result = DefSubclassProc(window, message, wparam, lparam);
 		if (IsWindow(window)) vmd_document_paint_scrollbars(window);
 		return result;
@@ -249,6 +257,7 @@ static inline bool vmd_native_document_bind(void *host, int mode, bool read_only
 		SetWindowPos(target, NULL, 0, 0, client.right, client.bottom,
 			SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 		InvalidateRect(window, NULL, TRUE);
+		vmd_document_paint_scrollbars(target);
 	}
 	vmd_document_quiet--;
 	return true;

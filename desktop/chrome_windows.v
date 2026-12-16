@@ -226,6 +226,49 @@ fn windows_desktop_theme(base ui.ComponentTheme, dark bool) ui.ComponentTheme {
 	}
 }
 
+// The title and list each paint their full width in the same renderer. The
+// native tree controls carry only hit testing and accessibility.
+fn windows_directory_panel(width f64, height f64, offset f64, tree ui.Element, header []ui.Element, theme ui.ComponentTheme) ui.Element {
+	title_height := math.min(tree.frame.y, height)
+	list_height := math.max(0, height - title_height)
+	inner_width := math.max(0, width - 1)
+	scroll_id := ui.tree_view_scroll_id(directory_tree_id)
+	mut rows := []ui.Element{}
+	mut extent := list_height
+	if tree.kind == .label {
+		rows << ui.Element{
+			...tree
+			frame: ui.rect(tree.frame.x, 4, tree.frame.width, tree.frame.height)
+		}
+	}
+	for group in tree.children {
+		x := tree.frame.x + group.frame.x
+		y := tree.frame.y + group.frame.y - title_height
+		if group.kind in [.view, .scroll] {
+			for child in group.children {
+				if group.kind == .scroll {
+					extent = math.max(extent, y + child.frame.y + child.frame.height + 6)
+				}
+				rows << ui.Element{
+					...child
+					frame: ui.rect(x + child.frame.x, y + child.frame.y, child.frame.width, child.frame.height)
+				}
+			}
+		} else {
+			rows << ui.Element{ ...group, frame: ui.rect(x, y, group.frame.width, group.frame.height) }
+		}
+	}
+	title := ui.windows_document_scroll('directory-header', ui.rect(0, 0, inner_width, title_height),
+		theme.muted, title_height, 0, '', header, [])
+	list := ui.windows_document_scroll(scroll_id, ui.rect(0, title_height, inner_width, list_height),
+		theme.muted, extent, if extent > list_height { offset } else { 0 }, '', rows, [])
+	return ui.view('directory-panel', ui.rect(0, header_height, width, height),
+		ui.BoxStyle{ bg: theme.muted, border_right: 1, border_color: theme.border }, [
+			ui.Element{ ...title, scroll_mode: .vertical_only },
+			ui.Element{ ...list, scroll_mode: .vertical_only, accessibility_role: tree.accessibility_role, accessibility_label: tree.accessibility_label },
+		])
+}
+
 fn windows_navigation_selection(dark bool) u32 {
 	return if dark { u32(0x363636) } else { u32(0xe8e8e8) }
 }

@@ -11,7 +11,7 @@ $if !ui_custom_rendering ? {
 		C.ui2_document_paint_scrollbars(window)
 	}
 	fn C.ui2_win_canvas_dpi(voidptr) u32
-	fn C.ui2_document_paint(voidptr, u32, u64, fn (voidptr, voidptr, int, int) int)
+	fn C.ui2_document_paint(voidptr, u32, u64, int, fn (voidptr, voidptr, int, int) int)
 	fn C.ui2_document_push_clip(voidptr, int, int, int, int) int
 	fn C.ui2_document_pop_clip(voidptr, int)
 	fn C.ui2_document_box(voidptr, int, int, int, int, u32, f64, int, f64, u32, f64, f64, f64, f64, &C.ui2_win_shape)

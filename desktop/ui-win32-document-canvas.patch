@@ -136,7 +136,7 @@
  				return C.ui2_win_default_proc(hwnd, message, wparam, lparam)
 +			}
 +			if scene := st.document_canvases[key] {
-+				C.ui2_document_paint(hwnd, scene.box.bg, st.document_scene_revision[key] or { 0 }, windows_draw_canvas)
++				C.ui2_document_paint(hwnd, scene.box.bg, st.document_scene_revision[key] or { 0 }, windows_bool(scene.action_id != ''), windows_draw_canvas)
 +				return 0
  			}
  			kind := st.node_kinds[key] or { Kind.screen }

@@ -261,17 +261,9 @@ fn directory_tree_style(tree ui.Element, theme ui.ComponentTheme, dark bool) ui.
 				}
 			}
 		}
-		$if windows {
-			groups << ui.Element{ ...group, box: ui.BoxStyle{ bg: theme.muted }, children: rows }
-		} $else {
-			groups << ui.Element{ ...group, children: rows }
-		}
+		groups << ui.Element{ ...group, children: rows }
 	}
-	$if windows {
-		return ui.Element{ ...tree, box: ui.BoxStyle{ bg: theme.muted }, children: groups }
-	} $else {
-		return ui.Element{ ...tree, children: groups }
-	}
+	return ui.Element{ ...tree, children: groups }
 }
 
 fn (pane &DirectoryPane) panel(width f64, height f64, theme ui.ComponentTheme) ui.Element {
@@ -287,7 +279,11 @@ fn (pane &DirectoryPane) panel(width f64, height f64, theme ui.ComponentTheme) u
 			ui.rect(14, 48, width - 28, 24), ui.TextStyle{ color: theme.muted_foreground, size: 12 }),
 			err.msg())
 	}
-	contents << directory_tree_style(tree, theme, desktop_is_dark())
+	styled := directory_tree_style(tree, theme, desktop_is_dark())
+	$if windows {
+		return windows_directory_panel(width, height, pane.offset, styled, contents, theme)
+	}
+	contents << styled
 	return ui.view('directory-panel', ui.rect(0, header_height, width, height),
 		ui.BoxStyle{ bg: theme.muted, border_right: 1, border_color: theme.border }, contents)
 }

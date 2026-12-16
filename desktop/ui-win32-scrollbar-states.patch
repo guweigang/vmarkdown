@@ -1,0 +1,53 @@
+--- a/windows/native_helpers_windows.h
++++ b/windows/native_helpers_windows.h
+@@ -342,6 +342,26 @@
+ #define UI2_DOCUMENT_EDIT_BACKDROP L"UI2DocumentEditBackdrop"
+ static inline void ui2_win_paint_dark_scrollbars(HWND window);
+
++// Win32 repaints scrollbars in non-client mouse and window-position handling
++// as well as WM_NCPAINT. Reapply the palette before returning from each.
++static inline int ui2_win_scrollbar_repaint_message(HWND window, UINT message) {
++	switch (message) {
++	case WM_NCMOUSEMOVE: {
++		TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE | TME_NONCLIENT, window, 0};
++		TrackMouseEvent(&track);
++		return 1;
++	}
++	case WM_NCPAINT: case WM_NCMOUSELEAVE:
++	case WM_NCLBUTTONDOWN: case WM_NCLBUTTONUP:
++	case WM_VSCROLL: case WM_HSCROLL:
++	case WM_WINDOWPOSCHANGED: case WM_SHOWWINDOW:
++	case WM_CAPTURECHANGED: case WM_CANCELMODE:
++		return 1;
++	default:
++		return 0;
++	}
++}
++
+ static LRESULT CALLBACK ui2_win_control_subclass(HWND hwnd, UINT message, WPARAM wparam,
+ 		LPARAM lparam, UINT_PTR subclass_id, DWORD_PTR reference_data) {
+ 	(void)subclass_id;
+@@ -439,8 +459,7 @@
+ 			parent = GetParent(parent);
+ 		}
+ 	}
+-	if (reference_data == UI2_WIN_TEXT_AREA &&
+-		(message == WM_NCPAINT || message == WM_VSCROLL || message == WM_HSCROLL)) {
++	if (reference_data == UI2_WIN_TEXT_AREA && ui2_win_scrollbar_repaint_message(hwnd, message)) {
+ 		LRESULT result = DefSubclassProc(hwnd, message, wparam, lparam);
+ 		if (IsWindow(hwnd)) ui2_win_paint_dark_scrollbars(hwnd);
+ 		return result;
+@@ -542,6 +561,13 @@
+ 	if (message == WM_NCPAINT && ui2_win_dark_scrollbars) {
+ 		LRESULT result = DefWindowProcW(hwnd, message, wparam, lparam);
+ 		ui2_win_paint_dark_scrollbars(hwnd);
++		return result;
++	}
++	if (ui2_win_dark_scrollbars && (GetWindowLongPtrW(hwnd, GWL_STYLE) & (WS_VSCROLL | WS_HSCROLL)) &&
++		message != WM_VSCROLL && message != WM_HSCROLL &&
++		ui2_win_scrollbar_repaint_message(hwnd, message)) {
++		LRESULT result = (LRESULT)ui2_windows_window_proc(hwnd, message, (uintptr_t)wparam, (intptr_t)lparam);
++		if (IsWindow(hwnd)) ui2_win_paint_dark_scrollbars(hwnd);
+ 		return result;
+ 	}
+ 	if (message == WM_GETOBJECT && ui2_win_is_accessible_button(hwnd)

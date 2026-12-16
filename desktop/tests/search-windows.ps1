@@ -144,6 +144,11 @@ public static class SearchProbe {
         }, IntPtr.Zero);
         return viewport;
     }
+    public static Rect ClientBounds(IntPtr window) {
+        Point origin = new Point();
+        if (!GetClientRect(window, out var area) || !ClientToScreen(window, ref origin)) return new Rect();
+        return new Rect { Left = origin.X, Top = origin.Y, Right = origin.X + area.Right, Bottom = origin.Y + area.Bottom };
+    }
     public static Rect CanvasBounds(IntPtr root) {
         IntPtr viewport = CanvasWindow(root);
         Point origin = new Point();
@@ -646,13 +651,68 @@ function Test-SidebarDrag($Root, [bool]$Left) {
     } "Sidebar width did not update on release (left=$Left).")
 }
 
+function Assert-DirectorySurface($Root, [bool]$Dark) {
+    $window = [SearchProbe]::ClientBounds($Root)
+    $canvas = Get-SearchBounds ([SearchProbe]::CanvasWindow($Root))
+    $color = if ($Dark) { 0x272727 } else { 0xf5f5f5 }
+    $xPositions = @(($window.Left + 2), ($window.Left + 6))
+    # The sampled strips cross the title, the title/list seam and occupied rows.
+    foreach ($xPos in $xPositions) {
+        foreach ($dy in @(2, 8, 28, 38, 43, 47, 59, 104, 155, 205, 305, 475)) {
+            if ((Get-ScreenPixel $xPos ($canvas.Top + $dy)) -ne $color) { return $false }
+        }
+    }
+    return $true
+}
+
+function Test-SourceScrollAppearance($Root, [IntPtr]$Source, $CaptureDirectory) {
+    $bar = Wait-Until {
+        $bounds = [SearchProbe]::VerticalBar($Source)
+        if ($bounds.Right -gt $bounds.Left) { $bounds }
+    } 'The Source vertical scrollbar did not appear.'
+    $trackX = $bar.Left + 2
+    $trackY = $bar.Top + 150
+    [void](Wait-Until {
+        (Get-ScreenPixel $trackX $trackY) -eq 0x272727
+    } 'The Source scrollbar was light before the first wheel event.')
+    Save-AppearanceFrame $Root $CaptureDirectory 'dark-source-scrollbar-initial'
+
+    [void][SearchProbe]::SetCursorPos([int](($bar.Left + $bar.Right) / 2), $trackY)
+    foreach ($sample in 1..8) {
+        Start-Sleep -Milliseconds 50
+        if ((Get-ScreenPixel $trackX $trackY) -ne 0x272727) {
+            throw 'Hovering the Source scrollbar restored the light track.'
+        }
+    }
+    Save-AppearanceFrame $Root $CaptureDirectory 'dark-source-scrollbar-hover'
+
+    $sourceBounds = Get-SearchBounds $Source
+    [void][SearchProbe]::SetCursorPos(($sourceBounds.Left + 90), ($sourceBounds.Top + 60))
+    [SearchProbe]::mouse_event(0x0800, 0, 0, 4294967176, [UIntPtr]::Zero)
+    [void](Wait-Until {
+        (Get-ScreenPixel $trackX $trackY) -eq 0x272727
+    } 'Scrolling Source with the wheel changed its dark scrollbar.')
+
+    if (![SearchProbe]::SetAppearance($Root, 'Light')) { throw 'The light appearance menu was unavailable.' }
+    [void](Wait-Until { (Get-ScreenPixel $trackX $trackY) -gt 0x808080 } 'The Source scrollbar did not return to light.')
+    [void][SearchProbe]::SetCursorPos([int](($bar.Left + $bar.Right) / 2), $trackY)
+    Start-Sleep -Milliseconds 300
+    if ((Get-ScreenPixel $trackX $trackY) -le 0x808080) { throw 'Hovering the light scrollbar darkened its track.' }
+    Save-AppearanceFrame $Root $CaptureDirectory 'light-source-scrollbar-hover'
+    if (![SearchProbe]::SetAppearance($Root, 'Dark')) { throw 'The dark appearance menu was unavailable.' }
+    [void](Wait-Until { (Get-ScreenPixel $trackX $trackY) -eq 0x272727 } 'The Source scrollbar did not switch back to dark.')
+}
+
 function Test-SelectionAppearance($Executable, $Scratch, $CaptureDirectory) {
     $profile = (New-Item -ItemType Directory "$Scratch/appearance-profile/vmd" -Force).Parent.FullName
     @{appearance='light'; language='en'} | ConvertTo-Json |
         Set-Content "$profile/vmd/preferences.json" -Encoding utf8NoBOM
     $folder = (New-Item -ItemType Directory "$Scratch/appearance-workspace").FullName
-    New-Item -ItemType Directory "$folder/Nested" | Out-Null
-    $fixture = Join-Path $folder 'Visual checks.md'
+    $nested = (New-Item -ItemType Directory "$folder/Nested/Level two/Level three" -Force).FullName
+    1..55 | ForEach-Object {
+        Set-Content -LiteralPath (Join-Path $nested ("Workspace-{0:D2}.md" -f $_)) -Value '# Sample' -Encoding utf8NoBOM
+    }
+    $fixture = Join-Path $nested 'Visual checks.md'
     @'
 Chosen words for the underline check.
 
@@ -679,17 +739,21 @@ copy-code-check
         $window = Get-SearchBounds $root
         $titleX = [int](($window.Left + $window.Right) / 2)
         $titleY = $window.Top + 16
-        $treeY = $canvas.Top + 155
         [void](Wait-Until { (Get-ScreenPixel $titleX $titleY) -gt 0x808080 } 'The initial caption was not light.')
-        [void](Wait-Until {
-            (Get-ScreenPixel ($window.Left + 16) $treeY) -eq 0xf5f5f5
-        } 'The light directory panel did not paint its background.')
+        [void](Wait-Until { Assert-DirectorySurface $root $false } 'The light tree title, seam or margin retained another surface.')
+        $selected = Wait-Until { [SearchProbe]::Find($root, 'UI2Container', 'Visual checks.md', $true) } 'The tree did not expand and show the opened document.'
+        $row = Get-SearchBounds $selected
+        [void](Wait-Until { (Get-ScreenPixel ($row.Left + 2) ($row.Top + 12)) -eq 0x005fb8 } 'The file in the expanded tree was not selected in light appearance.')
         if (![SearchProbe]::SetAppearance($root, 'Dark')) { throw 'The dark appearance menu was unavailable.' }
         [void](Wait-Until { (Get-ScreenPixel $titleX $titleY) -le 0x383838 } 'The caption did not turn dark before resizing.')
-        [void](Wait-Until {
-            (Get-ScreenPixel ($window.Left + 16) $treeY) -eq 0x272727 -and
-            (Get-ScreenPixel ($window.Left + 12) $treeY) -eq 0x272727
-        } 'The dark directory tree or its margin retained a light surface.')
+        [void](Wait-Until { Assert-DirectorySurface $root $true } 'The dark tree title, seam or margin retained a light surface.')
+        [void](Wait-Until { (Get-ScreenPixel ($row.Left + 2) ($row.Top + 12)) -eq 0x60cdff } 'The expanded tree selection retained the light accent.')
+        if (![SearchProbe]::SetAppearance($root, 'Light')) { throw 'The light appearance menu was unavailable.' }
+        [void](Wait-Until { Assert-DirectorySurface $root $false } 'Switching back to light left dark strips in the expanded tree.')
+        [void](Wait-Until { (Get-ScreenPixel ($row.Left + 2) ($row.Top + 12)) -eq 0x005fb8 } 'Switching back to light left the dark selection accent.')
+        Save-AppearanceFrame $root $CaptureDirectory 'light-expanded-tree'
+        if (![SearchProbe]::SetAppearance($root, 'Dark')) { throw 'The dark appearance menu was unavailable.' }
+        [void](Wait-Until { Assert-DirectorySurface $root $true } 'The expanded tree did not repaint on a second dark switch.')
         $after = Get-SearchBounds $root
         if ($after.Left -ne $window.Left -or $after.Top -ne $window.Top -or
             $after.Right -ne $window.Right -or $after.Bottom -ne $window.Bottom) {
@@ -784,11 +848,7 @@ copy-code-check
         [void](Wait-Until {
             [SearchProbe]::Text($source).Replace("`r`n", "`n").StartsWith($expectedSourcePrefix)
         } 'The Source editor did not preserve the original paragraph and fence line breaks.')
-        [void](Wait-Until {
-            $bar = [SearchProbe]::VerticalBar($source)
-            $bar.Right -gt $bar.Left -and (Get-ScreenPixel ($bar.Left + 2) ($bar.Top + 150)) -eq 0x272727
-        } 'The dark Source scrollbar retained its light track.')
-        Save-AppearanceFrame $root $CaptureDirectory 'dark-source-scrollbar'
+        Test-SourceScrollAppearance $root $source $CaptureDirectory
         [Windows.Forms.SendKeys]::SendWait('^1')
         $field = Wait-Until {
             $canvas = [SearchProbe]::CanvasBounds($root)
@@ -808,10 +868,7 @@ copy-code-check
         }
         Save-AppearanceFrame $root $CaptureDirectory 'dark-blank-editor'
         if (![SearchProbe]::SetAppearance($root, 'Light')) { throw 'The light appearance menu was unavailable.' }
-        [void](Wait-Until {
-            (Get-ScreenPixel ($window.Left + 16) $treeY) -eq 0xf5f5f5 -and
-            (Get-ScreenPixel ($window.Left + 12) $treeY) -eq 0xf5f5f5
-        } 'Switching back to light left dark pixels in the directory panel or its margin.')
+        [void](Wait-Until { Assert-DirectorySurface $root $false } 'The directory pane retained dark strips after opening a new tab.')
         Save-AppearanceFrame $root $CaptureDirectory 'light-directory-caption'
         Write-Host 'PASS: Both sidebar widths commit on release, the Source scrollbar follows dark appearance, rendered editors are borderless, and the directory repaints on return to light.'
         Write-Host 'PASS: Windows caption switches without resizing, tree background follows appearance, Read selection toolbar is opaque, clicking Underline paints a persisted mark, and the code icon copies.'

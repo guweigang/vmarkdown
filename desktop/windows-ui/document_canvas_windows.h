@@ -63,7 +63,8 @@ static inline intptr_t ui2_document_edit_colors(void *window, void *paint,
 	return (intptr_t)brush;
 }
 
-static inline void ui2_document_paint(void *window, unsigned int background, unsigned long long revision, ui2_document_draw_fn draw) {
+static inline void ui2_document_paint(void *window, unsigned int background,
+		unsigned long long revision, int document, ui2_document_draw_fn draw) {
 	HWND hwnd = (HWND)window;
 	PAINTSTRUCT paint;
 	HDC target = BeginPaint(hwnd, &paint);
@@ -101,7 +102,7 @@ static inline void ui2_document_paint(void *window, unsigned int background, uns
 		if (buffer != NULL) DeleteDC(buffer);
 		EndPaint(hwnd, &paint);
 		ui2_win_paint_dark_scrollbars(hwnd);
-		if (presented && document_offset >= 0) {
+		if (document && presented && document_offset >= 0) {
 			SetPropW(hwnd, L"UI2DocumentPresentedOffset", (HANDLE)(INT_PTR)(document_offset + 1));
 			SetPropW(hwnd, L"UI2DocumentPresentedScene", (HANDLE)(UINT_PTR)revision);
 		}
