@@ -16,6 +16,11 @@ using System.Runtime.InteropServices;
 
 public static class SearchProbe {
     [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr process, uint flags);
+    [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW")] static extern IntPtr SendMessageTimeout(
+        IntPtr window, uint message, IntPtr wparam, IntPtr lparam, uint flags, uint timeout, out IntPtr result);
+    public static bool Responsive(IntPtr window) {
+        return SendMessageTimeout(window, 0, IntPtr.Zero, IntPtr.Zero, 2, 1000, out _) != IntPtr.Zero;
+    }
     public delegate bool ChildCallback(IntPtr window, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window, ChildCallback callback, IntPtr data);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
@@ -923,6 +928,33 @@ copy-code-check
             }
         } 'The saved underline did not paint a visible line in the Read canvas.')
         Save-AppearanceFrame $root $CaptureDirectory 'dark-saved-underline'
+
+        $canvas = [SearchProbe]::CanvasBounds($root)
+        $x = [int]($canvas.Left + $inset + 28)
+        $y = $canvas.Top + 38
+        [void][SearchProbe]::SetCursorPos($x, $y)
+        [SearchProbe]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+        try {
+            foreach ($delta in @(18, 40, 75, 104)) {
+                [void][SearchProbe]::SetCursorPos($x + $delta, $y)
+                Start-Sleep -Milliseconds 35
+            }
+        } finally {
+            [SearchProbe]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+        }
+        $block = Wait-Until {
+            [SearchProbe]::Find($root, 'BUTTON', 'Mark Block (b)', $true)
+        } 'The selection did not expose Mark Block.'
+        Click-Control $block
+        [void](Wait-Until { [SearchProbe]::Responsive($root) } 'Mark Block stopped the Win32 message loop.')
+        $mark = Wait-Until {
+            $entries = (Get-Content -LiteralPath "$fixture.review.json" -Raw | ConvertFrom-Json).entries
+            $entries | Where-Object { $_.kind -in @(3, 'block_mark') -and $_.anchor.exact -eq 'Chosen words for the underline check.' }
+        } 'Mark Block did not save the full paragraph.'
+        [void](Wait-Until {
+            [SearchProbe]::Find($root, 'STATIC', 'Mark Block', $true)
+        } 'The block mark did not appear in the Review panel.')
+        Save-AppearanceFrame $root $CaptureDirectory 'dark-saved-block-mark'
 
         $copy = Wait-Until {
             [SearchProbe]::Find($root, 'UI2Container', 'Copy code', $true)
