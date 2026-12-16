@@ -141,13 +141,6 @@ fn (mut window DesktopWindow) review_action(action string) bool {
 		return true
 	}
 	if app.path == '' {
-		$if windows {
-			if action in ['review:underline', 'review:block-mark'] {
-				app.set_status(.review_record_failed, tr(.review_save_first))
-				ui.request_refresh()
-				return true
-			}
-		}
 		ui.alert(tr(.review_title), tr(.review_save_first))
 		return true
 	}
@@ -206,9 +199,7 @@ fn (mut window DesktopWindow) review_action(action string) bool {
 	}
 	$if windows {
 		if action in ['review:underline', 'review:block-mark'] {
-			// The inspector and document were invalidated by select_review_section.
-			// Paint after the native button dispatch has unwound.
-			ui.request_refresh()
+			windows_complete_frame()
 			return true
 		}
 	}
@@ -588,20 +579,12 @@ fn review_card_diff(before string, after string, frame ui.Rect, theme ui.Compone
 	diff_frame := ui.rect(frame.x, frame.y, frame.width, y + 4)
 	$if windows {
 		palette := windows_review_palette(dark)
-		return ui.view('review-diff', diff_frame, windows_panel_box(palette.recess, palette.border, 4), children)
+		return ui.Element{
+			...ui.view('', diff_frame, windows_panel_box(palette.recess, palette.border, 4), children)
+			key: 'review-diff'
+		}
 	}
 	return ui.view('', diff_frame, ui.BoxStyle{ bg: theme.background, opacity: 0.55, radius: 7 }, children)
-}
-
-// A review anchor can cover several large blocks. Keep native single-line labels
-// and their tooltips bounded while retaining the full anchor for navigation.
-fn review_mark_excerpt(text string) string {
-	mut end := math.min(text.len, 240)
-	for end < text.len && (text[end] & 0xc0) == 0x80 {
-		end--
-	}
-	excerpt := text[..end].replace('\r\n', '\n').replace('\r', '\n').replace('\n', ' ')
-	return if end < text.len { excerpt + '…' } else { excerpt }
 }
 
 fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme) ui.Element {
@@ -658,8 +641,10 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 		metadata_height := $if windows { 18.0 } $else { 14.0 }
 		mut children := []ui.Element{}
 		$if windows {
-			children << ui.view('review-icon-background', ui.rect(8, 6, 23, 23),
-				ui.BoxStyle{ bg: review_tint(entry.kind, dark), radius: 5 }, [])
+			children << ui.Element{
+				...ui.view('', ui.rect(8, 6, 23, 23), ui.BoxStyle{ bg: review_tint(entry.kind, dark), radius: 5 }, [])
+				key: 'review-icon-background'
+			}
 		}
 		children << [
 			review_card_icon(entry.kind, dark),
@@ -685,13 +670,8 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 		} else {
 			children << ui.view('', ui.rect(13, content_y + 2, 2, 13),
 				ui.BoxStyle{ bg: review_accent(entry.kind, dark), opacity: 0.55, radius: 1 }, [])
-			quote := $if windows {
-				review_mark_excerpt(entry.anchor.exact)
-			} $else {
-				entry.anchor.exact
-			}
-			children << ui.with_tooltip(ui.label('', quote, ui.rect(19, content_y, content_width - 7, quote_height),
-				ui.TextStyle{ size: 11, color: theme.muted_foreground }), quote)
+			children << ui.with_tooltip(ui.label('', entry.anchor.exact, ui.rect(19, content_y, content_width - 7, quote_height),
+				ui.TextStyle{ size: 11, color: theme.muted_foreground }), entry.anchor.exact)
 			content_y += quote_height + 3
 			if entry.kind == .comment && entry.message != '' {
 				body := review_card_text(entry.message, 12, content_y + 2, content_width,

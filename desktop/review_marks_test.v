@@ -117,7 +117,7 @@ fn test_review_cards_show_distinct_icons_and_fit_actions_in_a_narrow_sidebar() {
 				assert card.box.bg == palette.card
 				assert card.box.border_top == 1
 				assert card.box.radius == 8
-				assert card.children[0].id == 'review-icon-background'
+				assert card.children[0].key == 'review-icon-background'
 				actions = actions.map(if it.id.ends_with(':surface') {
 					ui.Element{ ...it.children[0], frame: it.frame }
 				} else {
@@ -248,8 +248,24 @@ fn test_review_hover_follows_the_current_card_without_changing_selection() {
 	assert pane.selected_id == 'existing-selection'
 }
 
-fn test_review_mark_excerpt_preserves_utf8_and_bounds_the_native_label() {
-	assert review_mark_excerpt('First\r\nsecond\nthird') == 'First second third'
-	long := 'a'.repeat(239) + '中文'
-	assert review_mark_excerpt(long) == 'a'.repeat(239) + '…'
+fn test_multiple_review_cards_have_unique_interactive_ids() {
+	source := 'Review this sentence.'
+	mut app := Desktop{ source: source, path: 'review.md' }
+	anchor := mark_fixture_anchor(source, 'this sentence')!
+	for kind in [ReviewKind.underline, .block_mark, .comment, .replacement] {
+		for i in 0 .. 2 {
+			app.review.entries << ReviewEntry{
+				id:          '${kind}-${i}'
+				kind:        kind
+				anchor:      anchor
+				replacement: if kind == .replacement { 'the sentence' } else { '' }
+			}
+		}
+	}
+	for section in [ReviewSection.marks, .comments, .revisions] {
+		app.review.section = section
+		panel := app.review_content(outline_min_width, 600, desktop_theme())
+		assert panel.children.last().children.len >= 2
+		ui.validate_element_tree(panel)!
+	}
 }
