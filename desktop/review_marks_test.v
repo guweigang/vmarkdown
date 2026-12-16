@@ -191,13 +191,19 @@ fn test_track_changes_lives_next_to_document_modes_with_room_for_reference_retur
 		assert track.frame.x + track.frame.width <= back.frame.x
 	}
 	before := app.footer(0, 0, 820, theme).children.filter(it.id == 'review:track')[0]
-	assert before.children[2].text == tr(.review_tracking_label)
 	assert before.enabled && before.accessibility_value == 'off'
 	app.review.tracking = true
 	after := app.footer(0, 0, 820, theme).children.filter(it.id == 'review:track')[0]
-	assert after.children[2].text == before.children[2].text
 	assert after.accessibility_value == 'on'
-	assert after.children[1].frame.x > before.children[1].frame.x
+	$if windows {
+		assert before.kind == .switch_control
+		assert before.text == tr(.review_tracking_label)
+		assert !before.checked && after.checked
+	} $else {
+		assert before.children[2].text == tr(.review_tracking_label)
+		assert after.children[2].text == before.children[2].text
+		assert after.children[1].frame.x > before.children[1].frame.x
+	}
 	untitled := Desktop{}.footer(0, 0, 820, theme).children.filter(it.id == 'review:track')[0]
 	assert !untitled.enabled
 }
@@ -240,4 +246,10 @@ fn test_review_hover_follows_the_current_card_without_changing_selection() {
 	assert pane.update_card_hover('pointer:leave:review-card:second:20:250')
 	assert pane.hovered_card == ''
 	assert pane.selected_id == 'existing-selection'
+}
+
+fn test_review_mark_excerpt_preserves_utf8_and_bounds_the_native_label() {
+	assert review_mark_excerpt('First\r\nsecond\nthird') == 'First second third'
+	long := 'a'.repeat(239) + '中文'
+	assert review_mark_excerpt(long) == 'a'.repeat(239) + '…'
 }

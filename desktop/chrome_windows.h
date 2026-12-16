@@ -6,6 +6,7 @@
 #include <wchar.h>
 #include "menu_theme_windows.h"
 #include "source_gutter_windows.h"
+#include "track_switch_windows.h"
 
 #define VMD_WINDOWS_PAINT_COMPLETE_FRAME (WM_APP + 220)
 

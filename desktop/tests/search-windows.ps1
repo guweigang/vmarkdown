@@ -817,6 +817,32 @@ function Test-DarkDirectoryStartup($Executable, $Arguments, $Scratch, $CaptureDi
     }
 }
 
+function Test-TrackSwitch($Root, $CaptureDirectory) {
+    $screen = [Windows.Forms.Screen]::FromHandle($Root).WorkingArea
+    if (![SearchProbe]::MoveWindow($Root, $screen.X + 8, $screen.Y + 8,
+            [Math]::Min($screen.Width - 16, 1100), $screen.Height - 16, $true)) {
+        throw 'Could not bring the footer within the Windows work area.'
+    }
+    foreach ($theme in @('Dark', 'Light')) {
+        if (![SearchProbe]::SetAppearance($Root, $theme)) { throw "Cannot switch Track Changes to $theme appearance." }
+        $track = Wait-Until {
+            [SearchProbe]::Find($Root, 'BUTTON', 'Track Changes', $true)
+        } 'The footer is missing its native Track Changes button.'
+        Click-Control $track
+        [void](Wait-Until {
+            [SearchProbe]::Focus($Root) -eq $track -and
+                [SearchProbe]::Message($track, 0xF0, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -eq 1
+        } 'The footer switch did not toggle on by mouse and retain keyboard focus.')
+        Save-AppearanceFrame $Root $CaptureDirectory "$($theme.ToLowerInvariant())-track-switch-on"
+        [Windows.Forms.SendKeys]::SendWait(' ')
+        [void](Wait-Until {
+            [SearchProbe]::Message($track, 0xF0, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -eq 0
+        } 'Space did not turn Track Changes off.')
+        Save-AppearanceFrame $Root $CaptureDirectory "$($theme.ToLowerInvariant())-track-switch-off"
+    }
+    if (![SearchProbe]::SetAppearance($Root, 'Dark')) { throw 'Cannot restore Dark appearance.' }
+}
+
 function Test-SelectionAppearance($Executable, $Scratch, $CaptureDirectory) {
     $profile = (New-Item -ItemType Directory "$Scratch/appearance-profile/vmd" -Force).Parent.FullName
     @{appearance='light'; language='en'} | ConvertTo-Json |
@@ -1004,6 +1030,7 @@ copy-code-check
             throw 'The active rendered paragraph still has a native client-edge border.'
         }
         Save-AppearanceFrame $root $CaptureDirectory 'dark-active-paragraph'
+        Test-TrackSwitch $root $CaptureDirectory
 
         [Windows.Forms.SendKeys]::SendWait('^t')
         $empty = Wait-Until { [SearchProbe]::Find($root, 'Edit', '', $true) } 'The new blank Edit document did not start.'

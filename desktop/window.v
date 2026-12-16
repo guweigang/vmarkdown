@@ -485,14 +485,28 @@ fn toolbar_icon_at(id string, label string, symbol string, frame ui.Rect, glyph 
 	return ui.view('', frame, ui.BoxStyle{ transparent: true }, layers)
 }
 
-const review_switch_width = 40.0
-const review_labeled_switch_width = 130.0
+const review_switch_width = $if windows { 44.0 } $else { 40.0 }
+const review_labeled_switch_width = $if windows { 148.0 } $else { 130.0 }
 
 fn (app &Desktop) review_track_control(x f64, width f64, theme ui.ComponentTheme) ui.Element {
 	label := tr(.review_tracking_label)
 	enabled := app.path != ''
 	active := app.review.tracking
 	height := toolbar_control_size
+	$if windows {
+		control := ui.switch_control(ui.SwitchConfig{
+			id:                  'review:track'
+			frame:               ui.rect(x, (footer_height - height) / 2, width, height)
+			active:              active
+			enabled:             enabled
+			accessibility_label: label
+		})
+		return ui.with_tooltip(ui.Element{
+			...control
+			text:       label
+			text_style: ui.TextStyle{ font_family: 'Segoe UI', size: 12 }
+		}, if enabled { label } else { tr(.review_save_first) })
+	}
 	track_y := (height - 20) / 2
 	track_x := width - review_switch_width + 3
 	track_color := if active { theme.primary } else { theme.foreground }

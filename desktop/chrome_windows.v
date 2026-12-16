@@ -7,6 +7,7 @@ import ui
 #include "@VMODROOT/desktop/chrome_windows.h"
 
 fn C.vmd_windows_title_bar(voidptr, bool)
+fn C.vmd_windows_track_switch(voidptr, bool)
 fn C.vmd_windows_request_frame_paint(voidptr)
 fn C.vmd_windows_resize_guide(voidptr, int, int, int)
 fn C.vmd_windows_source_scroll_line(voidptr) int
@@ -132,6 +133,7 @@ fn configure_windows_document_window() {
 
 fn windows_document_rendered() {
 	window := unsafe { desktop }
+	C.vmd_windows_track_switch(ui.windows_native_view_handle('review:track'), window.preferences.dark())
 	if window.active >= 0 && window.active < window.documents.len {
 		app := window.documents[window.active]
 		if app.mode == .source && app.windows_source_viewport {
