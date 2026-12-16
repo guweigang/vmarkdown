@@ -12,6 +12,57 @@ static inline void ui2_document_validate(void *window) {
 	ValidateRect((HWND)window, NULL);
 }
 
+// Capture only the already-masked scene under the editor. A stock EDIT can
+// clear its old glyphs with this brush while keeping inline code and marks.
+static inline void ui2_document_edit_backdrop(HWND child, HDC target, HDC scene,
+		const RECT *client, const RECT *bounds, unsigned int background) {
+	int width = bounds->right - bounds->left;
+	int height = bounds->bottom - bounds->top;
+	if (width <= 0 || height <= 0 || width > client->right * 2 || height > client->bottom * 2)
+		return;
+	RECT visible;
+	if (!IntersectRect(&visible, client, bounds)) return;
+	HDC copy = CreateCompatibleDC(target);
+	if (copy == NULL) return;
+	HBITMAP bitmap = CreateCompatibleBitmap(target, width, height);
+	if (bitmap != NULL) {
+		HGDIOBJ old = SelectObject(copy, bitmap);
+		if (old != NULL && old != HGDI_ERROR) {
+			RECT area = {0, 0, width, height};
+			ui2_win_fill_background(copy, &area, background, 0);
+			BitBlt(copy, visible.left - bounds->left, visible.top - bounds->top,
+				visible.right - visible.left, visible.bottom - visible.top,
+				scene, visible.left, visible.top, SRCCOPY);
+			SelectObject(copy, old);
+			HBRUSH brush = CreatePatternBrush(bitmap);
+			if (brush != NULL) {
+				HANDLE previous = GetPropW(child, UI2_DOCUMENT_EDIT_BACKDROP);
+				if (SetPropW(child, UI2_DOCUMENT_EDIT_BACKDROP, brush)) {
+					if (previous != NULL) DeleteObject(previous);
+				} else {
+					DeleteObject(brush);
+				}
+			}
+		}
+		DeleteObject(bitmap);
+	}
+	DeleteDC(copy);
+}
+
+static inline intptr_t ui2_document_edit_colors(void *window, void *paint,
+		unsigned int foreground, unsigned int background, void *fallback) {
+	HDC dc = (HDC)paint;
+	HANDLE brush = GetPropW((HWND)window, UI2_DOCUMENT_EDIT_BACKDROP);
+	if (brush == NULL)
+		return ui2_win_apply_control_colors(dc, foreground, background, 0, fallback);
+	POINT origin = {0, 0};
+	GetViewportOrgEx(dc, &origin);
+	SetBrushOrgEx(dc, origin.x, origin.y, NULL);
+	SetTextColor(dc, ui2_win_color(foreground));
+	SetBkMode(dc, TRANSPARENT);
+	return (intptr_t)brush;
+}
+
 static inline void ui2_document_paint(void *window, unsigned int background, unsigned long long revision, ui2_document_draw_fn draw) {
 	HWND hwnd = (HWND)window;
 	PAINTSTRUCT paint;
@@ -38,6 +89,7 @@ static inline void ui2_document_paint(void *window, unsigned int background, uns
 					RECT bounds;
 					GetWindowRect(child, &bounds);
 					MapWindowPoints(HWND_DESKTOP, hwnd, (POINT *)&bounds, 2);
+					ui2_document_edit_backdrop(child, target, buffer, &client, &bounds, background);
 					ExcludeClipRect(target, bounds.left, bounds.top, bounds.right, bounds.bottom);
 				}
 			}

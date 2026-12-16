@@ -554,7 +554,8 @@ fn (mut app Desktop) visual_field(block VisualBlock, lay ui.TextViewLayout, inse
 	}
 	field_box := $if windows {
 		ui.BoxStyle{
-			bg: if block.kind == .code_block { colors.code_background } else { colors.background }
+			bg:          if block.kind == .code_block { colors.code_background } else { colors.background }
+			transparent: true
 		}
 	} $else {
 		ui.BoxStyle{ transparent: true }

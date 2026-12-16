@@ -4,6 +4,7 @@ import math
 
 $if !ui_custom_rendering ? {
 	fn C.ui2_document_validate(voidptr)
+	fn C.ui2_document_edit_colors(voidptr, voidptr, u32, u32, voidptr) i64
 	fn C.ui2_document_paint_scrollbars(voidptr)
 
 	pub fn windows_paint_native_scrollbars(window voidptr) {

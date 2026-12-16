@@ -67,6 +67,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows backdrop clipping fix.' }
         & git apply (Join-Path $PSScriptRoot 'ui-win32-editor-chrome.patch')
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows editor chrome fix.' }
+        & git apply (Join-Path $PSScriptRoot 'ui-win32-editor-backdrop.patch')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows editor backdrop fix.' }
 
     } finally {
         Pop-Location

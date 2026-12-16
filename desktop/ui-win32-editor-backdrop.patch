@@ -1,0 +1,35 @@
+--- a/windows/native_helpers_windows.h
++++ b/windows/native_helpers_windows.h
+@@ -339,6 +339,7 @@
+ 	return hwnd != NULL && GetPropW((HWND)hwnd, ui2_win_composition_property) != NULL;
+ }
+
++#define UI2_DOCUMENT_EDIT_BACKDROP L"UI2DocumentEditBackdrop"
+ static inline void ui2_win_paint_dark_scrollbars(HWND window);
+
+ static LRESULT CALLBACK ui2_win_control_subclass(HWND hwnd, UINT message, WPARAM wparam,
+@@ -445,6 +446,8 @@
+ 		return result;
+ 	}
+ 	if (message == WM_NCDESTROY) {
++		HANDLE backdrop = RemovePropW(hwnd, UI2_DOCUMENT_EDIT_BACKDROP);
++		if (backdrop != NULL) DeleteObject(backdrop);
+ 		ui2_win_release_placeholder(hwnd);
+ 		RemoveWindowSubclass(hwnd, ui2_win_control_subclass, 1);
+ 	}
+--- a/windows/ui_windows.v
++++ b/windows/ui_windows.v
+@@ -2400,6 +2400,13 @@
+ 			box := st.node_boxes[key] or { BoxStyle{} }
+ 			kind := st.node_kinds[key] or { Kind.view }
+ 			brush := st.brushes[key] or { voidptr(unsafe { nil }) }
++			if kind == .text_area && box.transparent {
++				parent := C.ui2_win_parent(child)
++				parent_key := st.handle_keys[windows_handle_id(parent)] or { '' }
++				if parent_key in st.document_canvases {
++					return C.ui2_document_edit_colors(child, voidptr(wparam), style.color, box.bg, brush)
++				}
++			}
+ 			return C.ui2_win_apply_control_colors(voidptr(wparam), style.color, box.bg,
+ 				windows_bool(windows_draws_no_background(kind, box)), brush)
+ 		}
