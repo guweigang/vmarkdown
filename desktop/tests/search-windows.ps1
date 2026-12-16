@@ -134,6 +134,13 @@ public static class SearchProbe {
         return GetScrollBarInfo(window, -5, ref scroll) && (scroll.State[0] & 0x18000) == 0
             ? scroll.Bounds : new Rect();
     }
+    public static Rect VerticalThumb(IntPtr window) {
+        var scroll = new ScrollBar { Size = (uint)Marshal.SizeOf<ScrollBar>() };
+        if (!GetScrollBarInfo(window, -5, ref scroll) || scroll.ThumbBottom <= scroll.ThumbTop)
+            return new Rect();
+        return new Rect { Left=scroll.Bounds.Left, Right=scroll.Bounds.Right,
+            Top=scroll.Bounds.Top + scroll.ThumbTop, Bottom=scroll.Bounds.Top + scroll.ThumbBottom };
+    }
     public static IntPtr CanvasWindow(IntPtr root) {
         IntPtr viewport = IntPtr.Zero;
         EnumChildWindows(root, (window, data) => {
@@ -662,6 +669,9 @@ function Assert-DirectorySurface($Root, [bool]$Dark) {
             if ((Get-ScreenPixel $xPos ($canvas.Top + $dy)) -ne $color) { return $false }
         }
     }
+    foreach ($dy in @(4, 14, 29, 41)) {
+        if ((Get-ScreenPixel ($canvas.Left - 6) ($canvas.Top + $dy)) -ne $color) { return $false }
+    }
     return $true
 }
 
@@ -685,6 +695,20 @@ function Test-SourceScrollAppearance($Root, [IntPtr]$Source, $CaptureDirectory) 
         }
     }
     Save-AppearanceFrame $Root $CaptureDirectory 'dark-source-scrollbar-hover'
+    $thumb = Wait-Until {
+        $bounds = [SearchProbe]::VerticalThumb($Source)
+        if ($bounds.Bottom -gt $bounds.Top) { $bounds }
+    } 'The Source scrollbar thumb was unavailable.'
+    $thumbX = [int](($thumb.Left + $thumb.Right) / 2)
+    $thumbY = [int](($thumb.Top + $thumb.Bottom) / 2)
+    foreach ($hoverY in @($thumbY, ($bar.Top + 6), $thumbY)) {
+        [void][SearchProbe]::SetCursorPos($thumbX, $hoverY)
+        Start-Sleep -Milliseconds 160
+        if ((Get-ScreenPixel $trackX $trackY) -ne 0x272727 -or
+            (Get-ScreenPixel $thumbX $thumbY) -gt 0xababab) {
+            throw 'The dark Source scrollbar repainted in light colors over the thumb or arrow.'
+        }
+    }
 
     $sourceBounds = Get-SearchBounds $Source
     [void][SearchProbe]::SetCursorPos(($sourceBounds.Left + 90), ($sourceBounds.Top + 60))
@@ -701,6 +725,28 @@ function Test-SourceScrollAppearance($Root, [IntPtr]$Source, $CaptureDirectory) 
     Save-AppearanceFrame $Root $CaptureDirectory 'light-source-scrollbar-hover'
     if (![SearchProbe]::SetAppearance($Root, 'Dark')) { throw 'The dark appearance menu was unavailable.' }
     [void](Wait-Until { (Get-ScreenPixel $trackX $trackY) -eq 0x272727 } 'The Source scrollbar did not switch back to dark.')
+}
+
+function Test-DarkDirectoryStartup($Executable, $Arguments, $Scratch, $CaptureDirectory) {
+    $profile = (New-Item -ItemType Directory "$Scratch/appearance-cold-dark/vmd" -Force).Parent.FullName
+    @{appearance='dark'; language='en'} | ConvertTo-Json |
+        Set-Content "$profile/vmd/preferences.json" -Encoding utf8NoBOM
+    $process = Start-Process $Executable -ArgumentList $Arguments -Environment @{APPDATA=$profile} -PassThru
+    try {
+        $root = Wait-Until {
+            $process.Refresh()
+            if ($process.MainWindowTitle.StartsWith('Visual checks.md')) { $process.MainWindowHandle }
+        } 'The cold dark launch did not open the nested Markdown document.'
+        [void][SearchProbe]::SetForegroundWindow($root)
+        [void](Wait-Until {
+            [SearchProbe]::Find($root, 'UI2Container', 'Visual checks.md', $true)
+        } 'The cold dark launch did not reveal the selected file.')
+        [void](Wait-Until { Assert-DirectorySurface $root $true } 'The cold dark tree opened with light strips around its title or list.')
+        Save-AppearanceFrame $root $CaptureDirectory 'dark-expanded-tree-startup'
+    } finally {
+        if (!$process.HasExited) { Stop-Process -InputObject $process -Force; $process.WaitForExit() }
+        $process.Dispose()
+    }
 }
 
 function Test-SelectionAppearance($Executable, $Scratch, $CaptureDirectory) {
@@ -725,7 +771,8 @@ copy-code-check
         "`nParagraph $_ exercises the visible document viewport with enough text to wrap after dragging either sidebar."
     } | Add-Content -LiteralPath $fixture -Encoding utf8NoBOM
     if ($CaptureDirectory) { New-Item -ItemType Directory -Force $CaptureDirectory | Out-Null }
-    $proc = Start-Process $Executable -ArgumentList ('"' + $folder + '" "' + $fixture + '"') -Environment @{APPDATA=$profile} -PassThru
+    $arguments = '"' + $folder + '" "' + $fixture + '"'
+    $proc = Start-Process $Executable -ArgumentList $arguments -Environment @{APPDATA=$profile} -PassThru
     try {
         $root = Wait-Until {
             $proc.Refresh()
@@ -881,6 +928,8 @@ copy-code-check
         if (!$proc.HasExited) { Stop-Process -InputObject $proc -Force; $proc.WaitForExit() }
         $proc.Dispose()
     }
+    Test-DarkDirectoryStartup $Executable $arguments $Scratch $CaptureDirectory
+    Write-Host 'PASS: Dark startup and live light/dark switches paint the expanded directory sidebar consistently.'
 }
 
 function Test-DocumentMemory($Executable, $Scratch) {
