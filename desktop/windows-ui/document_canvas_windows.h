@@ -1,3 +1,7 @@
+static inline void ui2_document_paint_scrollbars(void *window) {
+	ui2_win_paint_dark_scrollbars((HWND)window);
+}
+
 static inline unsigned int ui2_win_canvas_dpi(void *window) {
 	return GetDpiForWindow((HWND)window);
 }

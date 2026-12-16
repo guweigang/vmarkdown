@@ -179,8 +179,14 @@ fn (mut window DesktopWindow) handle_directory_resize(action string) bool {
 	}
 	mut app := window.current()
 	before := app.document_width(bounds.width - left)
-	window.directory.resize.pointer(event, left, directory_min_width, directory_width_limit(available),
-		.trailing, time.ticks())
+	moved := window.directory.resize.drag_pointer(event, left, directory_min_width,
+		directory_width_limit(available), .trailing, time.ticks())
+	$if windows {
+		windows_resize_guide(window.directory.resize, window.directory.resize.drag_width, bounds)
+		if !moved || window.directory.resize.phase == .dragging {
+			return true
+		}
+	}
 	if app.id == '' {
 		ui.refresh()
 	} else {

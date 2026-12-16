@@ -1,0 +1,38 @@
+--- a/windows/native_helpers_windows.h
++++ b/windows/native_helpers_windows.h
+@@ -338,6 +338,8 @@
+ static inline int ui2_win_has_marked_text(void *hwnd) {
+ 	return hwnd != NULL && GetPropW((HWND)hwnd, ui2_win_composition_property) != NULL;
+ }
++
++static inline void ui2_win_paint_dark_scrollbars(HWND window);
+ 
+ static LRESULT CALLBACK ui2_win_control_subclass(HWND hwnd, UINT message, WPARAM wparam,
+ 		LPARAM lparam, UINT_PTR subclass_id, DWORD_PTR reference_data) {
+@@ -433,6 +435,12 @@
+ 			}
+ 			parent = GetParent(parent);
+ 		}
++	}
++	if (reference_data == UI2_WIN_TEXT_AREA &&
++		(message == WM_NCPAINT || message == WM_VSCROLL || message == WM_HSCROLL)) {
++		LRESULT result = DefSubclassProc(hwnd, message, wparam, lparam);
++		if (IsWindow(hwnd)) ui2_win_paint_dark_scrollbars(hwnd);
++		return result;
+ 	}
+ 	if (message == WM_NCDESTROY) {
+ 		ui2_win_release_placeholder(hwnd);
+@@ -860,9 +868,11 @@
+ 		class_name = L"EDIT";
+ 		style |= ui2_win_edit_style(alignment) | ES_MULTILINE | ES_AUTOVSCROLL
+ 			| ES_WANTRETURN | WS_TABSTOP;
+-		if (!disable_scroll) style |= WS_VSCROLL;
++		if (!disable_scroll) {
++			style |= WS_VSCROLL;
++			ex_style = WS_EX_CLIENTEDGE;
++		}
+ 		if (readonly) style |= ES_READONLY;
+-		ex_style = WS_EX_CLIENTEDGE;
+ 		break;
+ 	case UI2_WIN_SLIDER:
+ 		class_name = TRACKBAR_CLASSW;

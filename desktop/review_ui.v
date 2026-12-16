@@ -181,7 +181,20 @@ fn (mut window DesktopWindow) review_action(action string) bool {
 		}
 	}
 	window.perform_review_action(mut app, action) or {
-		ui.alert(tr(.review_title), err.msg())
+		$if windows {
+			// Keep selection failures visible without a modal blocking the inspector.
+			app.set_status(.review_record_failed, err.msg())
+			ui.request_refresh()
+			return true
+		} $else {
+			ui.alert(tr(.review_title), err.msg())
+		}
+	}
+	$if windows {
+		if action in ['review:underline', 'review:block-mark'] {
+			windows_complete_frame()
+			return true
+		}
 	}
 	ui.refresh()
 	return true

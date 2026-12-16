@@ -18,6 +18,7 @@ typedef void (*VmdNativeDocumentEvent)(int);
 typedef bool (*VmdNativeDocumentKey)(int, bool, bool, bool);
 static VmdNativeDocumentEvent vmd_document_event;
 static VmdNativeDocumentKey vmd_document_key;
+static void (*vmd_document_paint_scrollbars)(void *);
 static HWND vmd_document_host, vmd_document_source, vmd_document_rich, vmd_document_active;
 static HMODULE vmd_scintilla_module, vmd_richedit_module;
 static int vmd_document_quiet, vmd_document_composing, vmd_document_pending;
@@ -105,6 +106,12 @@ static LRESULT CALLBACK vmd_native_document_editor_proc(HWND window, UINT messag
 		LPARAM lparam, UINT_PTR id, DWORD_PTR data) {
 	(void)id;
 	(void)data;
+	if (message == WM_PAINT || message == WM_NCPAINT || message == WM_VSCROLL ||
+		message == WM_HSCROLL || message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL) {
+		LRESULT result = DefSubclassProc(window, message, wparam, lparam);
+		if (IsWindow(window)) vmd_document_paint_scrollbars(window);
+		return result;
+	}
 	if (message == WM_IME_STARTCOMPOSITION) vmd_document_composing = 1;
 	if (message == WM_IME_ENDCOMPOSITION) {
 		LRESULT result = DefSubclassProc(window, message, wparam, lparam);
@@ -133,7 +140,7 @@ static LRESULT CALLBACK vmd_native_document_editor_proc(HWND window, UINT messag
 }
 
 static inline bool vmd_native_document_initialize(const wchar_t *dll,
-		VmdNativeDocumentEvent event, VmdNativeDocumentKey key) {
+		VmdNativeDocumentEvent event, VmdNativeDocumentKey key, void (*paint_scrollbars)(void *)) {
 #ifdef VMD_SCINTILLA_SOURCE
 	vmd_scintilla_module = LoadLibraryExW(dll, NULL,
 		LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -145,6 +152,7 @@ static inline bool vmd_native_document_initialize(const wchar_t *dll,
 #endif
 	vmd_document_event = event;
 	vmd_document_key = key;
+	vmd_document_paint_scrollbars = paint_scrollbars;
 	return vmd_scintilla_module || vmd_richedit_module;
 }
 

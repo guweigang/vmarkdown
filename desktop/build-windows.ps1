@@ -65,6 +65,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows canvas editor bounds fix.' }
         & git apply (Join-Path $PSScriptRoot 'ui-win32-clip-backdrop.patch')
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows backdrop clipping fix.' }
+        & git apply (Join-Path $PSScriptRoot 'ui-win32-editor-chrome.patch')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows editor chrome fix.' }
 
     } finally {
         Pop-Location

@@ -6,7 +6,7 @@ $if desktop_native_document ? {
 
 	#include "@VMODROOT/desktop/native_document_windows.h"
 
-	fn C.vmd_native_document_initialize(&u16, fn (int), fn (int, bool, bool, bool) bool) bool
+	fn C.vmd_native_document_initialize(&u16, fn (int), fn (int, bool, bool, bool) bool, fn (voidptr)) bool
 	fn C.vmd_native_document_available(bool) bool
 	fn C.vmd_native_document_schedule(voidptr, fn ())
 	fn C.vmd_native_document_bind(voidptr, int, bool, int, int) bool
@@ -55,7 +55,7 @@ $if desktop_native_document ? {
 		mut native := unsafe { windows_document }
 		path := os.join_path(os.dir(os.executable()), 'Scintilla.dll')
 		native.enabled = C.vmd_native_document_initialize(path.to_wide(), windows_native_document_event,
-			windows_native_document_key)
+			windows_native_document_key, ui.windows_paint_native_scrollbars)
 		if native.enabled {
 			ui.windows_on_rendered(schedule_windows_native_document)
 		} else {

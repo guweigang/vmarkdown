@@ -6,6 +6,29 @@
 #include <wchar.h>
 #include "menu_theme_windows.h"
 
+#define VMD_WINDOWS_PAINT_COMPLETE_FRAME (WM_APP + 220)
+
+static inline void vmd_windows_request_frame_paint(void *handle) {
+	if (handle != NULL) PostMessageW((HWND)handle, VMD_WINDOWS_PAINT_COMPLETE_FRAME, 0, 0);
+}
+
+static inline void vmd_windows_resize_guide(void *handle, int x, int top, int bottom) {
+	static HWND guide;
+	if (x < 0) {
+		if (IsWindow(guide)) DestroyWindow(guide);
+		guide = NULL;
+		return;
+	}
+	HWND root = (HWND)handle;
+	if (root == NULL) return;
+	if (!IsWindow(guide)) {
+		guide = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, L"STATIC", NULL,
+			WS_CHILD | SS_GRAYRECT, 0, 0, 0, 0, root, NULL, GetModuleHandleW(NULL), NULL);
+	}
+	if (guide != NULL) SetWindowPos(guide, HWND_TOP, x, top, 2, bottom - top,
+		SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_SHOWWINDOW);
+}
+
 typedef bool (*vmd_windows_confirm_close_fn)(void);
 typedef void (*vmd_windows_theme_changed_fn)(void);
 
@@ -29,6 +52,12 @@ static inline void vmd_windows_defer_memory_release(void *handle, void (*release
 static LRESULT CALLBACK vmd_windows_document_proc(HWND window, UINT message, WPARAM wparam,
 		LPARAM lparam, UINT_PTR subclass, DWORD_PTR data) {
 	(void)data;
+	if (message == VMD_WINDOWS_PAINT_COMPLETE_FRAME) {
+		RedrawWindow(window, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME | RDW_UPDATENOW);
+		return 0;
+	}
+	if (message == WM_CANCELMODE || message == WM_CAPTURECHANGED)
+		vmd_windows_resize_guide(window, -1, 0, 0);
 	if (message == WM_TIMER && wparam == VMD_WINDOWS_MEMORY_TIMER) {
 		KillTimer(window, VMD_WINDOWS_MEMORY_TIMER);
 		void (*release_memory)(void) = vmd_windows_memory_release;

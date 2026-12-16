@@ -7,6 +7,18 @@ import ui
 #include "@VMODROOT/desktop/chrome_windows.h"
 
 fn C.vmd_windows_title_bar(voidptr, bool)
+fn C.vmd_windows_request_frame_paint(voidptr)
+fn C.vmd_windows_resize_guide(voidptr, int, int, int)
+
+fn windows_complete_frame() {
+	C.vmd_windows_request_frame_paint(ui.native_window_handle())
+}
+
+fn windows_resize_guide(resize &SidebarResize, boundary f64, bounds ui.Rect) {
+	x := if resize.phase == .dragging { int(boundary) } else { -1 }
+	C.vmd_windows_resize_guide(ui.native_window_handle(), x, int(header_height), int(bounds.height))
+}
+
 fn C.vmd_windows_window_icon(voidptr)
 fn C.vmd_windows_observe_document_window(voidptr, fn () bool, fn ())
 fn C.vmd_windows_confirm_discard(voidptr, &u16, &u16) bool
@@ -36,6 +48,7 @@ fn windows_system_theme_changed() {
 	if window.preferences.appearance == .system {
 		apply_windows_appearance(window.preferences.dark())
 		window.install_menus()
+		windows_complete_frame()
 	}
 }
 

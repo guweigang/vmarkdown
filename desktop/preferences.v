@@ -145,6 +145,10 @@ fn (mut window DesktopWindow) handle_preferences(action string) bool {
 		apply_windows_appearance(window.preferences.dark())
 	}
 	window.preferences.follow_appearance()
+	$if windows {
+		// Repaint after the controls have been reconciled to their new colors.
+		defer { windows_complete_frame() }
+	}
 	if window.about_open {
 		window.install_menus()
 		ui.refresh()

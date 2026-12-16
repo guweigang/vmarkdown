@@ -552,11 +552,18 @@ fn (mut app Desktop) visual_field(block VisualBlock, lay ui.TextViewLayout, inse
 	if deleted {
 		runs = review_deleted_text_runs(runs, block.range.start, marks, desktop_is_dark())
 	}
+	field_box := $if windows {
+		ui.BoxStyle{
+			bg: if block.kind == .code_block { colors.code_background } else { colors.background }
+		}
+	} $else {
+		ui.BoxStyle{ transparent: true }
+	}
 	return ui.Element{
 		...ui.rich_text_area_without_scroll(app.visual_id(), text, runs,
 			ui.rect(inset + line.frame.x - 5, first.frame.y,
 				line.frame.width + 10, math.max(style.size * 1.5, last.frame.y + last.frame.height - first.frame.y + f64(app.visual.pending_lines) * style.size * 1.5)),
-			ui.BoxStyle{ transparent: true }, ui.TextStyle{
+			field_box, ui.TextStyle{
 				...style
 				// vlang/ui reapplies the declared paragraph style on refresh.
 				// Keep the leading inline-code padding on the first visual line.

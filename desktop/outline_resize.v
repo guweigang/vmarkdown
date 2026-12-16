@@ -15,6 +15,7 @@ mut:
 	phase       ui.ResizeHandlePhase
 	press_x     f64
 	press_width f64
+	drag_width  f64
 	last_click  ui.TitleBarClick
 }
 
@@ -37,6 +38,21 @@ fn (resize &SidebarResize) outline_width(window_width f64) f64 {
 		default_width
 	}
 	return math.max(minimum, math.min(desired, maximum))
+}
+
+// Win32 shows a live divider while keeping the document geometry stable.
+fn (mut resize SidebarResize) drag_pointer(event ui.PointerEvent, width f64, minimum f64, maximum f64, edge ui.ResizeHandleEdge, now i64) bool {
+	previous := resize.preferred
+	resize.pointer(event, width, minimum, maximum, edge, now)
+	$if windows {
+		if event.phase == 'drag' {
+			resize.drag_width = resize.preferred
+			resize.preferred = previous
+			return false
+		}
+		return resize.preferred != previous
+	}
+	return true
 }
 
 fn (mut resize SidebarResize) pointer(event ui.PointerEvent, width f64, minimum f64, maximum f64, edge ui.ResizeHandleEdge, now i64) {
@@ -115,7 +131,14 @@ fn (mut app Desktop) handle_outline_resize(action string) bool {
 	width := bounds.width - workspace_left(bounds.width)
 	before := app.document_width(width)
 	minimum, maximum := outline_width_limits(width)
-	app.outline_resize.pointer(event, width - before, minimum, maximum, .leading, time.ticks())
+	moved := app.outline_resize.drag_pointer(event, width - before, minimum, maximum,
+		.leading, time.ticks())
+	$if windows {
+		windows_resize_guide(app.outline_resize, bounds.width - app.outline_resize.drag_width, bounds)
+		if !moved || app.outline_resize.phase == .dragging {
+			return true
+		}
+	}
 	app.reflow_document(before, app.document_width(width))
 	return true
 }
