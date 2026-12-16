@@ -119,6 +119,11 @@ fn (mut app Desktop) capture_view() {
 		app.read_editor()
 		app.visual.initialized = true
 		app.editor_y = ui.scroll_offset(ui.code_editor_scroll_id(app.editor_id()))
+		$if windows {
+			if app.windows_source_viewport {
+				app.windows_source_line = windows_source_scroll_line(app.editor_text_id())
+			}
+		}
 	} else if app.id.len > 0 {
 		if app.mode == .edit && !app.review.tracking && !app.visual.selection.pressed && app.visual.selection.range() == none
 			&& (app.visual.active >= 0 || app.preview.doc.text == '' || app.current_blank() != none) {
@@ -146,6 +151,12 @@ fn (app &Desktop) apply_editor_selection() {
 fn (mut app Desktop) restore_editor() {
 	offset := app.editor_y
 	app.apply_editor_selection()
+	$if windows {
+		if app.windows_source_viewport && !app.reveal_source {
+			windows_scroll_source_to_line(app.editor_text_id(), app.windows_source_line)
+			return
+		}
+	}
 	if app.reveal_source {
 		app.reveal_editor_caret()
 	} else {
@@ -157,6 +168,12 @@ fn (mut app Desktop) restore_editor() {
 // The text view and its scrolling container are separate AppKit views.
 // A native selection can succeed even when its row stays outside the viewport.
 fn (app &Desktop) reveal_editor_caret() {
+	$if windows {
+		if app.windows_source_viewport {
+			windows_reveal_source_field(app.editor_text_id())
+			return
+		}
+	}
 	frame := app.content_frame(ui.bounds())
 	y := app.source_caret_y(frame) or { return }
 	id := ui.code_editor_scroll_id(app.editor_id())
@@ -250,6 +267,14 @@ fn (mut app Desktop) restore_document_mode(mode DesktopMode) {
 fn (mut app Desktop) source_view(frame ui.Rect) !ui.Element {
 	app.editor_mount_y = app.editor_y
 	config := app.editor_config(frame)
+	$if windows {
+		// An EDIT as tall as a long, wrapped buffer can exceed Win32's
+		// paintable child extent. Keep that buffer in a viewport-sized EDIT.
+		if app.windows_source_viewport || config.text.len >= 64 * 1024 {
+			app.windows_source_viewport = true
+			return app.windows_bounded_source(frame, config)
+		}
+	}
 	exact := ui.text_measurement_exact()
 	editor := if cached := app.source_editor_view {
 		if cached.exact == exact && cached.config == config {
@@ -263,6 +288,12 @@ fn (mut app Desktop) source_view(frame ui.Rect) !ui.Element {
 	$if macos {
 		app.schedule_source_highlight(config.theme.dark)
 		app.queue_native_mode_focus()
+	}
+	$if windows {
+		if windows_source_field_needs_viewport(editor) {
+			app.windows_source_viewport = true
+			return app.windows_bounded_source(frame, config)
+		}
 	}
 	return window_source_gutter(editor, app.editor_mount_y, frame.height)
 }

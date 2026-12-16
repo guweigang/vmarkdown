@@ -9,6 +9,39 @@ import ui
 fn C.vmd_windows_title_bar(voidptr, bool)
 fn C.vmd_windows_request_frame_paint(voidptr)
 fn C.vmd_windows_resize_guide(voidptr, int, int, int)
+fn C.vmd_windows_source_scroll_line(voidptr) int
+fn C.vmd_windows_source_scroll_to_line(voidptr, int)
+fn C.vmd_windows_reveal_source(voidptr)
+
+fn windows_source_scroll_line(id string) int {
+	return C.vmd_windows_source_scroll_line(ui.windows_native_view_handle(id))
+}
+
+fn windows_scroll_source_to_line(id string, line int) {
+	C.vmd_windows_source_scroll_to_line(ui.windows_native_view_handle(id), line)
+}
+
+fn windows_reveal_source_field(id string) {
+	C.vmd_windows_reveal_source(ui.windows_native_view_handle(id))
+}
+
+fn windows_source_field_needs_viewport(element ui.Element) bool {
+	// The code editor's canvas field includes every wrapped visual row.
+	if element.kind == .text_area {
+		return element.frame.height >= 32000
+	}
+	return element.children.any(windows_source_field_needs_viewport(it))
+}
+
+fn (app &Desktop) windows_bounded_source(frame ui.Rect, config ui.CodeEditorConfig) ui.Element {
+	return ui.Element{
+		...ui.text_area(app.editor_text_id(), config.text, frame, ui.BoxStyle{ bg: config.theme.background },
+			ui.TextStyle{ font_family: 'Consolas', size: config.font_size, color: config.theme.foreground, lines: 0 })
+		readonly:            config.read_only
+		accessibility_label: config.label
+		padding_left:        12
+	}
+}
 
 fn windows_complete_frame() {
 	C.vmd_windows_request_frame_paint(ui.native_window_handle())

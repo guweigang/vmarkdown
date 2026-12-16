@@ -12,6 +12,20 @@ static inline void vmd_windows_request_frame_paint(void *handle) {
 	if (handle != NULL) PostMessageW((HWND)handle, VMD_WINDOWS_PAINT_COMPLETE_FRAME, 0, 0);
 }
 
+static inline int vmd_windows_source_scroll_line(void *handle) {
+	return handle != NULL ? (int)SendMessageW((HWND)handle, EM_GETFIRSTVISIBLELINE, 0, 0) : 0;
+}
+
+static inline void vmd_windows_source_scroll_to_line(void *handle, int line) {
+	if (handle == NULL) return;
+	int delta = line - vmd_windows_source_scroll_line(handle);
+	if (delta != 0) SendMessageW((HWND)handle, EM_LINESCROLL, 0, delta);
+}
+
+static inline void vmd_windows_reveal_source(void *handle) {
+	if (handle != NULL) SendMessageW((HWND)handle, EM_SCROLLCARET, 0, 0);
+}
+
 static inline void vmd_windows_resize_guide(void *handle, int x, int top, int bottom) {
 	static HWND guide;
 	if (x < 0) {

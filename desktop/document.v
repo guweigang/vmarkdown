@@ -277,6 +277,8 @@ mut:
 	preview_source          string
 	editor_y                f64
 	editor_mount_y          f64
+	windows_source_viewport bool
+	windows_source_line     int
 	source_editor_view      ?SourceEditorView
 	source_highlight        ?SourceHighlight
 	search_highlight        ?ui.TextViewRange

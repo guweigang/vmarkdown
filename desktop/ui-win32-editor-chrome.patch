@@ -4,9 +4,10 @@
  static inline int ui2_win_has_marked_text(void *hwnd) {
  	return hwnd != NULL && GetPropW((HWND)hwnd, ui2_win_composition_property) != NULL;
  }
+-
 +
 +static inline void ui2_win_paint_dark_scrollbars(HWND window);
- 
++
  static LRESULT CALLBACK ui2_win_control_subclass(HWND hwnd, UINT message, WPARAM wparam,
  		LPARAM lparam, UINT_PTR subclass_id, DWORD_PTR reference_data) {
 @@ -433,6 +435,12 @@
