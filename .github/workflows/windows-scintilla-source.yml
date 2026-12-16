@@ -1,0 +1,47 @@
+name: Windows Scintilla Source
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/windows-scintilla-source]
+    paths: ['desktop/**', '.github/workflows/windows-scintilla-source.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - uses: ./.github/actions/setup-pinned-v
+      - uses: actions/checkout@v4
+        with:
+          repository: vlang/ui
+          ref: e48e1a328f4a82eb617dde71e12e0aefd5292ecb
+          path: .ci-deps/ui
+          persist-credentials: false
+      - name: Build the Scintilla Source package
+        run: ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui -OutputDirectory dist -ScintillaSource
+      - name: Verify Source switching, saves, undo and missing DLL fallback
+        run: ./desktop/tests/native-document-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64-scintilla.zip -ScintillaSourceOnly
+      - name: Verify Read and Edit canvas with Scintilla Source
+        run: ./desktop/tests/capture-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64-scintilla.zip -OutputDirectory dist/windows-canvas -FastDragOnly -CanvasOnly
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VMarkdown-Desktop-windows-x64-scintilla
+          path: |
+            dist/VMarkdown-Desktop-windows-x64-scintilla.zip
+            dist/VMarkdown-Desktop-windows-x64-scintilla.zip.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: VMarkdown-Desktop-windows-scintilla-canvas
+          path: dist/windows-canvas/*.png
+          if-no-files-found: ignore

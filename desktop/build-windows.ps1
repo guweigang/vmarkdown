@@ -6,7 +6,8 @@ param(
     [switch]$VerifyDesktopTests,
     [int]$TestShard = 0,
     [int]$TestShardCount = 1,
-    [switch]$NativeDocument
+    [switch]$ScintillaSource,
+    [switch]$RichEdit
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/..").Path
@@ -20,6 +21,10 @@ if (!$versionMatch.Success) { throw 'Could not read the desktop version from v.m
 $version = $versionMatch.Groups[1].Value
 $versionNumbers = $version.Replace('.', ',') + ',0'
 $name = 'VMarkdown-Desktop-windows-x64'
+$artifactName = if ($ScintillaSource -and $RichEdit) { "$name-native-experiment" }
+    elseif ($ScintillaSource) { "$name-scintilla" }
+    elseif ($RichEdit) { "$name-richedit-experiment" }
+    else { $name }
 New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
 $output = (Resolve-Path -LiteralPath $OutputDirectory).Path
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmarkdown-" + [guid]::NewGuid())
@@ -27,7 +32,7 @@ $modules = Join-Path $scratch 'modules'
 $module = Join-Path $modules 'ui'
 $stage = Join-Path $scratch $name
 $binary = Join-Path $stage 'VMarkdown-Desktop.exe'
-$archive = Join-Path $output "$name.zip"
+$archive = Join-Path $output "$artifactName.zip"
 New-Item -ItemType Directory $module, $stage -Force | Out-Null
 Push-Location $root
 try {
@@ -45,7 +50,7 @@ try {
         }
         & git apply --unidiff-zero $renderPatch
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows rendering fixes.' }
-        if ($NativeDocument) {
+        if ($ScintillaSource -or $RichEdit) {
             & git apply (Join-Path $PSScriptRoot 'ui-win32-native-document.patch')
             if ($LASTEXITCODE -ne 0) { throw 'Could not apply the native document hosting hook.' }
         }
@@ -81,7 +86,14 @@ try {
 
     $sdkFlags = '/FI"' + "$root/desktop/msvc_sdk_compat.h" + '"'
     $nativeFlags = @()
-    if ($NativeDocument) {
+    if ($ScintillaSource -or $RichEdit) {
+        $nativeFlags += @('-d', 'desktop_native_document')
+    }
+    if ($RichEdit) {
+        $nativeFlags += @('-d', 'desktop_richedit')
+        $sdkFlags += ' /DVMD_RICHEDIT'
+    }
+    if ($ScintillaSource) {
         $archives = @(
             @{ File = 'scite570.zip'; SHA256 = 'ada5f87a6721b51f162709b339a8d15e11a566e14a6ee80ab7eafbba5a0dbd88' },
             @{ File = 'wscite570.zip'; SHA256 = '2a3913b267d1b243715751fa25231bf0dc0cee023823d12311358e08349133f9' }
@@ -96,7 +108,8 @@ try {
             Expand-Archive -LiteralPath $download -DestinationPath $scratch
         }
         $sdkFlags += ' /I"' + "$scratch/scintilla/include" + '"'
-        $nativeFlags = @('-d', 'desktop_native_document')
+        $nativeFlags += @('-d', 'desktop_scintilla_source')
+        $sdkFlags += ' /DVMD_SCINTILLA_SOURCE'
         Copy-Item "$scratch/wscite/Scintilla.dll" -Destination $stage
         New-Item -ItemType Directory "$stage/licenses/scintilla" -Force | Out-Null
         Copy-Item "$scratch/scintilla/License.txt" -Destination "$stage/licenses/scintilla/"
@@ -227,8 +240,11 @@ You can also pass a Markdown file path to the executable.
 Mermaid diagrams use the installed Microsoft Edge browser for background rendering.
 "@ | Set-Content "$stage/README-Windows.txt" -Encoding utf8
 
-    if ($NativeDocument) {
-        Add-Content "$stage/README-Windows.txt" 'Double-click VMarkdown-Desktop.exe to open this experimental build with Scintilla Source and RichEdit Read/Edit. Documents that need unsupported features open in the established view.'
+    if ($ScintillaSource) {
+        Add-Content "$stage/README-Windows.txt" 'This build uses Scintilla in Source mode.'
+    }
+    if ($RichEdit) {
+        Add-Content "$stage/README-Windows.txt" 'This build includes the RichEdit Read/Edit experiment. Unsupported documents open in the established view.'
     }
     Compress-Archive -Path $stage -DestinationPath $archive -Force
     Expand-Archive -LiteralPath $archive -DestinationPath "$scratch/extracted"
@@ -262,7 +278,7 @@ Mermaid diagrams use the installed Microsoft Edge browser for background renderi
         $process.Dispose()
     }
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-    [IO.File]::WriteAllText("$archive.sha256", "$hash  $name.zip`n", [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText("$archive.sha256", "$hash  $artifactName.zip`n", [Text.Encoding]::ASCII)
     Write-Host "Packaged $archive"
 } finally {
     Pop-Location

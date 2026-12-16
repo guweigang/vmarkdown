@@ -1,4 +1,7 @@
-param([Parameter(Mandatory)][string]$Archive)
+param(
+    [Parameter(Mandatory)][string]$Archive,
+    [switch]$ScintillaSourceOnly
+)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -12,6 +15,14 @@ public static class NativeDocumentProbe {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern IntPtr GetWindowLongPtrW(IntPtr window, int index);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message,
+        IntPtr wparam, IntPtr lparam, uint flags, uint timeout, out IntPtr result);
+    public static int ScintillaPosition(IntPtr editor, uint message) {
+        if (SendMessageTimeoutW(editor, message, IntPtr.Zero, IntPtr.Zero, 2, 1000, out var result) == IntPtr.Zero) {
+            throw new Exception("Scintilla did not answer the position query");
+        }
+        return result.ToInt32();
+    }
     public static int VisibleEditorCount(IntPtr root) {
         int count = 0;
         EnumChildWindows(root, (window, _) => {
@@ -24,12 +35,12 @@ public static class NativeDocumentProbe {
         }, IntPtr.Zero);
         return count;
     }
-    public static IntPtr VisibleEditor(IntPtr root, string type) {
+    public static IntPtr FindEditor(IntPtr root, string type, bool visible) {
         IntPtr result = IntPtr.Zero;
         EnumChildWindows(root, (window, _) => {
             var name = new StringBuilder(128);
             GetClassName(window, name, name.Capacity);
-            if (IsWindowVisible(window) && name.ToString().Equals(type, StringComparison.OrdinalIgnoreCase)) {
+            if ((!visible || IsWindowVisible(window)) && name.ToString().Equals(type, StringComparison.OrdinalIgnoreCase)) {
                 result = window;
                 return false;
             }
@@ -90,7 +101,7 @@ try {
     }
 
     function Find-Editor([string]$Type) {
-        $editor = Wait-Until { [NativeDocumentProbe]::VisibleEditor($root, $Type) } "The visible $Type control did not mount"
+        $editor = Wait-Until { [NativeDocumentProbe]::FindEditor($root, $Type, $true) } "The visible $Type control did not mount"
         if ([NativeDocumentProbe]::VisibleEditorCount($root) -ne 1) {
             throw 'More than one native document control is visible'
         }
@@ -102,12 +113,23 @@ try {
         [void](Wait-Until { [IO.File]::ReadAllText($fixture) -ceq $Expected } $Message)
     }
 
-    Wait-Mode 'preview'
-    $rich = Find-Editor 'RichEdit50W'
-    if (([NativeDocumentProbe]::GetWindowLongPtrW($rich, -16).ToInt64() -band 0x800) -eq 0) {
-        throw 'The loaded Read mode RichEdit is not read-only'
+    function Assert-StandardView {
+        [void](Wait-Until { [NativeDocumentProbe]::VisibleEditorCount($root) -eq 0 } 'An experimental editor stayed visible outside Source')
+        if ([NativeDocumentProbe]::FindEditor($root, 'RichEdit50W', $false) -ne [IntPtr]::Zero) {
+            throw 'The Scintilla-only package created a RichEdit window'
+        }
     }
-    Write-Host 'PASS: RichEdit Read loaded the document in read-only mode.'
+
+    if ($ScintillaSourceOnly) {
+        Assert-StandardView
+    } else {
+        Wait-Mode 'preview'
+        $rich = Find-Editor 'RichEdit50W'
+        if (([NativeDocumentProbe]::GetWindowLongPtrW($rich, -16).ToInt64() -band 0x800) -eq 0) {
+            throw 'The loaded Read mode RichEdit is not read-only'
+        }
+        Write-Host 'PASS: RichEdit Read loaded the document in read-only mode.'
+    }
     Press-Key '^3'
     Wait-Mode 'source'
     $source = Find-Editor 'Scintilla'
@@ -121,13 +143,19 @@ try {
     Check-Saved $afterSource 'Scintilla character, UTF-8 or CRLF did not save correctly'
 
     Press-Key '^1'
-    Wait-Mode 'edit'
-    $rich = Find-Editor 'RichEdit50W'
-    Send-Key 0x45
-    Check-Saved ($afterSource.Replace('cells', 'cellse')) 'RichEdit did not edit the same Markdown cell after switching mode'
+    if ($ScintillaSourceOnly) {
+        Assert-StandardView
+        Press-Key '^2'
+        Assert-StandardView
+    } else {
+        Wait-Mode 'edit'
+        $rich = Find-Editor 'RichEdit50W'
+        Send-Key 0x45
+        Check-Saved ($afterSource.Replace('cells', 'cellse')) 'RichEdit did not edit the same Markdown cell after switching mode'
 
-    Press-Key '^z'
-    Check-Saved $afterSource 'Undo did not revert the rendered edit'
+        Press-Key '^z'
+        Check-Saved $afterSource 'Undo did not revert the rendered edit'
+    }
     Press-Key '^3'
     Wait-Mode 'source'
     $source = Find-Editor 'Scintilla'
@@ -136,7 +164,7 @@ try {
     Press-Key '^y'
     Check-Saved $afterSource 'Redo did not restore the Source edit'
     Press-Key '^w'
-    [void](Wait-Until { [NativeDocumentProbe]::VisibleEditor($root, 'Scintilla') -eq [IntPtr]::Zero } 'Closing the document left the source surface visible')
+    [void](Wait-Until { [NativeDocumentProbe]::FindEditor($root, 'Scintilla', $true) -eq [IntPtr]::Zero } 'Closing the document left the source surface visible')
     if (!$process.HasExited) {
         Stop-Process -Id $process.Id -Force
         [void]$process.WaitForExit(5000)
@@ -144,10 +172,61 @@ try {
     Remove-Item -LiteralPath $ready -ErrorAction SilentlyContinue
     $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment $probeEnvironment
     $root = Wait-Until { $process.Refresh(); $process.MainWindowHandle } 'The saved Markdown did not reopen'
-    Wait-Mode 'preview'
-    $null = Find-Editor 'RichEdit50W'
+    if ($ScintillaSourceOnly) {
+        Assert-StandardView
+        Press-Key '^3'
+        Wait-Mode 'source'
+        $null = Find-Editor 'Scintilla'
+    } else {
+        Wait-Mode 'preview'
+        $null = Find-Editor 'RichEdit50W'
+    }
     if ([IO.File]::ReadAllText($fixture) -cne $afterSource) { throw 'The reopened Markdown lost the saved cell value' }
-    Write-Host 'PASS: packaged Scintilla Source and shared RichEdit Read/Edit, Unicode table caret, CRLF save, cross-mode undo/redo, close and reopen.'
+    Write-Host 'PASS: packaged Scintilla, Unicode table caret, CRLF save, cross-mode undo/redo, close and reopen.'
+
+    if ($ScintillaSourceOnly) {
+        Stop-Process -Id $process.Id -Force
+        [void]$process.WaitForExit(5000)
+
+        # A large CRLF document exercises the native view without relying on renderer timings.
+        $fixture = Join-Path $scratch 'large-中文.md'
+        $large = "# Unicode 中文🙂`r`n`r`n" + ('Line of Markdown with 中文 and UTF-8 emoji 🙂.' + "`r`n") * 6500
+        [IO.File]::WriteAllText($fixture, $large, [Text.UTF8Encoding]::new($false))
+        $launch = '"' + $fixture + '"'
+        Remove-Item -LiteralPath $ready -ErrorAction SilentlyContinue
+        $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment $probeEnvironment
+        $root = Wait-Until { $process.Refresh(); $process.MainWindowHandle } 'The large Markdown did not open'
+        Press-Key '^3'
+        Wait-Mode 'source'
+        $source = Find-Editor 'Scintilla'
+        Send-Key 0x23 -Control -Extended
+        [void](Wait-Until {
+            [NativeDocumentProbe]::ScintillaPosition($source, 2008) -eq [Text.Encoding]::UTF8.GetByteCount($large)
+        } 'Ctrl+End did not reach the last byte of the large source file')
+        [void](Wait-Until {
+            [NativeDocumentProbe]::ScintillaPosition($source, 2152) -gt 6000
+        } 'Scintilla did not scroll near the end of the file')
+        Set-Clipboard -Value '候选词'
+        Press-Key '^v'
+        Send-Key 0x0d
+        Check-Saved ($large + "候选词`r`n") 'Large Scintilla document did not preserve the pasted Unicode or CRLF'
+        Write-Host 'PASS: large Scintilla document scroll, byte caret, Unicode paste and save.'
+
+        # Check startup and Source editing when the optional DLL is unavailable.
+        Stop-Process -Id $process.Id -Force
+        [void]$process.WaitForExit(5000)
+        Rename-Item -LiteralPath (Join-Path (Split-Path $binary) 'Scintilla.dll') -NewName 'Scintilla.disabled'
+        $fixture = Join-Path $scratch 'fallback.md'
+        [IO.File]::WriteAllText($fixture, "# Fallback`n", [Text.UTF8Encoding]::new($false))
+        $process = Start-Process -FilePath $binary -ArgumentList ('"' + $fixture + '"') -PassThru -Environment $probeEnvironment
+        $root = Wait-Until { $process.Refresh(); $process.MainWindowHandle } 'VMarkdown did not start with the Scintilla DLL disabled'
+        Press-Key '^3'
+        Assert-StandardView
+        Send-Key 0x23 -Control -Extended
+        Send-Key 0x58
+        Check-Saved "# Fallback`nx" 'The standard Source editor did not save with Scintilla.dll unavailable'
+        Write-Host 'PASS: Source falls back to the built-in editor without Scintilla.dll.'
+    }
 } finally {
     if ($process -and !$process.HasExited) {
         Stop-Process -Id $process.Id -Force -ErrorAction Continue

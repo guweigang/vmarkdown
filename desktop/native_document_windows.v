@@ -4,10 +4,10 @@ $if desktop_native_document ? {
 	import os
 	import ui
 
-	#flag windows -I @VMODROOT/.ci-deps/scintilla/include
 	#include "@VMODROOT/desktop/native_document_windows.h"
 
 	fn C.vmd_native_document_initialize(&u16, fn (int), fn (int, bool, bool, bool) bool) bool
+	fn C.vmd_native_document_available(bool) bool
 	fn C.vmd_native_document_schedule(voidptr, fn ())
 	fn C.vmd_native_document_bind(voidptr, int, bool, int, int) bool
 	fn C.vmd_native_document_suspend()
@@ -54,21 +54,19 @@ $if desktop_native_document ? {
 	fn enable_windows_native_document() {
 		mut native := unsafe { windows_document }
 		path := os.join_path(os.dir(os.executable()), 'Scintilla.dll')
-		if os.is_file(path) {
-			native.enabled = C.vmd_native_document_initialize(path.to_wide(), windows_native_document_event,
-				windows_native_document_key)
-		}
+		native.enabled = C.vmd_native_document_initialize(path.to_wide(), windows_native_document_event,
+			windows_native_document_key)
 		if native.enabled {
 			ui.windows_on_rendered(schedule_windows_native_document)
 		} else {
-			eprintln('VMarkdown: the Windows native document experiment could not load Scintilla and RichEdit.')
+			eprintln('VMarkdown: the configured Windows document controls could not be loaded.')
 		}
 	}
 
 	fn windows_native_eligible(window &DesktopWindow, app &Desktop) bool {
 		native := unsafe { windows_document }
 		if !native.enabled || app.id == '' || window.about_open || window.search.visible
-			|| window.review_author_open {
+			|| window.review_author_open || !C.vmd_native_document_available(app.mode == .source) {
 			return false
 		}
 		if native.rejected_id == app.id && native.rejected_mode == app.mode
@@ -121,14 +119,22 @@ $if desktop_native_document ? {
 
 	fn windows_native_text(source bool) string {
 		if source {
-			mut buffer := []u8{len: C.vmd_native_source_length() + 1}
-			C.vmd_native_source_text(buffer.len, &char(buffer.data))
-			return unsafe { cstring_to_vstring(&char(buffer.data)) }
+			$if desktop_scintilla_source ? {
+				mut buffer := []u8{len: C.vmd_native_source_length() + 1}
+				C.vmd_native_source_text(buffer.len, &char(buffer.data))
+				return unsafe { cstring_to_vstring(&char(buffer.data)) }
+			} $else {
+				return ''
+			}
 		}
-		mut buffer := []u16{len: C.vmd_native_rich_length() + 16}
-		C.vmd_native_rich_text(buffer.len, buffer.data)
-		// RichEdit counts CR as one character. The Markdown projection uses LF.
-		return unsafe { string_from_wide(buffer.data) }.replace('\r', '\n')
+		$if desktop_richedit ? {
+			mut buffer := []u16{len: C.vmd_native_rich_length() + 16}
+			C.vmd_native_rich_text(buffer.len, buffer.data)
+			// RichEdit counts CR as one character. The Markdown projection uses LF.
+			return unsafe { string_from_wide(buffer.data) }.replace('\r', '\n')
+		} $else {
+			return ''
+		}
 	}
 
 	fn windows_native_block_map(preview DesktopPreview, native_text string) ?[]WindowsDocumentBlock {
@@ -197,31 +203,33 @@ $if desktop_native_document ? {
 	}
 
 	fn color_windows_native_source() {
-		mut native := unsafe { windows_document }
-		if native.mode != .source || C.vmd_native_document_is_composing() {
-			return
-		}
-		editor_theme := ui.code_editor_theme(desktop_is_dark())
-		runs := ui.code_highlight_runs(ui.CodeHighlightConfig{
-			text:     native.text
-			language: .markdown
-			base:     ui.TextStyle{ color: native.theme.foreground, size: 15 }
-			theme:    editor_theme
-		})
-		mut colors := map[u32]int{}
-		mut start := 0
-		for run in runs {
-			color := run.style.color
-			style := if id := colors[color] {
-				id
-			} else {
-				id := colors.len + 40
-				colors[color] = id
-				C.vmd_native_source_color(id, windows_native_rgb(color), windows_native_rgb(native.theme.background))
-				id
+		$if desktop_scintilla_source ? {
+			mut native := unsafe { windows_document }
+			if native.mode != .source || C.vmd_native_document_is_composing() {
+				return
 			}
-			C.vmd_native_source_style(start, run.text.len, style)
-			start += run.text.len
+			editor_theme := ui.code_editor_theme(desktop_is_dark())
+			runs := ui.code_highlight_runs(ui.CodeHighlightConfig{
+				text:     native.text
+				language: .markdown
+				base:     ui.TextStyle{ color: native.theme.foreground, size: 15 }
+				theme:    editor_theme
+			})
+			mut colors := map[u32]int{}
+			mut start := 0
+			for run in runs {
+				color := run.style.color
+				style := if id := colors[color] {
+					id
+				} else {
+					id := colors.len + 40
+					colors[color] = id
+					C.vmd_native_source_color(id, windows_native_rgb(color), windows_native_rgb(native.theme.background))
+					id
+				}
+				C.vmd_native_source_style(start, run.text.len, style)
+				start += run.text.len
+			}
 		}
 	}
 
@@ -233,8 +241,7 @@ $if desktop_native_document ? {
 		}
 	}
 
-	// The integration runner can wait for the native document in its own
-	// process without passing a buffer across private RichEdit messages.
+	// The integration runner waits for the mounted control and its document.
 	fn windows_native_signal_ready(app &Desktop) {
 		if path := os.getenv_opt('VMD_NATIVE_DOCUMENT_READY') {
 			native := unsafe { windows_document }
@@ -267,6 +274,7 @@ $if desktop_native_document ? {
 		host := ui.windows_native_view_handle(windows_document_id)
 		if host == unsafe { nil } {
 			C.vmd_native_document_suspend()
+			native.host = unsafe { nil }
 			return
 		}
 		if !windows_native_eligible(window, app) || C.vmd_native_document_is_composing() {
@@ -303,21 +311,25 @@ $if desktop_native_document ? {
 			return
 		}
 		if app.mode == .source {
-			if switched || native.model != contents {
-				C.vmd_native_source_set(contents.str, read_only)
+			$if desktop_scintilla_source ? {
+				if switched || native.model != contents {
+					C.vmd_native_source_set(contents.str, read_only)
+				}
+				native.text = contents
+				color_windows_native_source()
 			}
-			native.text = contents
-			color_windows_native_source()
 		} else {
-			rtf := native_document_rtf(app.preview, theme.foreground)
-			if !C.vmd_native_rich_set(rtf.str, app.mode == .preview) {
-				reject_windows_native_document(app)
-				return
-			}
-			native.text = windows_native_text(false)
-			native.blocks = windows_native_block_map(app.preview, native.text) or {
-				reject_windows_native_document(app)
-				return
+			$if desktop_richedit ? {
+				rtf := native_document_rtf(app.preview, theme.foreground)
+				if !C.vmd_native_rich_set(rtf.str, app.mode == .preview) {
+					reject_windows_native_document(app)
+					return
+				}
+				native.text = windows_native_text(false)
+				native.blocks = windows_native_block_map(app.preview, native.text) or {
+					reject_windows_native_document(app)
+					return
+				}
 			}
 		}
 		native.model = contents

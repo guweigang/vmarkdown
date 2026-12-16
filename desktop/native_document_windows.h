@@ -2,10 +2,14 @@
 
 #include <windows.h>
 #include <commctrl.h>
-#include <richedit.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef VMD_SCINTILLA_SOURCE
 #include "Scintilla.h"
+#endif
+#ifdef VMD_RICHEDIT
+#include <richedit.h>
+#endif
 
 #define VMD_DOCUMENT_EVENT (WM_APP + 218)
 #define VMD_DOCUMENT_MOUNT (WM_APP + 219)
@@ -49,9 +53,12 @@ static inline void vmd_native_document_schedule(void *root, void (*mount)(void))
 	vmd_document_mount_pending = PostMessageW(window, VMD_DOCUMENT_MOUNT, 0, 0) != 0;
 }
 
+#ifdef VMD_SCINTILLA_SOURCE
 static inline LRESULT vmd_scintilla(UINT message, WPARAM first, LPARAM second) {
 	return SendMessageW(vmd_document_source, message, first, second);
 }
+
+#endif
 
 static void vmd_native_document_queue(int event) {
 	if (vmd_document_quiet || vmd_document_composing) return;
@@ -64,14 +71,22 @@ static LRESULT CALLBACK vmd_native_document_host_proc(HWND window, UINT message,
 	(void)data;
 	if (message == WM_NOTIFY && lparam && ((NMHDR *)lparam)->hwndFrom == vmd_document_active) {
 		UINT code = ((NMHDR *)lparam)->code;
-		if (code == SCN_UPDATEUI || code == EN_SELCHANGE)
+#ifdef VMD_SCINTILLA_SOURCE
+		if (code == SCN_UPDATEUI)
 			vmd_native_document_queue(1);
 		if (code == SCN_MODIFIED &&
 			(((SCNotification *)lparam)->modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)))
 			vmd_native_document_queue(2);
+#endif
+#ifdef VMD_RICHEDIT
+		if (code == EN_SELCHANGE)
+			vmd_native_document_queue(1);
+#endif
 	}
+#ifdef VMD_RICHEDIT
 	if (message == WM_COMMAND && (HWND)lparam == vmd_document_active && HIWORD(wparam) == EN_CHANGE)
 		vmd_native_document_queue(2);
+#endif
 	if (message == VMD_DOCUMENT_EVENT) {
 		int event = vmd_document_pending;
 		vmd_document_pending = 0;
@@ -119,58 +134,77 @@ static LRESULT CALLBACK vmd_native_document_editor_proc(HWND window, UINT messag
 
 static inline bool vmd_native_document_initialize(const wchar_t *dll,
 		VmdNativeDocumentEvent event, VmdNativeDocumentKey key) {
+#ifdef VMD_SCINTILLA_SOURCE
 	vmd_scintilla_module = LoadLibraryExW(dll, NULL,
 		LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+#else
+	(void)dll;
+#endif
+#ifdef VMD_RICHEDIT
 	vmd_richedit_module = LoadLibraryW(L"Msftedit.dll");
-	if (!vmd_scintilla_module || !vmd_richedit_module) {
-		if (vmd_scintilla_module) FreeLibrary(vmd_scintilla_module);
-		if (vmd_richedit_module) FreeLibrary(vmd_richedit_module);
-		vmd_scintilla_module = vmd_richedit_module = NULL;
-		return false;
-	}
+#endif
 	vmd_document_event = event;
 	vmd_document_key = key;
-	return true;
+	return vmd_scintilla_module || vmd_richedit_module;
+}
+
+static inline bool vmd_native_document_available(bool source) {
+	return (source ? vmd_scintilla_module : vmd_richedit_module) != NULL;
 }
 
 static inline bool vmd_native_document_bind(void *host, int mode, bool read_only,
 		int foreground, int background) {
 	HWND window = (HWND)host;
-	if (!window) return false;
+	if (!window || !vmd_native_document_available(mode == 0)) return false;
 	vmd_document_quiet++;
 	if (vmd_document_host != window) {
+		if (!SetWindowSubclass(window, vmd_native_document_host_proc, 32, 0)) {
+			vmd_document_quiet--;
+			return false;
+		}
 		HWND old_host = vmd_document_host;
 		if (old_host && IsWindow(old_host))
 			RemoveWindowSubclass(old_host, vmd_native_document_host_proc, 32);
 		vmd_document_host = window;
-		SetWindowSubclass(window, vmd_native_document_host_proc, 32, 0);
 		if (IsWindow(vmd_document_source)) SetParent(vmd_document_source, window);
 		if (IsWindow(vmd_document_rich)) SetParent(vmd_document_rich, window);
 	}
-	if (!IsWindow(vmd_document_source) || !IsWindow(vmd_document_rich)) {
-		if (IsWindow(vmd_document_source)) DestroyWindow(vmd_document_source);
-		if (IsWindow(vmd_document_rich)) DestroyWindow(vmd_document_rich);
+#ifdef VMD_SCINTILLA_SOURCE
+	if (mode == 0 && !IsWindow(vmd_document_source)) {
 		vmd_document_source = CreateWindowExW(0, L"Scintilla", L"Markdown source",
 			WS_CHILD | WS_TABSTOP, 0, 0, 0, 0, window, NULL, GetModuleHandleW(NULL), NULL);
+		if (vmd_document_source &&
+			!SetWindowSubclass(vmd_document_source, vmd_native_document_editor_proc, 33, 0)) {
+			DestroyWindow(vmd_document_source);
+			vmd_document_source = NULL;
+		}
+		if (vmd_document_source) {
+			vmd_scintilla(SCI_SETCODEPAGE, SC_CP_UTF8, 0);
+			vmd_scintilla(SCI_SETTECHNOLOGY, SC_TECHNOLOGY_DIRECTWRITE, 0);
+			vmd_scintilla(SCI_SETIMEINTERACTION, SC_IME_INLINE, 0);
+			vmd_scintilla(SCI_SETWRAPMODE, SC_WRAP_WORD, 0);
+			vmd_scintilla(SCI_STYLESETFONT, STYLE_DEFAULT, (LPARAM)"Consolas");
+			vmd_scintilla(SCI_STYLESETSIZE, STYLE_DEFAULT, 11);
+			vmd_scintilla(SCI_SETMARGINWIDTHN, 0, 42);
+		}
+	}
+#endif
+#ifdef VMD_RICHEDIT
+	if (mode != 0 && !IsWindow(vmd_document_rich)) {
 		vmd_document_rich = CreateWindowExW(0, MSFTEDIT_CLASS, L"Markdown document",
 			WS_CHILD | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN,
 			0, 0, 0, 0, window, NULL, NULL, NULL);
-		if (!vmd_document_source || !vmd_document_rich) {
-			vmd_document_quiet--;
-			return false;
+		if (vmd_document_rich &&
+			!SetWindowSubclass(vmd_document_rich, vmd_native_document_editor_proc, 33, 0)) {
+			DestroyWindow(vmd_document_rich);
+			vmd_document_rich = NULL;
 		}
-		SetWindowSubclass(vmd_document_source, vmd_native_document_editor_proc, 33, 0);
-		SetWindowSubclass(vmd_document_rich, vmd_native_document_editor_proc, 33, 0);
-		vmd_scintilla(SCI_SETCODEPAGE, SC_CP_UTF8, 0);
-		vmd_scintilla(SCI_SETTECHNOLOGY, SC_TECHNOLOGY_DIRECTWRITE, 0);
-		vmd_scintilla(SCI_SETIMEINTERACTION, SC_IME_INLINE, 0);
-		vmd_scintilla(SCI_SETWRAPMODE, SC_WRAP_WORD, 0);
-		vmd_scintilla(SCI_STYLESETFONT, STYLE_DEFAULT, (LPARAM)"Consolas");
-		vmd_scintilla(SCI_STYLESETSIZE, STYLE_DEFAULT, 11);
-		vmd_scintilla(SCI_SETMARGINWIDTHN, 0, 42);
-		SendMessageW(vmd_document_rich, EM_EXLIMITTEXT, 0, 0x7fffffff);
-		SendMessageW(vmd_document_rich, EM_SETEVENTMASK, 0, ENM_CHANGE | ENM_SELCHANGE);
+		if (vmd_document_rich) {
+			SendMessageW(vmd_document_rich, EM_EXLIMITTEXT, 0, 0x7fffffff);
+			SendMessageW(vmd_document_rich, EM_SETEVENTMASK, 0, ENM_CHANGE | ENM_SELCHANGE);
+		}
 	}
+#endif
 	HWND target = mode == 0 ? vmd_document_source : vmd_document_rich;
 	HWND other = mode == 0 ? vmd_document_rich : vmd_document_source;
 	if (!target) {
@@ -178,15 +212,26 @@ static inline bool vmd_native_document_bind(void *host, int mode, bool read_only
 		return false;
 	}
 	vmd_document_active = target;
-	vmd_scintilla(SCI_SETREADONLY, read_only, 0);
-	vmd_scintilla(SCI_STYLESETFORE, STYLE_DEFAULT, foreground);
-	vmd_scintilla(SCI_STYLESETBACK, STYLE_DEFAULT, background);
-	vmd_scintilla(SCI_STYLESETFORE, STYLE_LINENUMBER, foreground);
-	vmd_scintilla(SCI_STYLESETBACK, STYLE_LINENUMBER, background);
-	vmd_scintilla(SCI_SETCARETFORE, foreground, 0);
-	vmd_scintilla(SCI_SETMARGINTYPEN, 0, SC_MARGIN_NUMBER);
-	SendMessageW(vmd_document_rich, EM_SETREADONLY, mode == 2, 0);
-	SendMessageW(vmd_document_rich, EM_SETBKGNDCOLOR, 0, background);
+#ifdef VMD_SCINTILLA_SOURCE
+	if (mode == 0) {
+		vmd_scintilla(SCI_SETREADONLY, read_only, 0);
+		vmd_scintilla(SCI_STYLESETFORE, STYLE_DEFAULT, foreground);
+		vmd_scintilla(SCI_STYLESETBACK, STYLE_DEFAULT, background);
+		vmd_scintilla(SCI_STYLESETFORE, STYLE_LINENUMBER, foreground);
+		vmd_scintilla(SCI_STYLESETBACK, STYLE_LINENUMBER, background);
+		vmd_scintilla(SCI_SETCARETFORE, foreground, 0);
+		vmd_scintilla(SCI_SETMARGINTYPEN, 0, SC_MARGIN_NUMBER);
+	}
+#else
+	(void)read_only;
+	(void)foreground;
+#endif
+#ifdef VMD_RICHEDIT
+	if (mode != 0) {
+		SendMessageW(vmd_document_rich, EM_SETREADONLY, mode == 2, 0);
+		SendMessageW(vmd_document_rich, EM_SETBKGNDCOLOR, 0, background);
+	}
+#endif
 	RECT client, current;
 	GetClientRect(window, &client);
 	if (IsWindowVisible(other)) ShowWindow(other, SW_HIDE);
@@ -227,6 +272,7 @@ static inline bool vmd_native_document_is_composing(void) {
 	return vmd_document_composing != 0;
 }
 
+#ifdef VMD_SCINTILLA_SOURCE
 static inline void vmd_native_source_set(const char *text, bool read_only) {
 	vmd_document_quiet++;
 	vmd_scintilla(SCI_SETREADONLY, 0, 0);
@@ -257,6 +303,9 @@ static inline void vmd_native_source_style(int start, int length, int style) {
 	vmd_scintilla(SCI_SETSTYLING, length, style);
 }
 
+#endif
+
+#ifdef VMD_RICHEDIT
 typedef struct {
 	const char *cursor;
 	size_t remaining;
@@ -294,26 +343,36 @@ static inline void vmd_native_rich_text(int capacity, wchar_t *buffer) {
 	SendMessageW(vmd_document_rich, EM_GETTEXTEX, (WPARAM)&text, (LPARAM)buffer);
 }
 
+#endif
+
 static inline void vmd_native_document_selection(bool source, int *anchor, int *caret) {
 	if (source) {
+#ifdef VMD_SCINTILLA_SOURCE
 		*anchor = (int)vmd_scintilla(SCI_GETANCHOR, 0, 0);
 		*caret = (int)vmd_scintilla(SCI_GETCURRENTPOS, 0, 0);
+#endif
 	} else {
+#ifdef VMD_RICHEDIT
 		CHARRANGE range = {0};
 		SendMessageW(vmd_document_rich, EM_EXGETSEL, 0, (LPARAM)&range);
 		*anchor = range.cpMin;
 		*caret = range.cpMax;
+#endif
 	}
 }
 
 static inline void vmd_native_document_select(bool source, int anchor, int caret) {
 	vmd_document_quiet++;
 	if (source) {
+#ifdef VMD_SCINTILLA_SOURCE
 		vmd_scintilla(SCI_SETSEL, anchor, caret);
+#endif
 	} else {
+#ifdef VMD_RICHEDIT
 		CHARRANGE range = { anchor, caret };
 		SendMessageW(vmd_document_rich, EM_EXSETSEL, 0, (LPARAM)&range);
 		SendMessageW(vmd_document_rich, EM_SCROLLCARET, 0, 0);
+#endif
 	}
 	vmd_document_quiet--;
 }
