@@ -21,9 +21,12 @@ fn test_edit_hides_the_replaced_glyphs_and_preserves_inline_code_backgrounds() {
 		colors: colors
 	)!
 	masked := hide_visual_glyphs(content, layout, block.range)
-	assert !masked.children.any(it.kind == .label && it.text == 'php')
-	assert !masked.children.any(it.kind == .label && it.text == 'runtime')
-	assert masked.children.any(it.kind == .label && it.text == 'vjsx')
+	assert !masked.children.any(it.kind == .label && it.text == 'php' && !it.hidden)
+	assert !masked.children.any(it.kind == .label && it.text == 'runtime' && !it.hidden)
+	assert masked.children.any(it.kind == .label && it.text == 'vjsx' && !it.hidden)
+	$if macos {
+		assert masked.children.len == content.children.len
+	}
 	assert masked.children.filter(it.box.bg == colors.code_background && it.box.radius > 0).len == 2
 }
 

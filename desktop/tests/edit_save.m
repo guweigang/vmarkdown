@@ -92,6 +92,12 @@ static bool vmd_test_search_chrome(void *handle) {
         fabs(NSMidY(text) - NSMidY(field.bounds)) <= 1.5;
 }
 
+static bool vmd_test_search_result_has_no_tooltip(void *handle) {
+    NSWindow *window = handle;
+    NSView *row = vmd_test_view(window.contentView, @"workspace-search-hit:0");
+    return row && row.toolTip.length == 0;
+}
+
 static bool vmd_test_search_highlights(void *handle, unsigned int rgb) {
     NSWindow *window = handle;
     NSView *row = vmd_test_view(window.contentView, @"workspace-search-hit:0");
@@ -146,6 +152,21 @@ static void vmd_test_click_document_point(void *handle, double x, double y) {
     }
 }
 
+static bool vmd_test_hit_rendered_glyph(void *object, double x, double y, NSUInteger index) {
+    NSTextView *editor = object;
+    NSPoint point = NSMakePoint(x, y);
+    if ([editor characterIndexForInsertionAtPoint:point] != index) return false;
+    NSWindow *window = editor.window;
+    NSView *content = window.contentView;
+    NSPoint inContent = [editor convertPoint:point toView:content];
+    vmd_test_click_document_point(window, inContent.x,
+                                  content.isFlipped ? inContent.y : NSMaxY(content.bounds) - inContent.y);
+    if (!NSEqualRanges(editor.selectedRange, NSMakeRange(index, 0))) return false;
+    NSRect screen = [editor firstRectForCharacterRange:editor.selectedRange actualRange:NULL];
+    NSRect caret = [editor convertRect:[window convertRectFromScreen:screen] fromView:nil];
+    return fabs(NSMinX(caret) - x) <= 1.0 && NSMinY(caret) <= y && NSMaxY(caret) >= y;
+}
+
 static void vmd_test_find_text_labels(NSView *view, NSString *text, NSMutableArray<NSTextField *> *matches) {
     if ([view isKindOfClass:[NSTextField class]] &&
         [[(NSTextField *)view stringValue] isEqualToString:text] &&
@@ -159,14 +180,16 @@ static void vmd_test_find_text_labels(NSView *view, NSString *text, NSMutableArr
 
 // Compare painted glyphs. NSTextField's reported alignment baseline can
 // agree even when the window's raster places two fonts at different heights.
-static double vmd_test_ink_bottom(NSBitmapImageRep *bitmap, NSView *content, NSTextField *field) {
+static double vmd_test_ink_bottom(NSBitmapImageRep *bitmap, NSView *content, NSTextField *field,
+                                  double width) {
     NSRect body = [content convertRect:content.bounds toView:nil];
     NSRect frame = [field convertRect:field.bounds toView:nil];
     double scale = bitmap.pixelsHigh / body.size.height;
     NSColor *ink = [field.textColor colorUsingColorSpace:NSColorSpace.deviceRGBColorSpace];
     if (!ink) return INFINITY;
     NSInteger left = MAX(0, (NSInteger)floor((NSMinX(frame) - NSMinX(body) + 1) * scale));
-    NSInteger right = MIN(bitmap.pixelsWide, (NSInteger)ceil((NSMaxX(frame) - NSMinX(body) - 1) * scale));
+    double rightEdge = width > 0 ? NSMinX(frame) + width : NSMaxX(frame) - 1;
+    NSInteger right = MIN(bitmap.pixelsWide, (NSInteger)ceil((rightEdge - NSMinX(body)) * scale));
     NSInteger top = MAX(0, (NSInteger)floor((NSMaxY(body) - NSMaxY(frame) - 8) * scale));
     NSInteger bottom = MIN(bitmap.pixelsHigh, (NSInteger)ceil((NSMaxY(body) - NSMinY(frame) + 2) * scale));
     for (NSInteger y = bottom - 1; y >= top; y--) {
@@ -181,53 +204,128 @@ static double vmd_test_ink_bottom(NSBitmapImageRep *bitmap, NSView *content, NST
 }
 
 static NSRect vmd_test_activation_region;
-static NSRect vmd_test_activation_ink;
-static NSColor *vmd_test_activation_color;
+static NSData *vmd_test_activation_pixels;
 
-static double vmd_test_activation_delta(void *handle, const char *labelText, bool before) {
+static int vmd_test_activation_pixel_changes(void *handle, const char *labelText, bool before,
+                                             double x, double y, double width, double height) {
     NSWindow *window = handle;
     NSView *content = window.contentView;
     if (before) {
-        NSMutableArray<NSTextField *> *labels = [NSMutableArray array];
-        vmd_test_find_text_labels(content, [NSString stringWithUTF8String:labelText], labels);
-        NSTextField *label = labels.firstObject;
-        if (!label) return INFINITY;
-        vmd_test_activation_region = NSInsetRect([label convertRect:label.bounds toView:nil], -4, -3);
-        [vmd_test_activation_color release];
-        vmd_test_activation_color = [[label.textColor colorUsingColorSpace:NSColorSpace.deviceRGBColorSpace] retain];
+        NSRect region = NSMakeRect(x, content.isFlipped ? y : NSMaxY(content.bounds) - y - height,
+                                   width, height);
+        vmd_test_activation_region = [content convertRect:region toView:nil];
     }
     NSRect body = [content convertRect:content.bounds toView:nil];
     NSBitmapImageRep *bitmap = [content bitmapImageRepForCachingDisplayInRect:content.bounds];
+    NSMutableArray<NSView *> *indicators = [NSMutableArray array];
+    if (@available(macOS 14.0, *)) {
+        NSResponder *responder = window.firstResponder;
+        if ([responder isKindOfClass:[NSTextView class]]) {
+            for (NSView *child in [(NSTextView *)responder subviews]) {
+                if ([child isKindOfClass:[NSTextInsertionIndicator class]] && !child.hidden) {
+                    [indicators addObject:child];
+                    child.hidden = YES;
+                }
+            }
+        }
+    }
     [content cacheDisplayInRect:content.bounds toBitmapImageRep:bitmap];
+    for (NSView *indicator in indicators) {
+        indicator.hidden = NO;
+    }
     NSRect region = vmd_test_activation_region;
-    NSColor *ink = vmd_test_activation_color;
     double scale = bitmap.pixelsHigh / body.size.height;
     NSInteger left = MAX(0, (NSInteger)floor((NSMinX(region) - NSMinX(body)) * scale));
     NSInteger right = MIN(bitmap.pixelsWide, (NSInteger)ceil((NSMaxX(region) - NSMinX(body)) * scale));
     NSInteger top = MAX(0, (NSInteger)floor((NSMaxY(body) - NSMaxY(region)) * scale));
     NSInteger bottom = MIN(bitmap.pixelsHigh, (NSInteger)ceil((NSMaxY(body) - NSMinY(region)) * scale));
-    NSInteger minX = right, minY = bottom, maxX = left - 1, maxY = top - 1;
+    if (right <= left || bottom <= top) return -1;
+    NSMutableData *pixels = [NSMutableData dataWithLength:(right - left) * (bottom - top) * 3];
+    uint8_t *colors = pixels.mutableBytes;
     for (NSInteger y = top; y < bottom; y++) {
         for (NSInteger x = left; x < right; x++) {
             NSColor *pixel = [[bitmap colorAtX:x y:y] colorUsingColorSpace:NSColorSpace.deviceRGBColorSpace];
-            if (pixel && fabs(pixel.redComponent - ink.redComponent) < 0.2 &&
-                fabs(pixel.greenComponent - ink.greenComponent) < 0.2 &&
-                fabs(pixel.blueComponent - ink.blueComponent) < 0.2) {
-                minX = MIN(minX, x); maxX = MAX(maxX, x);
-                minY = MIN(minY, y); maxY = MAX(maxY, y);
-            }
+            if (!pixel) return -1;
+            *colors++ = lround(pixel.redComponent * 255);
+            *colors++ = lround(pixel.greenComponent * 255);
+            *colors++ = lround(pixel.blueComponent * 255);
         }
     }
-    if (minX > maxX || minY > maxY) return INFINITY;
-    NSRect painted = NSMakeRect(minX / scale, minY / scale, (maxX - minX + 1) / scale, (maxY - minY + 1) / scale);
     if (before) {
-        vmd_test_activation_ink = painted;
+        // A comparison of two blank screenshots would otherwise pass.
+        const uint8_t *sample = pixels.bytes;
+        BOOL hasInk = NO;
+        for (NSUInteger i = 3; i < pixels.length; i += 3) {
+            if (abs(sample[i] - sample[0]) >= 60) {
+                hasInk = YES;
+                break;
+            }
+        }
+        if (!hasInk) return -1;
+        [vmd_test_activation_pixels release];
+        vmd_test_activation_pixels = [pixels copy];
         return 0;
     }
-    double dx = NSMinX(painted) - NSMinX(vmd_test_activation_ink);
-    double dy = NSMaxY(painted) - NSMaxY(vmd_test_activation_ink);
-    fprintf(stderr, "Activation drift for %s: horizontal %.2f, vertical %.2f points\n", labelText, dx, dy);
-    return fmax(fabs(dx), fabs(dy));
+    if (pixels.length != vmd_test_activation_pixels.length) return -1;
+    const uint8_t *original = vmd_test_activation_pixels.bytes;
+    const uint8_t *updated = pixels.bytes;
+    int changed = 0;
+    for (NSUInteger i = 0; i < pixels.length; i += 3) {
+        // Include antialiased edges inside an unchanged glyph bounding box.
+        if (abs(updated[i] - original[i]) > 2 || abs(updated[i + 1] - original[i + 1]) > 2 ||
+            abs(updated[i + 2] - original[i + 2]) > 2) changed++;
+    }
+    fprintf(stderr, "Activation pixel changes for %s: %d\n", labelText, changed);
+    return changed;
+}
+
+static double vmd_test_selection_center(void *object, const char *labelText, double baseline) {
+    NSTextView *view = object;
+    NSRange label = [view.string rangeOfString:[NSString stringWithUTF8String:labelText]];
+    if (label.location == NSNotFound || !view.font) return INFINITY;
+    NSRange space = [view.string rangeOfString:@" " options:0 range:label];
+    if (space.location == NSNotFound) return INFINITY;
+    NSLayoutManager *manager = view.layoutManager;
+    NSRange glyph = [manager glyphRangeForCharacterRange:space actualCharacterRange:NULL];
+    NSRect bounds = [manager boundingRectForGlyphRange:glyph inTextContainer:view.textContainer];
+    NSRect frame = view.bounds;
+    NSRange previous = view.selectedRange;
+    view.selectedRange = NSMakeRange(0, 0);
+    NSBitmapImageRep *before = [view bitmapImageRepForCachingDisplayInRect:frame];
+    [view cacheDisplayInRect:frame toBitmapImageRep:before];
+    view.selectedRange = space;
+    NSBitmapImageRep *after = [view bitmapImageRepForCachingDisplayInRect:frame];
+    [view cacheDisplayInRect:frame toBitmapImageRep:after];
+    view.selectedRange = previous;
+    const CGFloat scale = after.pixelsHigh / NSHeight(frame);
+    const NSInteger x = (NSInteger)floor((NSMidX(bounds) + view.textContainerOrigin.x - NSMinX(frame)) * scale);
+    if (x < 0 || x >= after.pixelsWide) return INFINITY;
+    CGFloat expected = round(baseline) - view.font.capHeight / 2;
+    CGFloat textHeight = view.font.ascender - view.font.descender;
+    NSInteger start = MAX(0, (NSInteger)floor((expected - textHeight - NSMinY(frame)) * scale));
+    NSInteger end = MIN(after.pixelsHigh, (NSInteger)ceil((expected + textHeight - NSMinY(frame)) * scale));
+    NSInteger top = after.pixelsHigh;
+    NSInteger bottom = -1;
+    NSInteger center = (NSInteger)floor((expected - NSMinY(frame)) * scale);
+    for (NSInteger y = start; y < end; y++) {
+        NSColor *old = [[before colorAtX:x y:y] colorUsingColorSpace:NSColorSpace.deviceRGBColorSpace];
+        NSColor *selected = [[after colorAtX:x y:y] colorUsingColorSpace:NSColorSpace.deviceRGBColorSpace];
+        if (old && selected && (fabs(old.redComponent - selected.redComponent) +
+            fabs(old.greenComponent - selected.greenComponent) +
+            fabs(old.blueComponent - selected.blueComponent)) > 0.12) {
+            top = MIN(top, y);
+            bottom = MAX(bottom, y);
+        } else if (y <= center) {
+            top = after.pixelsHigh;
+            bottom = -1;
+        } else {
+            break;
+        }
+    }
+    if (top > bottom) return INFINITY;
+    CGFloat actual = NSMinY(frame) + (top + bottom + 1) / (2 * scale);
+    fprintf(stderr, "Selection center for %s: background %.2f, text %.2f points\n", labelText, actual, expected);
+    return fabs(actual - expected);
 }
 
 static double vmd_test_baseline_delta(void *handle, const char *left, const char *right) {
@@ -258,11 +356,40 @@ static double vmd_test_baseline_delta(void *handle, const char *left, const char
         [[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
             writeToFile:[NSString stringWithUTF8String:capture] atomically:YES];
     }
-    double ya = vmd_test_ink_bottom(bitmap, content, a);
-    double yb = vmd_test_ink_bottom(bitmap, content, b);
+    double ya = vmd_test_ink_bottom(bitmap, content, a, 0);
+    double yb = vmd_test_ink_bottom(bitmap, content, b, 0);
     double delta = fabs(yb - ya);
     fprintf(stderr, "Painted glyph baseline delta: %.2f points\n", delta);
     return delta;
+}
+
+static bool vmd_test_mixed_inline_code_alignment(void *handle) {
+    NSView *content = [(NSWindow *)handle contentView];
+    NSMutableArray<NSTextField *> *labels = [NSMutableArray array];
+    for (NSString *text in @[@"Mixed", @"app.php", @"after."]) {
+        NSMutableArray<NSTextField *> *matches = [NSMutableArray array];
+        vmd_test_find_text_labels(content, text, matches);
+        if (matches.count != 1) return false;
+        [labels addObject:matches.firstObject];
+    }
+    NSBitmapImageRep *bitmap = [content bitmapImageRepForCachingDisplayInRect:content.bounds];
+    [content cacheDisplayInRect:content.bounds toBitmapImageRep:bitmap];
+    NSRect first = [labels[0] convertRect:labels[0].bounds toView:nil];
+    double prose = vmd_test_ink_bottom(bitmap, content, labels[0], 0);
+    for (NSUInteger i = 1; i < labels.count; i++) {
+        NSTextField *label = labels[i];
+        NSRect frame = [label convertRect:label.bounds toView:nil];
+        // Measure the first 'a' in app.php. The 'p' descenders should
+        // extend below the common baseline by their normal font metrics.
+        double width = i == 1 ? label.font.maximumAdvancement.width : 0;
+        double ink = vmd_test_ink_bottom(bitmap, content, label, width);
+        double frameDelta = fabs(NSMinY(frame) - NSMinY(first));
+        double inkDelta = fabs(ink - prose);
+        fprintf(stderr, "Mixed line %s: frame delta %.2f, baseline delta %.2f points\n",
+                label.stringValue.UTF8String, frameDelta, inkDelta);
+        if (!isfinite(inkDelta) || frameDelta > 0.01 || inkDelta > 1.0) return false;
+    }
+    return true;
 }
 
 static bool vmd_test_copy_code(void *handle, const char *id, const char *expected) {
@@ -298,4 +425,22 @@ static bool vmd_test_copy_code(void *handle, const char *id, const char *expecte
         if (snapshot.count) [pasteboard writeObjects:snapshot];
     }
     return copied;
+}
+
+static bool vmd_test_subview_has_fill(NSView *view, CGColorRef expected) {
+    if (!view || view.hidden) return false;
+    CGColorRef fill = view.layer.backgroundColor;
+    if (fill && CGColorEqualToColor(fill, expected) && view.bounds.size.width > 1) return true;
+    for (NSView *child in view.subviews) {
+        if (vmd_test_subview_has_fill(child, expected)) return true;
+    }
+    return false;
+}
+
+static bool vmd_test_document_search_highlight(void *handle, const char *identifier, unsigned int rgb) {
+    NSWindow *window = handle;
+    NSView *view = vmd_test_view(window.contentView, [NSString stringWithUTF8String:identifier]);
+    CGColorRef expected = [NSColor colorWithSRGBRed:((rgb >> 16) & 0xff) / 255.0
+        green:((rgb >> 8) & 0xff) / 255.0 blue:(rgb & 0xff) / 255.0 alpha:1.0].CGColor;
+    return vmd_test_subview_has_fill(view, expected);
 }

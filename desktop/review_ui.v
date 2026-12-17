@@ -727,41 +727,70 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 		rows << ui.label('', tr(empty), ui.rect(12, 10, width - 24, 22),
 			ui.TextStyle{ size: 12, color: theme.muted_foreground })
 	}
-	section_width := math.max(0, (width - 28) / 3)
-	section_height := ui.tab_bar_height(.pill, .small)
-	tab_theme := sidebar_tab_theme(theme)
-	mut controls := []ui.Element{cap: 4}
-	for i, section in [ReviewSection.revisions, .comments, .marks] {
-		caption := match section {
-			.revisions { UiText.review_section_revisions }
-			.comments {
-				if width < 190 {
-					UiText.review_section_comments_short
-				} else {
-					UiText.review_section_comments
-				}
-			}
-			.marks { UiText.review_section_marks }
-		}
-		selected := app.review.section == section
-		controls << ui.Element{
-			...ui.button('review:section:${section}', tr(caption),
-				ui.rect(10 + i * (section_width + 4), 2, section_width, section_height),
-				ui.BoxStyle{ bg: tab_theme.primary, radius: section_height / 2, transparent: !selected },
-				ui.TextStyle{
-					size:  12
+	window := unsafe { desktop }
+	config := review_section_tabs(width, app.review.section, theme, window.preferences.chinese())
+	mut controls := []ui.Element{cap: config.items.len + 1}
+	if layout := ui.tab_bar_layout(config) {
+		for i, tab in layout.tabs {
+			item := config.items[i]
+			selected := item.id == config.state.selected
+			frame := ui.rect(config.frame.x + layout.strip.x + tab.x,
+				config.frame.y + layout.strip.y + tab.y, tab.width, tab.height)
+			controls << ui.Element{
+				...ui.button(item.action_id, item.label, frame, ui.BoxStyle{
+					bg:          config.theme.primary
+					radius:      frame.height / 2
+					transparent: !selected
+				}, ui.TextStyle{
+					size:  ui.component_metrics(config.size).font_size
 					align: .center
 					color: if selected {
-						tab_theme.primary_foreground
+						config.theme.primary_foreground
 					} else {
-						tab_theme.muted_foreground
+						config.theme.muted_foreground
 					}
 				})
-			accessibility_value: if selected { 'selected' } else { '' }
+				image_path:          if item.icon != '' { 'symbol:${item.icon}' } else { '' }
+				button_image_size:   14
+				tooltip:             item.tooltip
+				accessibility_label: item.accessibility_label
+				accessibility_value: if selected { 'selected' } else { '' }
+			}
 		}
 	}
-	list_y := section_height + 9
+	list_y := config.frame.y + config.frame.height + 7
 	controls << ui.scroll(review_scroll_id, ui.rect(0, list_y, width, math.max(0, height - list_y)),
 		theme.muted, rows)
 	return ui.view('review-content', ui.rect(0, 0, width, height), ui.BoxStyle{ transparent: true }, controls)
+}
+
+fn review_section_tabs(width f64, selected ReviewSection, theme ui.ComponentTheme, chinese bool) ui.TabBarConfig {
+	mut items := []ui.TabBarItem{cap: 3}
+	for section in [ReviewSection.revisions, .comments, .marks] {
+		key := match section {
+			.revisions { UiText.review_section_revisions }
+			.comments { UiText.review_section_comments }
+			.marks { UiText.review_section_marks }
+		}
+		caption := translated(key, chinese)
+		items << ui.TabBarItem{
+			id:                  section.str()
+			label:               caption
+			action_id:           'review:section:${section}'
+			accessibility_label: caption
+		}
+	}
+	config := ui.TabBarConfig{
+		id:                  'review-sections'
+		frame:               ui.rect(10, 2, math.max(0, width - 20), ui.tab_bar_height(.pill, .small))
+		state:               ui.TabBarState{ selected: selected.str() }
+		items:               items
+		variant:             .pill
+		size:                .small
+		fill:                true
+		animate:             false
+		theme:               sidebar_tab_theme(theme)
+		accessibility_label: translated(.review_title, chinese)
+	}
+	return fit_sidebar_tabs(config, ['arrow.2.squarepath', 'text.bubble', 'bookmark'])
 }

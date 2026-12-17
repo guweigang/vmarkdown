@@ -141,7 +141,7 @@ fn review_highlights(marks []ReviewDecoration, dark bool) []ui.TextViewHighlight
 	return result
 }
 
-fn draw_review_marks(marks []ReviewDecoration, lay ui.TextViewLayout, inset f64, colors ui.TextViewColors, dark bool, native_range ...ui.TextViewRange) []ui.Element {
+fn draw_review_marks(marks []ReviewDecoration, lay ui.TextViewLayout, inset f64, colors ui.TextViewColors, dark bool) []ui.Element {
 	mut decorations := []ui.Element{}
 	for mark in marks {
 		if mark.kind == .comment {
@@ -166,7 +166,7 @@ fn draw_review_marks(marks []ReviewDecoration, lay ui.TextViewLayout, inset f64,
 			}
 			if mark.range.start == mark.range.end && mark.range.start >= item.rendered_start
 				&& mark.range.start <= item.rendered_end {
-				x := review_mark_x(item, mark.range.start, visual_text_style(item, colors))
+				x := visual_run_x_at(item, mark.range.start, visual_text_style(item, colors))
 				decorations << ui.view('', ui.rect(inset + x, item.frame.y + 3, 2,
 					math.max(2, item.frame.height - 6)), ui.BoxStyle{ bg: review_accent(mark.kind, dark), radius: 1 }, [])
 				break
@@ -177,13 +177,12 @@ fn draw_review_marks(marks []ReviewDecoration, lay ui.TextViewLayout, inset f64,
 				continue
 			}
 			style := visual_text_style(item, colors)
-			mut start := review_mark_x(item, lo, style)
-			mut end := review_mark_x(item, hi, style)
+			a := visual_run_x_at(item, lo, style)
+			b := visual_run_x_at(item, hi, style)
+			mut start := math.min(a, b)
+			mut end := math.max(a, b)
 			line := lay.lines[item.line] or { continue }
 			if mark.deletion {
-				if item.container == -1 && native_range.any(it.start <= lo && it.end >= hi) {
-					continue
-				}
 				if item.container >= 0 {
 					container := lay.items[item.container] or { continue }
 					kind := if container.role == .code_background { 'code' } else { 'table' }
@@ -219,7 +218,7 @@ fn review_deletion_frame(offset int, lay ui.TextViewLayout, colors ui.TextViewCo
 			|| offset < item.rendered_start || offset > item.rendered_end {
 			continue
 		}
-		mut x := review_mark_x(item, offset, visual_text_style(item, colors))
+		mut x := visual_run_x_at(item, offset, visual_text_style(item, colors))
 		if item.container >= 0 {
 			container := lay.items[item.container] or { continue }
 			kind := if container.role == .code_background { 'code' } else { 'table' }
@@ -240,19 +239,6 @@ fn review_deletion_frame(offset int, lay ui.TextViewLayout, colors ui.TextViewCo
 		return ui.rect(reader_padding - 8, y + 2, 7, 2.5)
 	}
 	return none
-}
-
-fn review_mark_x(item ui.TextViewItem, offset int, style ui.TextStyle) f64 {
-	if offset == item.rendered_start {
-		return item.text_x
-	}
-	if offset == item.rendered_end {
-		return item.text_x + item.advance
-	}
-	// Width measurements include the native label's horizontal inset.
-	inset := math.max(0.0, 2 * ui.measure_text_width('n', style) - ui.measure_text_width('nn', style))
-	prefix := item.text[..offset - item.rendered_start].replace('\t', '    ')
-	return item.text_x + math.max(0.0, ui.measure_text_width(prefix, style) - inset)
 }
 
 fn review_block_rail(range ui.TextViewRange, lay ui.TextViewLayout, inset f64, color u32) ?ui.Element {
