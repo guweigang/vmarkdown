@@ -4,6 +4,37 @@ All notable changes to vmarkdown are documented here. The project follows
 [Semantic Versioning](https://semver.org/); before `1.0.0`, minor releases may
 still refine public APIs with migration notes in this file.
 
+## [0.5.0] - 2026-12-17
+
+### Desktop
+
+- Added local semantic workspace search for supported Markdown and plain-text
+  files. Select an EmbeddingGemma GGUF in Settings. The macOS package includes
+  the helper. The model is downloaded and selected separately.
+- Build and update the SQLite index in the background. Indexing resumes after
+  restart, reuses vectors for an unchanged model moved to a different path,
+  and runs queued queries when the index is ready. Settings can reveal the
+  workspace index in Finder.
+- Added web page import with Defuddle and asynchronous loading of remote
+  images. Pages that require verification can be opened in the browser.
+- Added local JavaScript and TypeScript plugins through vjsx. Plugins can
+  query the Markdown AST and apply a batch of edits in one undo step. The
+  plugin editor provides host API completion, type checking, and navigation
+  to errors in installed plugins.
+- Unified text, caret, selection, and mouse hit testing around the same line
+  layout on macOS. Activating blocks keeps text in place, and caret blinking
+  leaves the surrounding content stable.
+- Improved compact review tabs and standardized the English labels
+  **Revisions** and **Track Changes**. The VMarkdown menu includes a CLI
+  download link.
+- Desktop releases are available for Apple Silicon and Intel Macs running
+  macOS 15 or later. Windows CLI releases continue.
+
+### Terminal preview
+
+- Search accepts Chinese and other UTF-8 text. Matches highlight the correct
+  display cells, including wide characters.
+
 ## [0.4.1] - 2026-12-15
 
 ### Desktop
