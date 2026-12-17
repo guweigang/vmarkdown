@@ -1,5 +1,6 @@
 module vmarkdown
 
+import encoding.utf8.validate
 import term
 import term.ui as tui
 
@@ -41,9 +42,11 @@ fn (app &PreviewApp) current_match_line_index() int {
 fn (mut app PreviewApp) start_search() {
 	app.search_active = true
 	app.search_status = ''
+	app.search_utf8_tail = ''
 }
 
 fn (mut app PreviewApp) dismiss_search() {
+	app.search_utf8_tail = ''
 	if app.search_active {
 		app.search_active = false
 		app.search_status = if app.search_query.len > 0 { 'search canceled' } else { '' }
@@ -62,31 +65,85 @@ fn (mut app PreviewApp) handle_search_input(e &tui.Event) {
 			app.dismiss_search()
 		}
 		.enter {
-			app.search_active = false
-			app.jump_to_next_match()
+			app.confirm_search()
 		}
 		.backspace {
-			runes := app.search_query.runes()
-			if runes.len > 0 {
-				app.search_query = runes[..runes.len - 1].string()
-			}
+			app.erase_search_character()
 		}
 		else {
-			if e.utf8.len > 0 && is_preview_search_char(e) {
-				app.search_query += e.utf8
+			if !e.modifiers.has(.ctrl) && !e.modifiers.has(.alt) && !e.utf8.starts_with('\x1b') {
+				app.handle_search_text(e.utf8)
 			}
 		}
 	}
 }
 
-fn is_preview_search_char(e &tui.Event) bool {
-	if e.code == .space {
-		return true
+fn (mut app PreviewApp) confirm_search() {
+	app.search_utf8_tail = ''
+	app.search_active = false
+	app.jump_to_next_match()
+}
+
+fn (mut app PreviewApp) erase_search_character() {
+	app.search_utf8_tail = ''
+	runes := app.search_query.runes()
+	if runes.len > 0 {
+		app.search_query = runes[..runes.len - 1].string()
 	}
-	if e.ascii >= 33 && e.ascii <= 126 {
-		return true
+}
+
+// term.ui can deliver a whole IME commit in one event, with a pending keystroke
+// at the end. Terminal control bytes are never part of the search query.
+fn (mut app PreviewApp) handle_search_text(input string) {
+	mut start := 0
+	for i, ch in input {
+		if ch >= 0x20 && ch != 0x7f {
+			continue
+		}
+		app.append_search_text(input[start..i])
+		app.search_utf8_tail = ''
+		match ch {
+			`\r`, `\n` {
+				app.confirm_search()
+				return
+			}
+			0x08, 0x7f {
+				app.erase_search_character()
+			}
+			0x1b {
+				if i == input.len - 1 {
+					app.dismiss_search()
+				}
+				return
+			}
+			else {}
+		}
+		start = i + 1
 	}
-	return e.utf8.runes().len == 1 && e.utf8 != '\x00'
+	app.append_search_text(input[start..])
+}
+
+fn (mut app PreviewApp) append_search_text(text string) {
+	if text == '' {
+		return
+	}
+	input := app.search_utf8_tail + text
+	app.search_utf8_tail = ''
+	// A PTY read can end in the middle of a UTF-8 character.
+	mut last := input.len - 1
+	for last > 0 && input[last] & 0xc0 == 0x80 {
+		last--
+	}
+	end := if input[last] >= 0xc2 && input[last] <= 0xf4
+		&& input.len - last < utf8_char_len(input[last]) {
+		last
+	} else {
+		input.len
+	}
+	if validate.utf8_string(input[..end]) {
+		app.search_query += input[..end]
+		app.search_utf8_tail = input[end..]
+	}
 }
 
 fn (mut app PreviewApp) jump_to_next_match() {
