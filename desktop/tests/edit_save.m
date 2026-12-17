@@ -152,19 +152,40 @@ static void vmd_test_click_document_point(void *handle, double x, double y) {
     }
 }
 
-static bool vmd_test_hit_rendered_glyph(void *object, double x, double y, NSUInteger index) {
+static bool vmd_test_click_rendered_glyph(void *object, double x, double y, NSUInteger index) {
     NSTextView *editor = object;
     NSPoint point = NSMakePoint(x, y);
     if ([editor characterIndexForInsertionAtPoint:point] != index) return false;
+    NSPoint inWindow = [editor convertPoint:point toView:nil];
+    NSEvent *down = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:inWindow
+        modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:editor.window.windowNumber
+        context:nil eventNumber:1 clickCount:1 pressure:1];
+    NSEvent *up = [NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:inWindow
+        modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:editor.window.windowNumber
+        context:nil eventNumber:2 clickCount:1 pressure:0];
+    // NSTextView tracks synchronously inside mouseDown. Queue the matching
+    // mouse-up first so the test does not depend on external mouse state.
+    [NSApp postEvent:up atStart:YES];
+    [editor mouseDown:down];
+    return true;
+}
+
+static bool vmd_test_check_rendered_glyph(void *object, double x, double y, NSUInteger index) {
+    NSTextView *editor = object;
+    if (!NSEqualRanges(editor.selectedRange, NSMakeRange(index, 0))) {
+        fprintf(stderr, "Click at %.2f, %.2f: expected %lu, selected %lu:%lu.\n", x, y, index,
+                editor.selectedRange.location, editor.selectedRange.length);
+        return false;
+    }
     NSWindow *window = editor.window;
-    NSView *content = window.contentView;
-    NSPoint inContent = [editor convertPoint:point toView:content];
-    vmd_test_click_document_point(window, inContent.x,
-                                  content.isFlipped ? inContent.y : NSMaxY(content.bounds) - inContent.y);
-    if (!NSEqualRanges(editor.selectedRange, NSMakeRange(index, 0))) return false;
     NSRect screen = [editor firstRectForCharacterRange:editor.selectedRange actualRange:NULL];
     NSRect caret = [editor convertRect:[window convertRectFromScreen:screen] fromView:nil];
-    return fabs(NSMinX(caret) - x) <= 1.0 && NSMinY(caret) <= y && NSMaxY(caret) >= y;
+    bool aligned = fabs(NSMinX(caret) - x) <= 1.0 && NSMinY(caret) <= y && NSMaxY(caret) >= y;
+    if (!aligned) {
+        fprintf(stderr, "Caret at %lu: expected %.2f, %.2f; got %.2f, %.2f through %.2f.\n",
+                index, x, y, NSMinX(caret), NSMinY(caret), NSMaxY(caret));
+    }
+    return aligned;
 }
 
 static void vmd_test_find_text_labels(NSView *view, NSString *text, NSMutableArray<NSTextField *> *matches) {

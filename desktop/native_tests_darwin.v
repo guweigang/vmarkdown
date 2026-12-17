@@ -53,7 +53,8 @@ $if desktop_ui_test ? {
 	fn C.vmd_test_click_document_point(voidptr, f64, f64)
 	fn C.vmd_test_activation_pixel_changes(voidptr, &char, bool, f64, f64, f64, f64) int
 	fn C.vmd_test_mixed_inline_code_alignment(voidptr) bool
-	fn C.vmd_test_hit_rendered_glyph(macos.Id, f64, f64, u64) bool
+	fn C.vmd_test_click_rendered_glyph(macos.Id, f64, f64, u64) bool
+	fn C.vmd_test_check_rendered_glyph(macos.Id, f64, f64, u64) bool
 	fn C.vmd_test_selection_center(macos.Id, &char, f64) f64
 
 	struct NativeTestTimer {
@@ -405,8 +406,17 @@ $if desktop_ui_test ? {
 				}
 				row := app.visual.metrics.caret_rows[glyph.row]
 				editor := native_text_view(app.visual_id()) or { panic('missing visual editor') }
-				assert C.vmd_test_hit_rendered_glyph(editor, glyph.left + 0.25,
-					row.top + row.height / 2, u64(glyph.start))
+				x := glyph.left + 0.25
+				y := row.top + row.height / 2
+				index := u64(glyph.start)
+				assert C.vmd_test_click_rendered_glyph(editor, x, y, index)
+				after_native_test(fn [x, y, index] () {
+					current := (unsafe { desktop }).current()
+					view := native_text_view(current.visual_id()) or { panic('missing visual editor') }
+					assert C.vmd_test_check_rendered_glyph(view, x, y, index)
+					check_native_activation_paint('混合中文 workflow 保持文字对齐。')
+				})
+				return
 			}
 			if text in ['Plain row', 'Wrap target'] {
 				editor := native_text_view(app.visual_id()) or { panic('missing visual editor') }
@@ -419,7 +429,6 @@ $if desktop_ui_test ? {
 				'Plain baseline workflow with a couple of words.' { 'Mixed' }
 				'混合中文 workflow 保持文字对齐。' { 'Heading freeze' }
 				'Heading freeze' { 'Wrap target' }
-				'Mixed' { '混合中文 workflow 保持文字对齐。' }
 				else { '' }
 			}
 			if next != '' {
