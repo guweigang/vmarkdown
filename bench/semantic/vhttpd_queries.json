@@ -1,0 +1,18 @@
+[
+  {"query":"怎么让服务器进程随系统开机启动？","evidence":["Linux: use `systemd`"]},
+  {"query":"如何在子进程处理一定数量的请求后自动回收它？","evidence":["--worker-max-requests","单 worker 生命周期内最大请求数","定期重启 Worker 以避免内存泄漏累积"]},
+  {"query":"Which component establishes outbound persistent connections to Feishu?","evidence":["outbound websocket upstream runtime"]},
+  {"query":"How can I check whether the control plane is alive?","evidence":["admin plane liveness check"]},
+  {"query":"Feishu 的交互卡片事件从哪里进来？","evidence":["handled through the separate HTTP callback ingress","POST /callbacks/feishu"]},
+  {"query":"如何同时启动多个 worker，让它们使用不同的 Unix socket？","evidence":["--worker-socket /tmp/vslim_worker.sock"]},
+  {"query":"--worker-max-requests","evidence":["--worker-max-requests"]},
+  {"query":"/callbacks/feishu","evidence":["POST /callbacks/feishu","`POST /callbacks/feishu"]},
+  {"query":"/admin/workers/restart/all","evidence":["POST /admin/workers/restart/all","`POST /admin/workers/restart/all"]},
+  {"query":"内存泄漏 worker 定期回收","evidence":["定期重启 Worker 以避免内存泄漏累积","周期性重启 worker，抑制内存泄漏","定期重启 Worker，缓解内存泄漏累积"]},
+  {"query":"worker 队列 容量 等待 超时","evidence":["queue_capacity / queue_timeout_ms","队列容量与超时","queue_capacity 与 queue_timeout_ms"]},
+  {"query":"MySQL 连接池 空闲探测","evidence":["MySQL idle_ping_ms"]},
+  {"query":"队列","evidence":["工作队列等待总数","队列容量与等待超时","队列限流"]},
+  {"query":"哪些运行时指标能看出工作队列已经出现超时？","evidence":["工作队列超时总数","stat_queue_timeouts_total"]},
+  {"query":"查询进程级运行时计数器 请求 错误 超时","evidence":["返回进程级运行时计数器"]},
+  {"query":"postgresql 连接池 最大连接","evidence":["PostgreSQL 使用库级连接池并设置最大连接数"]}
+]
