@@ -1,7 +1,9 @@
 param(
     [Parameter(Mandatory)][string]$Archive,
     [string]$CaptureDirectory,
-    [switch]$DocumentFlows
+    [switch]$DocumentFlows,
+    [switch]$ReviewPanel,
+    [switch]$MemoryBudget
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -12,6 +14,7 @@ using System.Text;
 using System.Runtime.InteropServices;
 
 public static class SearchProbe {
+    [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr process, uint flags);
     public delegate bool ChildCallback(IntPtr window, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window, ChildCallback callback, IntPtr data);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
@@ -103,6 +106,25 @@ public static class SearchProbe {
         SendMessage(window, 0x000D, (IntPtr)text.Capacity, text);
         return text.ToString();
     }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Point { public int X, Y; }
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr GetProp(IntPtr window, string name);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr window, ref Point point);
+    public static Rect CanvasBounds(IntPtr root) {
+        IntPtr viewport = IntPtr.Zero;
+        EnumChildWindows(root, (window, data) => {
+            if (!IsWindowVisible(window) || GetProp(window, "UI2DocumentPresentedOffset") == IntPtr.Zero)
+                return true;
+            viewport = window;
+            return false;
+        }, IntPtr.Zero);
+        Point origin = new Point();
+        if (viewport == IntPtr.Zero || !GetClientRect(viewport, out var area) ||
+            !ClientToScreen(viewport, ref origin))
+            return new Rect();
+        return new Rect { Left = origin.X, Top = origin.Y, Right = origin.X + area.Right, Bottom = origin.Y + area.Bottom };
+    }
     public static IntPtr Find(IntPtr root, string className, string text) {
         return Find(root, className, text, false);
     }
@@ -130,6 +152,35 @@ public static class SearchProbe {
     }
 }
 '@
+
+function Test-CanvasPaint([IntPtr]$Root, [switch]$Highlight) {
+    $area = [SearchProbe]::CanvasBounds($Root)
+    $width = $area.Right - $area.Left
+    $height = $area.Bottom - $area.Top
+    if ($width -lt 40 -or $height -lt 40) { return $false }
+    $image = [Drawing.Bitmap]::new($width, $height)
+    $graphics = [Drawing.Graphics]::FromImage($image)
+    try {
+        $graphics.CopyFromScreen($area.Left, $area.Top, 0, 0, $image.Size)
+        $background = $image.GetPixel(5, 5)
+        $dark = ($background.R + $background.G + $background.B) -lt 360
+        $count = 0
+        for ($y = 8; $y -lt $height - 8; $y += 2) {
+            for ($x = 20; $x -lt $width - 20; $x += 2) {
+                $pixel = $image.GetPixel($x, $y)
+                $rgb = $pixel.ToArgb() -band 0xffffff
+                $intensity = $pixel.R + $pixel.G + $pixel.B
+                $match = if ($Highlight) { $rgb -in (0xffe391, 0x665020) }
+                    elseif ($dark) { $intensity -gt 480 } else { $intensity -lt 285 }
+                if ($match) {
+                    $count++
+                    if ($count -ge 24) { return $true }
+                }
+            }
+        }
+        return $false
+    } finally { $graphics.Dispose(); $image.Dispose() }
+}
 
 function Wait-Until([scriptblock]$Condition, [string]$Failure) {
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
@@ -207,7 +258,7 @@ function Test-DocumentFlows($Executable, $Scratch) {
         [Windows.Forms.SendKeys]::SendWait('^3')
         [void](Wait-Until { [SearchProbe]::Text([SearchProbe]::Focus($root)).Contains('# File audit') } 'Ctrl+3 did not go to Source in Chinese.')
         [Windows.Forms.SendKeys]::SendWait('^2')
-        [void](Wait-Until { [SearchProbe]::Find($root, 'STATIC', 'Original paragraph.') } 'Ctrl+2 did not show rendered content in Chinese.')
+        [void](Wait-Until { (Test-CanvasPaint $root) } 'Ctrl+2 did not show rendered content in Chinese.')
         if (![SearchProbe]::ActivateMenu($root, '语言', 'English')) { throw 'The English language menu was missing.' }
         [void](Wait-Until {
             [SearchProbe]::HasMenu($root, 'View', 'Read') -and
@@ -389,11 +440,237 @@ function Test-SearchPaint($Root, $Theme, $SecondSelected, $Path) {
     }
 }
 
+
+function Test-ReviewPanel($Executable, $Scratch, $CaptureDirectory) {
+    $workspace = (New-Item -ItemType Directory "$Scratch/Design workspace").FullName
+    $nested = (New-Item -ItemType Directory "$workspace/Notes").FullName
+    $profile = (New-Item -ItemType Directory "$Scratch/review-profile/vmd").Parent.FullName
+    '{"language":"english"}' | Set-Content "$profile/vmd/preferences.json" -Encoding utf8NoBOM
+    $fixture = Join-Path $nested 'Review.md'
+    $other = Join-Path $workspace 'Overview.md'
+    $source = "# Design review`n`nThe project uses a local cache for quick navigation.`n`nKeep the document readable while reviewing changes."
+    [IO.File]::WriteAllText($fixture, $source)
+    [IO.File]::WriteAllText($other, "# Overview")
+    $hash = (Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash.ToLowerInvariant()
+    $definitions = @(
+        @{ id = 'change'; kind = 1; exact = 'local cache'; author = 'Alice'; replacement = 'shared cache'; message = '' },
+        @{ id = 'note'; kind = 0; exact = 'quick navigation'; author = 'Morgan'; replacement = ''; message = 'Could we document how this behaves offline?' },
+        @{ id = 'mark'; kind = 3; exact = 'Keep the document readable'; author = 'Alice'; replacement = ''; message = '' }
+    )
+    $entries = foreach ($entry in $definitions) {
+        $exact = $entry.exact
+        $start = $source.IndexOf($exact)
+        $entry.Remove('exact')
+        $entry.state = 0
+        $entry.anchor = @{ start = $start; exact = $exact; base = $hash }
+        $entry.replies = @()
+        $entry
+    }
+    @{ version = 1; entries = @($entries) } | ConvertTo-Json -Depth 6 |
+        Set-Content -LiteralPath "$fixture.review.json" -Encoding utf8NoBOM
+
+    $arguments = '"' + $workspace + '" "' + $other + '" "' + $fixture + '"'
+    $proc = Start-Process $Executable -ArgumentList $arguments -Environment @{APPDATA=$profile} -PassThru
+    try {
+        $root = Wait-Until {
+            $proc.Refresh()
+            if ($proc.MainWindowTitle.StartsWith('Review.md')) { $proc.MainWindowHandle }
+        } 'Review document did not open.'
+        $screen = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        [void][SearchProbe]::MoveWindow($root, $screen.X + 8, $screen.Y + 8,
+            [Math]::Min(1160, $screen.Width - 16), [Math]::Min(760, $screen.Height - 16), $true)
+        [void][SearchProbe]::SetForegroundWindow($root)
+        if (![SearchProbe]::ActivateMenu($root, 'Review', 'Show Review')) { throw 'Show Review was missing.' }
+        if ($CaptureDirectory) { $out = (New-Item -ItemType Directory -Force $CaptureDirectory).FullName }
+        foreach ($theme in @('Light', 'Dark')) {
+            if (![SearchProbe]::SetAppearance($root, $theme)) { throw "Appearance > $theme was unavailable." }
+            foreach ($section in @('Changes', 'Comments', 'Marks')) {
+                $target = Wait-Until {
+                    $h = [SearchProbe]::Find($root, 'BUTTON', $section, $true)
+                    if ($h -eq [IntPtr]::Zero -and $section -eq 'Comments') { $h = [SearchProbe]::Find($root, 'BUTTON', 'Notes', $true) }
+                    $h
+                } "The $section selector did not mount."
+                [void][SearchProbe]::Message($target, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+                $caption = @{ Changes = 'Accept'; Comments = 'Reply'; Marks = 'Delete' }[$section]
+                [void](Wait-Until { [SearchProbe]::Find($root, 'BUTTON', $caption, $true) } "The $section card did not show $caption.")
+                $locate = Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Locate', $true) } "The $section card had no valid anchor."
+                $changeBounds = Get-SearchBounds ([SearchProbe]::Find($root, 'BUTTON', 'Changes', $true))
+                $locateBounds = Get-SearchBounds $locate
+                $author = if ($section -eq 'Comments') { 'Morgan' } else { 'Alice' }
+                $authorHandle = Wait-Until { [SearchProbe]::Find($root, 'STATIC', $author, $true) } "The $author card label did not mount."
+                $authorBounds = Get-SearchBounds $authorHandle
+                $tab = Wait-Until { [SearchProbe]::FindHeaderTab($root, 'Review.md') } 'The active document tab did not mount.'
+                $tabBounds = Get-SearchBounds $tab
+                $window = Get-SearchBounds $root
+                [Windows.Forms.Cursor]::Position = [Drawing.Point]::new($window.Left + 30, $window.Top + 60)
+                Start-Sleep -Milliseconds 300
+                $bitmap = [Drawing.Bitmap]::new($window.Right - $window.Left, $window.Bottom - $window.Top)
+                $graphics = [Drawing.Graphics]::FromImage($bitmap)
+                try {
+                    $graphics.CopyFromScreen($window.Left, $window.Top, 0, 0, $bitmap.Size)
+                    $name = "$theme-$section".ToLowerInvariant()
+                    if ($out) { $bitmap.Save("$out/windows-$name.png", [Drawing.Imaging.ImageFormat]::Png) }
+                    $cardColor = if ($theme -eq 'Light') { 0xffffff } else { 0x303030 }
+                    $found = 0
+                    for ($y = $locateBounds.Bottom - $window.Top + 3; $y -lt $locateBounds.Bottom - $window.Top + 27; $y++) {
+                        for ($x = $changeBounds.Left - $window.Left + 2; $x -lt $locateBounds.Right - $window.Left; $x++) {
+                            if (($bitmap.GetPixel($x, $y).ToArgb() -band 0xffffff) -eq $cardColor) { $found++ }
+                        }
+                    }
+                    if ($found -lt 150) { throw "$theme $section lacks its painted card background ($found pixels)." }
+                    foreach ($label in @($authorBounds, $tabBounds)) {
+                        $ink = 0
+                        for ($y = $label.Top - $window.Top + 2; $y -lt $label.Bottom - $window.Top - 2; $y++) {
+                            for ($x = $label.Left - $window.Left + 5; $x -lt $label.Right - $window.Left - 15; $x++) {
+                                $p = $bitmap.GetPixel($x, $y)
+                                $brightness = (3 * $p.R + 6 * $p.G + $p.B) / 10
+                                if (($theme -eq 'Light' -and $brightness -lt 95) -or ($theme -eq 'Dark' -and $brightness -gt 160)) { $ink++ }
+                            }
+                        }
+                        if ($ink -lt 20) { throw "$theme $section has a mounted label that was painted over." }
+                    }
+                } finally {
+                    $graphics.Dispose()
+                    $bitmap.Dispose()
+                }
+                Write-Host "PASS: $theme $section draws an opaque card and exposes its actions."
+            }
+        }
+        [void][SearchProbe]::Message($locate, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        $pixel = [Drawing.Bitmap]::new(1, 1)
+        $painter = [Drawing.Graphics]::FromImage($pixel)
+        try {
+            [void](Wait-Until {
+                $painter.CopyFromScreen($changeBounds.Left + 6, $locateBounds.Bottom + 4, 0, 0, $pixel.Size)
+                ($pixel.GetPixel(0, 0).ToArgb() -band 0xffffff) -eq 0x283b46
+            } 'Locate did not give the selected mark a distinct card surface.')
+        } finally {
+            $painter.Dispose()
+            $pixel.Dispose()
+        }
+    } finally {
+        if (!$proc.HasExited -and (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000))) {
+            Stop-Process -InputObject $proc -Force
+            $proc.WaitForExit()
+        }
+        $proc.Dispose()
+    }
+}
+
+function Test-DocumentMemory($Executable, $Scratch) {
+    $profile = (New-Item -ItemType Directory (Join-Path $Scratch 'memory-profile')).FullName
+    $folder = (New-Item -ItemType Directory (Join-Path $Scratch 'memory-documents')).FullName
+    $paths = @(foreach ($i in 1..18) {
+        $path = Join-Path $folder ('Memory-{0:d2}.md' -f $i)
+        $paragraph = if ($i % 2) { 'A [linked document](./Memory-02.md).' } else { 'A **styled document**.' }
+        $body = "# Document $i`n`n" + ("## Section`n`nMeasured paragraph. $paragraph`n`n- Item one`n- Item two`n`n" * 700)
+        [IO.File]::WriteAllText($path, $body)
+        $path
+    })
+    $proc = Start-Process $Executable -Environment @{ APPDATA = $profile } -PassThru
+    try {
+        $root = Wait-Until { $proc.Refresh(); $proc.MainWindowHandle } 'The memory stress window did not open.'
+        [void][SearchProbe]::SetForegroundWindow($root)
+        [Windows.Forms.SendKeys]::SendWait('^w')
+        $sample = {
+            param($Stage, $Round)
+            $proc.Refresh()
+            if ($proc.HasExited) { throw "VMarkdown exited during the $Stage sample." }
+            $measurement = [pscustomobject]@{
+                privateMiB = [Math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
+                workingMiB = [Math]::Round($proc.WorkingSet64 / 1MB, 1)
+                gdi = [SearchProbe]::GetGuiResources($proc.Handle, 0)
+                user = [SearchProbe]::GetGuiResources($proc.Handle, 1)
+            }
+            Write-Host "memory $Stage round=$Round $($measurement | ConvertTo-Json -Compress)"
+            $measurement
+        }
+        $baseline = & $sample 'start' 0
+        $closed = @()
+        foreach ($round in 1..4) {
+            foreach ($path in $paths) {
+                [void][SearchProbe]::SetForegroundWindow($root)
+                [Windows.Forms.SendKeys]::SendWait('^o')
+                $picker = Wait-Until { [SearchProbe]::OwnedDialog($root) } 'The native Markdown picker did not open.'
+                [void][SearchProbe]::SetForegroundWindow($picker)
+                Set-Clipboard -Value $path
+                [Windows.Forms.SendKeys]::SendWait('%n')
+                [Windows.Forms.SendKeys]::SendWait('^a')
+                [Windows.Forms.SendKeys]::SendWait('^v')
+                [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+                $name = [IO.Path]::GetFileName($path)
+                [void](Wait-Until {
+                    $proc.Refresh()
+                    $proc.MainWindowTitle.StartsWith($name)
+                } "The native picker did not open $name.")
+            }
+            [void][SearchProbe]::SetForegroundWindow($root)
+            foreach ($mode in @('^3', '^1', '^2')) {
+                [Windows.Forms.SendKeys]::SendWait($mode)
+                Start-Sleep -Milliseconds 300
+            }
+            $openSample = & $sample 'open' $round
+            if ($openSample.gdi -gt ($baseline.gdi + 1200) -or $openSample.user -gt ($baseline.user + 1200)) {
+                throw 'The large document mounted too many Windows GUI resources.'
+            }
+            foreach ($i in 1..$paths.Count) {
+                $proc.Refresh()
+                $title = $proc.MainWindowTitle
+                if ($title -notmatch '^Memory-\d{2}\.md') { throw "Expected a document before close $i, found window title '$title'." }
+                [Windows.Forms.SendKeys]::SendWait('^w')
+                [void](Wait-Until {
+                    $proc.Refresh()
+                    $proc.MainWindowTitle -ne $title
+                } "Closing $title did not activate the next tab or welcome page.")
+            }
+            [void](Wait-Until { [SearchProbe]::Find($root, 'BUTTON', 'Open…', $true) } 'File tabs remained open after Ctrl+W.')
+            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            Start-Sleep -Seconds 4
+            $proc.Refresh()
+            while (!$proc.HasExited -and $proc.PrivateMemorySize64 -gt 160MB -and [DateTime]::UtcNow -lt $deadline) {
+                Start-Sleep -Milliseconds 500
+                $proc.Refresh()
+            }
+            $closed += & $sample 'closed' $round
+            if ($closed[-1].privateMiB -gt 160) {
+                throw 'Windows private memory did not settle after the documents closed.'
+            }
+        }
+        if ($baseline.gdi -eq 0 -or $baseline.user -eq 0) {
+            throw 'Could not read the Windows GDI and USER handle counters.'
+        }
+        if ($closed[-1].gdi -gt ($closed[0].gdi + 24) -or $closed[-1].user -gt ($closed[0].user + 24)) {
+            throw 'Windows GUI handles grew across repeated close cycles.'
+        }
+        if ($closed[-1].privateMiB -gt ($closed[0].privateMiB + 96)) {
+            throw 'Windows private memory continued growing across repeated close cycles.'
+        }
+        if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(10000) -or $proc.ExitCode -ne 0) {
+            throw 'VMarkdown did not exit cleanly after the memory stress test.'
+        }
+        Write-Host 'PASS: 72 Markdown opens and closes, three document modes, bounded GUI handles, and clean exit.'
+    } finally {
+        if (!$proc.HasExited) {
+            Stop-Process -InputObject $proc -Force
+            $proc.WaitForExit()
+        }
+        $proc.Dispose()
+    }
+}
+
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmd-search-" + [guid]::NewGuid())
 New-Item -ItemType Directory $scratch | Out-Null
 try {
     Expand-Archive -LiteralPath $Archive -DestinationPath "$scratch/extracted"
     $exe = "$scratch/extracted/VMarkdown-Desktop-windows-x64/VMarkdown-Desktop.exe"
+    if ($MemoryBudget) {
+        Test-DocumentMemory $exe $scratch
+        return
+    }
+    if ($ReviewPanel) {
+        Test-ReviewPanel $exe $scratch $CaptureDirectory
+        return
+    }
     if ($DocumentFlows) {
         Test-DocumentFlows $exe $scratch
         Test-ContinuousEdit $exe $scratch
@@ -471,7 +748,7 @@ try {
         [Windows.Forms.SendKeys]::SendWait('{DOWN}{ENTER}')
         [void](Wait-Until {
             $proc.Refresh()
-            if ($proc.MainWindowTitle.StartsWith('Saved 中文.md')) { [SearchProbe]::Find($root, 'STATIC', '磁盘匹配') }
+            $proc.MainWindowTitle.StartsWith('Saved 中文.md') -and (Test-CanvasPaint $root -Highlight)
         } 'Read search did not open a new tab with the rendered result.')
         Write-Host 'PASS: Workspace search accepts arrows, Enter and Escape, preserves Source, Edit and Read, and selects the matching text.'
         if ($CaptureDirectory) {

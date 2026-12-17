@@ -108,3 +108,21 @@ fn test_glass_tab_rail_surrounds_a_translucent_selected_pill_when_tabs_scroll() 
 		assert indicator.box.opacity == 0.12
 	}
 }
+
+$if windows {
+	fn test_windows_document_tab_keeps_its_width_and_toolbar_stays_inside_header() {
+		mut window := DesktopWindow{}
+		window.new_tab()
+		theme := desktop_theme()
+		config := window.tab_config(1050, theme)
+		layout := ui.tab_bar_layout(config)!
+		assert layout.tabs[0].width <= config.max_tab_width
+		assert config.frame.y + config.frame.height == header_height
+		header := window.tab_header(1050, theme)
+		new_tab := header.children.filter(it.id == 'new-tab')[0]
+		search := header.children.filter(it.id == 'workspace-search-open')[0]
+		assert new_tab.frame.y == search.frame.y
+		assert new_tab.frame.y + new_tab.frame.height <= header_height
+		assert new_tab.frame.x + new_tab.frame.width < search.frame.x
+	}
+}

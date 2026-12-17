@@ -26,10 +26,16 @@ jobs:
           ref: e48e1a328f4a82eb617dde71e12e0aefd5292ecb
           path: .ci-deps/ui
           persist-credentials: false
+      - name: Verify Windows CLI encoding and saves
+        shell: pwsh
+        run: v test src/file_encoding_test.v src/preview_test.v
       - name: Build, package and launch the extracted executable
         id: package
         shell: pwsh
         run: ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui -OutputDirectory dist -VerifyRendering
+      - name: Stress-test memory and GUI resources
+        shell: pwsh
+        run: ./desktop/tests/search-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip -MemoryBudget
       - name: Verify native workspace search
         id: search
         shell: pwsh
@@ -63,7 +69,32 @@ jobs:
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         shell: pwsh
         run: ./desktop/tests/search-windows.ps1 -Archive dist/VMarkdown-Desktop-windows-x64.zip -DocumentFlows
-      - name: Run the desktop unit suite on Windows
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+
+  windows-unit:
+    name: Windows desktop unit tests (${{ matrix.shard }})
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - name: Disable line ending conversion
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - uses: ./.github/actions/setup-pinned-v
+      - name: Check out vlang/ui
+        uses: actions/checkout@v4
+        with:
+          repository: vlang/ui
+          ref: e48e1a328f4a82eb617dde71e12e0aefd5292ecb
+          path: .ci-deps/ui
+          persist-credentials: false
+      - name: Run the desktop unit test shard
         shell: pwsh
-        run: ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui -OutputDirectory dist -VerifyDesktopTests
+        run: >-
+          ./desktop/build-windows.ps1 -Compiler v -UiDirectory .ci-deps/ui
+          -OutputDirectory dist -VerifyDesktopTests -TestShard ${{ matrix.shard }} -TestShardCount 4

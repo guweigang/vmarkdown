@@ -10,7 +10,7 @@ const windows_wc_err_invalid_chars = u32(0x00000080)
 
 fn C.MultiByteToWideChar(codepage u32, flags u32, src &u8, src_len int, dst &u8, dst_len int) int
 
-fn C.WideCharToMultiByte(codepage u32, flags u32, src &u8, src_len int, dst &u8, dst_len int, default_char &u8, used_default_char &bool) int
+fn C.WideCharToMultiByte(codepage u32, flags u32, src &u8, src_len int, dst &u8, dst_len int, default_char &u8, used_default_char &int) int
 
 fn decode_text_encoding(bytes []u8, encoding MarkdownEncoding) !string {
 	return match encoding {
@@ -60,29 +60,14 @@ fn windows_encode_code_page(text string, code_page u32, label string) ![]u8 {
 	if wide.len == 0 {
 		return []u8{}
 	}
-	// Win32 requires both default-character parameters to be NULL for
-	// GB18030. Strictness is still enforced by the round-trip byte check in
-	// decode_markdown_as/encode_markdown_text.
-	if code_page == windows_cp_gb18030 {
-		encoded_len := C.WideCharToMultiByte(code_page, 0, wide.data, wide.len / 2, 0, 0, 0, 0)
-		if encoded_len <= 0 {
-			return error('text cannot be represented as ${label}')
-		}
-		mut encoded := []u8{len: encoded_len}
-		if C.WideCharToMultiByte(code_page, 0, wide.data, wide.len / 2, encoded.data, encoded.len, 0, 0) != encoded_len {
-			return error('text cannot be represented as ${label}')
-		}
-		return encoded
-	}
-	mut used_default := false
-	encoded_len := C.WideCharToMultiByte(code_page, 0, wide.data, wide.len / 2, 0, 0, 0, &used_default)
-	if encoded_len <= 0 || used_default {
+	// The shared encoder checks that conversion round-trips, including
+	// code pages that require NULL for the default-character parameters.
+	encoded_len := C.WideCharToMultiByte(code_page, 0, wide.data, wide.len / 2, 0, 0, 0, 0)
+	if encoded_len <= 0 {
 		return error('text cannot be represented as ${label}')
 	}
 	mut encoded := []u8{len: encoded_len}
-	used_default = false
-	if C.WideCharToMultiByte(code_page, 0, wide.data, wide.len / 2, encoded.data, encoded.len, 0, &used_default) != encoded_len
-		|| used_default {
+	if C.WideCharToMultiByte(code_page, 0, wide.data, wide.len / 2, encoded.data, encoded.len, 0, 0) != encoded_len {
 		return error('text cannot be represented as ${label}')
 	}
 	return encoded

@@ -21,40 +21,46 @@ enum TabCloseScope {
 @[heap]
 struct DesktopWindow {
 mut:
-	local_plugins        []InstalledDesktopPlugin
-	plugin_studio        DesktopPluginStudio
-	plugin_language      PluginLanguageState
-	script_busy          bool
-	web_verification_url string
-	documents            []&Desktop
-	active               int = -1
-	next_id              int
-	untitled             int
-	preferences          DesktopPreferences
-	about_open           bool
-	settings_open        bool
-	settings_model       string
-	settings_error       string
-	empty                &Desktop = &Desktop{}
-	remote_images        RemoteImages
-	mermaid_renderer     MermaidRenderer
-	highlight_loaded     bool
-	highlight_context    voidptr
-	code_highlights      map[string][]CodeColorSpan
-	directory            DirectoryPane
-	review_store         ReviewStore = JsonReviewStore{}
-	review_author        string
-	review_author_open   bool
-	review_author_focus  string
-	recent_files         []string
-	pending_selection    ?DesktopTextSelection
-	table_pointer        ?TableMenuPointer
-	search               WorkspaceSearchPane
-	edit_chrome_pending  bool
-	edit_chrome          EditChromeChanges
+	local_plugins         []InstalledDesktopPlugin
+	plugin_studio         DesktopPluginStudio
+	plugin_language       PluginLanguageState
+	script_busy           bool
+	web_verification_url  string
+	documents             []&Desktop
+	active                int = -1
+	tab_clock             u64
+	next_id               int
+	untitled              int
+	preferences           DesktopPreferences
+	about_open            bool
+	settings_open         bool
+	settings_model        string
+	settings_error        string
+	empty                 &Desktop = &Desktop{}
+	remote_images         RemoteImages
+	mermaid_renderer      MermaidRenderer
+	highlight_loaded      bool
+	highlight_context     voidptr
+	code_highlights       map[string][]CodeColorSpan
+	code_highlight_budget CacheBudget
+	directory             DirectoryPane
+	review_store          ReviewStore = JsonReviewStore{}
+	review_author         string
+	review_author_open    bool
+	review_author_focus   string
+	recent_files          []string
+	pending_selection     ?DesktopTextSelection
+	table_pointer         ?TableMenuPointer
+	search                WorkspaceSearchPane
+	edit_chrome_pending   bool
+	edit_chrome           EditChromeChanges
 }
 
 fn (mut window DesktopWindow) new_tab() {
+	if window.documents.len >= desktop_tab_limit {
+		window.current().set_status(.document_tab_limit, '')
+		return
+	}
 	window.untitled++
 	window.documents << &Desktop{
 		id:              'file-${window.next_id}'
@@ -63,6 +69,7 @@ fn (mut window DesktopWindow) new_tab() {
 	}
 	window.next_id++
 	window.active = window.documents.len - 1
+	window.trim_background_documents()
 }
 
 fn (window &DesktopWindow) current() &Desktop {
@@ -81,8 +88,15 @@ fn (mut window DesktopWindow) open_tab(path string) ! {
 			return
 		}
 	}
+	if window.documents.len >= desktop_tab_limit {
+		return error(tr(.document_tab_limit))
+	}
+	original := read_desktop_document(absolute)!
+	if window.open_text_bytes() + original.text.len > desktop_open_text_bytes {
+		return error(tr(.document_buffer_limit))
+	}
 	mut document := &Desktop{ id: 'file-${window.next_id}' }
-	document.open_document(absolute)!
+	document.load_document(absolute, original)!
 	window.load_review_entries(mut document) or {
 		document.set_status(.review_load_failed, err.msg())
 	}
@@ -90,6 +104,7 @@ fn (mut window DesktopWindow) open_tab(path string) ! {
 	window.documents << document
 	window.active = window.documents.len - 1
 	window.remember_recent_file(absolute)
+	window.trim_background_documents()
 }
 
 fn (mut window DesktopWindow) close_tab(index int) {
@@ -103,6 +118,7 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 	mut items := []ui.TabBarItem{cap: window.documents.len}
 	for document in window.documents {
 		name := document.title()
+		icon := $if windows { 'doc' } $else { '' }
 		dirty := document.dirty()
 		state := if dirty { tr(.unsaved_tab) } else { '' }
 		caption := if dirty { '${name} — ${state}' } else { name }
@@ -110,6 +126,7 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 		items << ui.TabBarItem{
 			id:                  document.id
 			label:               name
+			icon:                icon
 			badge:               state
 			badge_tone:          .warning
 			tooltip:             if dirty { '${path}\n${state}' } else { path }
@@ -119,9 +136,10 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 	}
 	variant := $if windows { ui.TabVariant.tab } $else { ui.TabVariant.pill }
 	height := ui.tab_bar_height(variant, .medium)
+	y := $if windows { header_height - height } $else { (header_height - height) / 2 }
 	return ui.TabBarConfig{
 		id:            tabs_id
-		frame:         ui.rect(tab_bar_leading, (header_height - height) / 2,
+		frame:         ui.rect(tab_bar_leading, y,
 			math.max(0, width - new_tab_inset - tab_bar_leading - 10), height)
 		items:         items
 		state:         ui.TabBarState{ selected: window.current().id }
@@ -129,13 +147,16 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 		variant:       variant
 		min_tab_width: 115
 		max_tab_width: 205
-		fill:          true
+		fill:          $if windows { false } $else { true }
 		animate:       false
 	}
 }
 
 fn (window &DesktopWindow) tab_header(width f64, theme ui.ComponentTheme) ui.Element {
 	config := window.tab_config(width, theme)
+	center := config.frame.y + config.frame.height / 2
+	control_height := math.min(toolbar_control_size, 2 * math.min(center, header_height - center))
+	control_y := center - control_height / 2
 	shown := window.directory_width(width) > 0
 	files_label := tr(if shown {
 		.hide_files
@@ -149,14 +170,15 @@ fn (window &DesktopWindow) tab_header(width f64, theme ui.ComponentTheme) ui.Ele
 		toolbar_glass('new-tab', width - new_tab_inset, toolbar_control_size, header_height),
 		toolbar_glass('workspace-search', width - search_button_inset, toolbar_control_size,
 			header_height),
-		toolbar_icon('toggle-directory', files_label, 'sidebar.left', 13, header_height,
-			shown, theme),
-		toolbar_icon('workspace-more', tr(.workspace_more), 'ellipsis', workspace_more_x,
-			header_height, false, theme),
-		toolbar_icon('new-tab', tr(.new_tab), 'plus', width - new_tab_inset, header_height,
-			false, theme),
-		toolbar_icon('workspace-search-open', tr(.workspace_search), 'magnifyingglass',
-			width - search_button_inset, header_height, window.search.visible, theme),
+		toolbar_icon_at('toggle-directory', files_label, 'sidebar.left',
+			ui.rect(13, control_y, toolbar_control_size, control_height), toolbar_symbol_size, shown, theme),
+		toolbar_icon_at('workspace-more', tr(.workspace_more), 'ellipsis',
+			ui.rect(workspace_more_x, control_y, toolbar_control_size, control_height), toolbar_symbol_size, false, theme),
+		toolbar_icon_at('new-tab', tr(.new_tab), 'plus',
+			ui.rect(width - new_tab_inset, control_y, toolbar_control_size, control_height), toolbar_symbol_size, false, theme),
+		toolbar_icon_at('workspace-search-open', tr(.workspace_search), 'magnifyingglass',
+			ui.rect(width - search_button_inset, control_y, toolbar_control_size, control_height),
+			toolbar_symbol_size, window.search.visible, theme),
 	]
 	if bar := ui.tab_bar(config) {
 		$if windows {
@@ -167,8 +189,9 @@ fn (window &DesktopWindow) tab_header(width f64, theme ui.ComponentTheme) ui.Ele
 			controls << tint_glass_tab_selection(bar, theme.foreground)
 		}
 	}
+	surface := $if windows { theme.muted } $else { theme.background }
 	return ui.view('document-header', ui.rect(0, 0, width, header_height),
-		ui.BoxStyle{ bg: theme.background, border_bottom: 1, border_color: theme.border }, controls)
+		ui.BoxStyle{ bg: surface, border_bottom: 1, border_color: theme.border }, controls)
 }
 
 // Keep the selected pill readable while showing the glass beneath it.
@@ -223,13 +246,14 @@ fn (mut window DesktopWindow) save_untitled(mut app Desktop) ! {
 }
 
 fn (mut window DesktopWindow) restore_active() {
-	for mut document in window.documents {
-		if document.id != window.current().id {
-			document.reader_pages.evict(-1, -1, 0)
-			document.reader_scroll = none
+	window.trim_background_documents()
+	mut app := window.current()
+	if app.mode != .source {
+		app.resume_document_preview() or {
+			app.mode = .source
+			app.set_status(.preview_failed, err.msg())
 		}
 	}
-	mut app := window.current()
 	previous_root := window.directory.root
 	window.directory.follow_file(window.directory.file_location(app))
 	if previous_root != window.directory.root && window.directory.shown {
@@ -244,6 +268,7 @@ fn (mut window DesktopWindow) restore_active() {
 		app.prepare_visual_editor()
 	}
 	ui.refresh()
+	schedule_idle_memory_release()
 	if previous_root != window.directory.root && window.directory.shown {
 		ui.scroll_to_offset(ui.tree_view_scroll_id(directory_tree_id), 0)
 	}

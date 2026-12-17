@@ -3,6 +3,7 @@ module main
 import macos
 import ui
 
+#flag darwin -framework CoreGraphics
 #include "@VMODROOT/desktop/document_window_darwin.m"
 
 fn C.vmd_configure_document_window(voidptr, f64, f64, voidptr)
@@ -228,5 +229,18 @@ fn append_native_menu_commands(menu macos.Id, commands []ui.MenuItem, mut action
 		macos.msg_void_bool(native, 'setEnabled:', command.enabled)
 		macos.msg_void1(menu, 'addItem:', native)
 		macos.release(native)
+	}
+}
+
+$if gcboehm ? {
+	fn C.vmd_seconds_since_input() f64
+	fn C.vmd_schedule_memory_release(fn ())
+
+	fn desktop_input_is_idle() bool {
+		return C.vmd_seconds_since_input() >= 2.0 && !visual_has_marked_text()
+	}
+
+	fn defer_desktop_memory_release(callback fn ()) {
+		C.vmd_schedule_memory_release(callback)
 	}
 }

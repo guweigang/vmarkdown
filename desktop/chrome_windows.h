@@ -11,10 +11,31 @@ typedef void (*vmd_windows_theme_changed_fn)(void);
 
 static vmd_windows_confirm_close_fn vmd_windows_confirm_close;
 static vmd_windows_theme_changed_fn vmd_windows_theme_changed;
+static void (*vmd_windows_memory_release)(void);
+static const UINT_PTR VMD_WINDOWS_MEMORY_TIMER = 0x564d44;
+
+static inline bool vmd_windows_input_is_idle(void) {
+	LASTINPUTINFO input = { sizeof(LASTINPUTINFO), 0 };
+	return GetLastInputInfo(&input) && GetTickCount() - input.dwTime >= 2000;
+}
+
+static inline void vmd_windows_defer_memory_release(void *handle, void (*release_memory)(void)) {
+	if (handle != NULL && vmd_windows_memory_release == NULL &&
+		SetTimer((HWND)handle, VMD_WINDOWS_MEMORY_TIMER, 2000, NULL)) {
+		vmd_windows_memory_release = release_memory;
+	}
+}
 
 static LRESULT CALLBACK vmd_windows_document_proc(HWND window, UINT message, WPARAM wparam,
 		LPARAM lparam, UINT_PTR subclass, DWORD_PTR data) {
 	(void)data;
+	if (message == WM_TIMER && wparam == VMD_WINDOWS_MEMORY_TIMER) {
+		KillTimer(window, VMD_WINDOWS_MEMORY_TIMER);
+		void (*release_memory)(void) = vmd_windows_memory_release;
+		vmd_windows_memory_release = NULL;
+		if (release_memory != NULL) release_memory();
+		return 0;
+	}
 	if (message == WM_CLOSE) {
 		static bool confirming;
 		if (confirming) return 0;
@@ -35,6 +56,8 @@ static LRESULT CALLBACK vmd_windows_document_proc(HWND window, UINT message, WPA
 		return result;
 	}
 	if (message == WM_NCDESTROY) {
+		KillTimer(window, VMD_WINDOWS_MEMORY_TIMER);
+		vmd_windows_memory_release = NULL;
 		vmd_clear_menu_rows();
 		if (vmd_menu_background != NULL) DeleteObject(vmd_menu_background);
 		vmd_menu_background = NULL;

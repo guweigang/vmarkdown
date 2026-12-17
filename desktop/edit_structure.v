@@ -30,50 +30,53 @@ mut:
 	link_labels []vmarkdown.SourceSpan
 }
 
-fn edit_structure(doc vmarkdown.Document, markdown ui.TextViewNode, source string) EditStructure {
-	mut builder := &EditStructureBuilder{ stack: [-1] }
-	doc.walk(fn [mut builder] (visit vmarkdown.AstVisit) bool {
-		if visit.node is vmarkdown.LinkNode {
-			link := visit.node as vmarkdown.LinkNode
-			if link.text.len == 1 && link.text[0] is vmarkdown.TextNode && link.span.is_valid() {
-				builder.link_labels << link.span
-			}
+fn collect_edit_node(visit vmarkdown.AstVisit, context voidptr) bool {
+	mut builder := unsafe { &EditStructureBuilder(context) }
+	if visit.node is vmarkdown.LinkNode {
+		link := visit.node as vmarkdown.LinkNode
+		if link.text.len == 1 && link.text[0] is vmarkdown.TextNode && link.span.is_valid() {
+			builder.link_labels << link.span
 		}
-		if visit.kind !in [.paragraph, .heading, .code_block, .table_cell, .list, .list_item,
-			.blockquote, .admonition, .table, .table_row] {
-			return true
-		}
-		for builder.stack.len > visit.depth {
-			builder.stack.pop()
-		}
-		parent := builder.stack.last()
-		previous := if parent >= 0 { builder.nodes[parent].last_child } else { -1 }
-		index := builder.nodes.len
-		builder.nodes << EditNode{ kind: visit.kind, span: visit.span, parent: parent, previous: previous }
-		if parent >= 0 {
-			builder.nodes[parent].last_child = index
-		}
-		builder.stack << index
-		if visit.kind in [.paragraph, .heading, .code_block, .table_cell] && visit.span.is_valid() {
-			builder.leaves << index
-		}
+	}
+	if visit.kind !in [.paragraph, .heading, .code_block, .table_cell, .list, .list_item, .blockquote,
+		.admonition, .table, .table_row] {
 		return true
+	}
+	for builder.stack.len > visit.depth {
+		builder.stack.pop()
+	}
+	parent := builder.stack.last()
+	previous := if parent >= 0 { builder.nodes[parent].last_child } else { -1 }
+	index := builder.nodes.len
+	builder.nodes << EditNode{ kind: visit.kind, span: visit.span, parent: parent, previous: previous }
+	if parent >= 0 {
+		builder.nodes[parent].last_child = index
+	}
+	builder.stack << index
+	if visit.kind in [.paragraph, .heading, .code_block, .table_cell] && visit.span.is_valid() {
+		builder.leaves << index
+	}
+	return true
+}
+
+struct EditLeaf {
+	index int
+	start int
+}
+
+fn edit_structure(doc vmarkdown.Document, markdown ui.TextViewNode, source string) EditStructure {
+	mut builder := EditStructureBuilder{ stack: [-1] }
+	doc.walk_with_context(voidptr(&builder), collect_edit_node)
+	// Definitions and tables can be emitted out of source order.
+	mut ordered := builder.leaves.map(EditLeaf{it, builder.nodes[it].span.start})
+	ordered.sort_with_compare(fn (a &EditLeaf, b &EditLeaf) int {
+		return if a.start == b.start { a.index - b.index } else { a.start - b.start }
 	})
-	// Stop relying on traversal order for lookup. Definitions and table
-	// metadata can be emitted out of source order by the renderer.
-	nodes := builder.nodes
-	builder.leaves.sort_with_compare(fn [nodes] (a &int, b &int) int {
-		a_start := nodes[*a].span.start
-		b_start := nodes[*b].span.start
-		return if a_start < b_start {
-			-1
-		} else if a_start == b_start {
-			0
-		} else {
-			1
-		}
-	})
-	return EditStructure{ nodes: attach_edit_fences(nodes, markdown, source), leaves: builder.leaves, link_labels: builder.link_labels }
+	return EditStructure{
+		nodes:       attach_edit_fences(builder.nodes, markdown, source)
+		leaves:      ordered.map(it.index)
+		link_labels: builder.link_labels
+	}
 }
 
 fn (structure &EditStructure) at(offset int) ?int {

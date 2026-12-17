@@ -79,11 +79,36 @@ pub:
 	span  SourceSpan = SourceSpan{ start: -1, end: -1 }
 }
 
+pub type AstContextVisitor = fn (AstVisit, voidptr) bool
+
+struct AstVisitor {
+	callback   fn (AstVisit) bool = unsafe { nil }
+	contextual AstContextVisitor  = unsafe { nil }
+	context    voidptr
+}
+
+fn (visitor AstVisitor) visit(visit AstVisit) bool {
+	if visitor.contextual != unsafe { nil } {
+		return visitor.contextual(visit, visitor.context)
+	}
+	return visitor.callback(visit)
+}
+
 // walk visits the document and every structural and semantic descendant in
 // pre-order. Visits contain read-only value snapshots; return false from the
 // visitor to stop traversal immediately.
 pub fn (doc Document) walk(visitor fn (AstVisit) bool) bool {
-	if !visitor(AstVisit{
+	return doc.walk_ast(AstVisitor{ callback: visitor })
+}
+
+// walk_with_context borrows context for the synchronous traversal. The
+// callback has the same order and stopping behavior as walk.
+pub fn (doc Document) walk_with_context(context voidptr, visitor AstContextVisitor) bool {
+	return doc.walk_ast(AstVisitor{ contextual: visitor, context: context })
+}
+
+fn (doc Document) walk_ast(visitor AstVisitor) bool {
+	if !visitor.visit(AstVisit{
 		kind:  .document
 		node:  AstWalkNode(doc)
 		path:  'document'
@@ -113,15 +138,23 @@ pub fn (doc Document) walk_checked_with_limits(limits AstValidationLimits, visit
 // find_all returns pre-order value snapshots whose kind matches the requested
 // kind.
 pub fn (doc Document) find_all(kind AstNodeKind) []AstVisit {
-	mut matches := []AstVisit{}
-	mut matches_ref := &matches
-	doc.walk(fn [kind, mut matches_ref] (visit AstVisit) bool {
-		if visit.kind == kind {
-			matches_ref << visit
-		}
-		return true
-	})
-	return matches
+	mut collector := AstMatches{ kind: kind }
+	doc.walk_with_context(voidptr(&collector), collect_ast_match)
+	return collector.matches
+}
+
+struct AstMatches {
+	kind AstNodeKind
+mut:
+	matches []AstVisit
+}
+
+fn collect_ast_match(visit AstVisit, context voidptr) bool {
+	mut collector := unsafe { &AstMatches(context) }
+	if visit.kind == collector.kind {
+		collector.matches << visit
+	}
+	return true
 }
 
 // find_all_checked validates an application-assembled AST before querying it.
@@ -134,8 +167,8 @@ pub fn (doc Document) find_all_checked_with_limits(kind AstNodeKind, limits AstV
 	return doc.find_all(kind)
 }
 
-fn walk_block(node BlockNode, path string, depth int, visitor fn (AstVisit) bool) bool {
-	if !visitor(AstVisit{
+fn walk_block(node BlockNode, path string, depth int, visitor AstVisitor) bool {
+	if !visitor.visit(AstVisit{
 		kind:  block_kind(node)
 		node:  block_walk_node(node)
 		path:  path
@@ -171,7 +204,7 @@ fn walk_block(node BlockNode, path string, depth int, visitor fn (AstVisit) bool
 		ListNode {
 			for item_index, item in node.items {
 				item_path := '${path}.items[${item_index}]'
-				if !visitor(AstVisit{
+				if !visitor.visit(AstVisit{
 					kind:  .list_item
 					node:  AstWalkNode(item)
 					path:  item_path
@@ -204,8 +237,8 @@ fn walk_block(node BlockNode, path string, depth int, visitor fn (AstVisit) bool
 	return true
 }
 
-fn walk_table_row(row TableRowNode, path string, depth int, visitor fn (AstVisit) bool) bool {
-	if !visitor(AstVisit{
+fn walk_table_row(row TableRowNode, path string, depth int, visitor AstVisitor) bool {
+	if !visitor.visit(AstVisit{
 		kind:  .table_row
 		node:  AstWalkNode(row)
 		path:  path
@@ -216,7 +249,7 @@ fn walk_table_row(row TableRowNode, path string, depth int, visitor fn (AstVisit
 	}
 	for index, cell in row.cells {
 		cell_path := '${path}.cells[${index}]'
-		if !visitor(AstVisit{
+		if !visitor.visit(AstVisit{
 			kind:  .table_cell
 			node:  AstWalkNode(cell)
 			path:  cell_path
@@ -232,7 +265,7 @@ fn walk_table_row(row TableRowNode, path string, depth int, visitor fn (AstVisit
 	return true
 }
 
-fn walk_inlines(nodes []InlineNode, path string, depth int, visitor fn (AstVisit) bool) bool {
+fn walk_inlines(nodes []InlineNode, path string, depth int, visitor AstVisitor) bool {
 	for index, node in nodes {
 		if !walk_inline(node, '${path}[${index}]', depth, visitor) {
 			return false
@@ -241,8 +274,8 @@ fn walk_inlines(nodes []InlineNode, path string, depth int, visitor fn (AstVisit
 	return true
 }
 
-fn walk_inline(node InlineNode, path string, depth int, visitor fn (AstVisit) bool) bool {
-	if !visitor(AstVisit{
+fn walk_inline(node InlineNode, path string, depth int, visitor AstVisitor) bool {
+	if !visitor.visit(AstVisit{
 		kind:  inline_kind(node)
 		node:  inline_walk_node(node)
 		path:  path

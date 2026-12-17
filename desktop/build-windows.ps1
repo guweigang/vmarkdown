@@ -3,7 +3,10 @@ param(
     [Parameter(Mandatory)][string]$UiDirectory,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$VerifyRendering,
-    [switch]$VerifyDesktopTests
+    [switch]$VerifyDesktopTests,
+    [int]$TestShard = 0,
+    [int]$TestShardCount = 1,
+    [switch]$NativeDocument
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/..").Path
@@ -42,6 +45,18 @@ try {
         }
         & git apply --unidiff-zero $renderPatch
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows rendering fixes.' }
+        if ($NativeDocument) {
+            & git apply (Join-Path $PSScriptRoot 'ui-win32-native-document.patch')
+            if ($LASTEXITCODE -ne 0) { throw 'Could not apply the native document hosting hook.' }
+        }
+        & git apply (Join-Path $PSScriptRoot 'ui-win32-scroll-frame.patch')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows scroll frame update.' }
+        Copy-Item "$PSScriptRoot/windows-ui/document_canvas_windows.*" "$module/windows"
+        & git apply (Join-Path $PSScriptRoot 'ui-win32-document-canvas.patch')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows document canvas.' }
+        & git apply (Join-Path $PSScriptRoot 'ui-win32-clip-backdrop.patch')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows backdrop clipping fix.' }
+
     } finally {
         Pop-Location
     }
@@ -65,8 +80,44 @@ try {
         Set-Content "$module/v.mod" -Encoding utf8NoBOM
 
     $sdkFlags = '/FI"' + "$root/desktop/msvc_sdk_compat.h" + '"'
+    $nativeFlags = @()
+    if ($NativeDocument) {
+        $archives = @(
+            @{ File = 'scite570.zip'; SHA256 = 'ada5f87a6721b51f162709b339a8d15e11a566e14a6ee80ab7eafbba5a0dbd88' },
+            @{ File = 'wscite570.zip'; SHA256 = '2a3913b267d1b243715751fa25231bf0dc0cee023823d12311358e08349133f9' }
+        )
+        foreach ($dependency in $archives) {
+            $download = Join-Path $scratch $dependency.File
+            & curl.exe --fail --silent --show-error --location --retry 4 --retry-all-errors --connect-timeout 15 --max-time 60 "https://www.scintilla.org/$($dependency.File)" --output $download
+            if ($LASTEXITCODE -ne 0) { throw "Could not download the pinned Scintilla archive $($dependency.File)." }
+            if ((Get-FileHash -LiteralPath $download).Hash -ne $dependency.SHA256) {
+                throw "Scintilla checksum mismatch for $($dependency.File)."
+            }
+            Expand-Archive -LiteralPath $download -DestinationPath $scratch
+        }
+        $sdkFlags += ' /I"' + "$scratch/scintilla/include" + '"'
+        $nativeFlags = @('-d', 'desktop_native_document')
+        Copy-Item "$scratch/wscite/Scintilla.dll" -Destination $stage
+        New-Item -ItemType Directory "$stage/licenses/scintilla" -Force | Out-Null
+        Copy-Item "$scratch/scintilla/License.txt" -Destination "$stage/licenses/scintilla/"
+    }
+
     if ($VerifyDesktopTests) {
-        & $v -cc msvc -cflags $sdkFlags -path "$modules|@vlib|@vmodules" test desktop
+        if ($TestShardCount -lt 1 -or $TestShard -lt 0 -or $TestShard -ge $TestShardCount) {
+            throw 'Invalid Windows desktop test shard.'
+        }
+        $testTargets = @('desktop')
+        if ($TestShardCount -gt 1) {
+            $files = @(Get-ChildItem "$root/desktop" -Recurse -File |
+                Where-Object { $_.Name -match '_test(?:[.][a-zA-Z0-9_]+)?[.]v$' } |
+                Sort-Object -Property FullName)
+            $testTargets = @(for ($i = $TestShard; $i -lt $files.Count; $i += $TestShardCount) {
+                $files[$i].FullName
+            })
+            if ($testTargets.Count -eq 0) { throw 'Windows desktop test shard has no files.' }
+            Write-Host "Windows desktop test shard $($TestShard + 1)/$TestShardCount ($($testTargets.Count) files)"
+        }
+        & $v -cc msvc -cflags $sdkFlags -path "$modules|@vlib|@vmodules" test @testTargets
         if ($LASTEXITCODE -ne 0) { throw 'The Windows desktop unit suite failed.' }
         return
     }
@@ -108,7 +159,7 @@ END
 
     $resource = '"' + "$scratch/vmarkdown.res" + '"'
     & $v -prod -cc msvc -cflags $sdkFlags -ldflags $resource -subsystem console `
-        -path "$modules|@vlib|@vmodules" -o $binary desktop
+        @nativeFlags -path "$modules|@vlib|@vmodules" -o $binary desktop
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $binary)) { throw 'Desktop compilation failed.' }
     # Keep V's wide CRT entry point and launch without a console window.
     & editbin /SUBSYSTEM:WINDOWS $binary
@@ -176,6 +227,9 @@ You can also pass a Markdown file path to the executable.
 Mermaid diagrams use the installed Microsoft Edge browser for background rendering.
 "@ | Set-Content "$stage/README-Windows.txt" -Encoding utf8
 
+    if ($NativeDocument) {
+        Add-Content "$stage/README-Windows.txt" 'Double-click VMarkdown-Desktop.exe to open this experimental build with Scintilla Source and RichEdit Read/Edit. Documents that need unsupported features open in the established view.'
+    }
     Compress-Archive -Path $stage -DestinationPath $archive -Force
     Expand-Archive -LiteralPath $archive -DestinationPath "$scratch/extracted"
     $unpacked = Join-Path "$scratch/extracted" $name

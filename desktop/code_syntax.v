@@ -5,6 +5,8 @@ import math
 import ui
 
 const max_highlight_bytes = 128 * 1024
+const code_highlight_cache_bytes = 2 * 1024 * 1024
+const code_highlight_cache_entries = 256
 
 struct ExternalCodeToken {
 	start int
@@ -67,6 +69,8 @@ fn code_color_tokens(source string, name string) []CodeColorSpan {
 	mut window := unsafe { desktop }
 	key := name + ':' + sha256.hexhash(source)
 	if cached := window.code_highlights[key] {
+		window.code_highlight_budget.touch(key, key.len + cached.len * int(sizeof(CodeColorSpan)),
+			code_highlight_cache_entries, code_highlight_cache_bytes)
 		return cached
 	}
 	language := ui.code_language(name)
@@ -83,10 +87,14 @@ fn code_color_tokens(source string, name string) []CodeColorSpan {
 			kind:  it.kind
 		})
 	}
-	if window.code_highlights.len >= 256 {
-		window.code_highlights.clear()
+	weight := key.len + spans.len * int(sizeof(CodeColorSpan))
+	if weight <= code_highlight_cache_bytes {
+		for victim in window.code_highlight_budget.touch(key, weight, code_highlight_cache_entries,
+			code_highlight_cache_bytes) {
+			window.code_highlights.delete(victim)
+		}
+		window.code_highlights[key] = spans
 	}
-	window.code_highlights[key] = spans
 	return spans
 }
 

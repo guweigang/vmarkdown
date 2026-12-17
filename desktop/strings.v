@@ -20,6 +20,12 @@ enum UiText {
 	open
 	open_recent_files
 	clear_recent_files
+	document_tab_limit
+	document_buffer_limit
+	document_size_limit
+	document_changed_open
+	directory_entry_limit
+	directory_depth_limit
 	open_directory
 	import_web
 	import_web_url
@@ -252,6 +258,24 @@ fn translated(key UiText, chinese bool) string {
 		.open { Translation{'Open…', '打开…'} }
 		.open_recent_files { Translation{'Open Recent', '打开最近文件'} }
 		.clear_recent_files { Translation{'Clear Recent Files', '清除最近记录'} }
+		.document_tab_limit {
+			Translation{'32 tabs are open. Close a tab to open another.', '已打开 32 个标签页，请关闭一个后再打开。'}
+		}
+		.document_buffer_limit {
+			Translation{'Open documents reached the 32 MiB text budget. Close a tab to free space.', '打开的文档已达到 32 MiB 文本预算，请关闭标签页释放空间。'}
+		}
+		.document_size_limit {
+			Translation{'This Markdown file exceeds the 8 MiB desktop limit.', '此 Markdown 文件超过桌面版的 8 MiB 上限。'}
+		}
+		.document_changed_open {
+			Translation{'The file changed while opening. Try opening it again.', '文件在打开时发生变化，请重新打开。'}
+		}
+		.directory_entry_limit {
+			Translation{'More files available via Open or Search', '更多文件可通过打开或搜索访问'}
+		}
+		.directory_depth_limit {
+			Translation{'The tree reached its depth limit. Open this folder as a workspace.', '目录树已达到层级上限，可将此目录作为工作区打开。'}
+		}
 		.open_directory { Translation{'Open Folder…', '打开目录…'} }
 		.import_web { Translation{'Import Web Page…', '从网页导入…'} }
 		.import_web_action { Translation{'Import', '导入'} }

@@ -3,6 +3,7 @@ module vmarkdown
 import encoding.utf8
 
 const editor_undo_limit = 200
+const editor_undo_bytes = 8 * 1024 * 1024
 
 enum EditorMode {
 	normal
@@ -10,29 +11,44 @@ enum EditorMode {
 	command
 }
 
+struct EditorCursor {
+	x int
+	y int
+}
+
 struct EditorSnapshot {
-	text     string
-	cursor_x int
-	cursor_y int
+	lines  []string
+	cursor EditorCursor
+}
+
+struct EditorChange {
+	start  int
+	before []string
+	after  []string
+	bytes  int
+mut:
+	cursor EditorCursor
 }
 
 // MarkdownEditor adapts the buffer/cursor approach from V's
 // examples/term.ui/text_editor.v into a source-preserving, testable model.
 struct MarkdownEditor {
 mut:
-	lines                  []string
-	saved_text             string
-	cursor_x               int
-	cursor_y               int
-	mode                   EditorMode
-	command                string
-	dirty                  bool
-	status                 string
-	pending_key            string
-	undo_stack             []EditorSnapshot
-	redo_stack             []EditorSnapshot
-	insert_session_active  bool
-	insert_session_changed bool
+	lines                 []string
+	saved_text            string
+	saved_lines           []string
+	cursor_x              int
+	cursor_y              int
+	mode                  EditorMode
+	command               string
+	dirty                 bool
+	status                string
+	pending_key           string
+	undo_stack            []EditorChange
+	redo_stack            []EditorChange
+	undo_bytes            int
+	insert_session_active bool
+	insert_snapshot       ?EditorSnapshot
 }
 
 fn new_markdown_editor(text string) MarkdownEditor {
@@ -41,8 +57,9 @@ fn new_markdown_editor(text string) MarkdownEditor {
 		lines = ['']
 	}
 	return MarkdownEditor{
-		lines:      lines
-		saved_text: text
+		lines:       lines
+		saved_text:  text
+		saved_lines: lines.clone()
 	}
 }
 
@@ -59,48 +76,95 @@ fn (ed &MarkdownEditor) current_line() string {
 
 fn (ed &MarkdownEditor) snapshot() EditorSnapshot {
 	return EditorSnapshot{
-		text:     ed.text()
-		cursor_x: ed.cursor_x
-		cursor_y: ed.cursor_y
+		lines:  ed.lines.clone()
+		cursor: EditorCursor{ x: ed.cursor_x, y: ed.cursor_y }
 	}
 }
 
-fn (mut ed MarkdownEditor) remember_change() {
-	if !ed.insert_session_active || !ed.insert_session_changed {
-		ed.undo_stack << ed.snapshot()
-		if ed.undo_stack.len > editor_undo_limit {
-			ed.undo_stack.delete(0)
-		}
-		ed.redo_stack.clear()
-	}
-	if ed.insert_session_active {
-		ed.insert_session_changed = true
-	}
+// A snapshot shares immutable line strings during an edit. History is kept
+// only for the range that actually changed, plus the cursor to restore.
+fn (mut ed MarkdownEditor) begin_change() ?EditorSnapshot {
 	ed.dirty = true
 	ed.status = ''
+	ed.redo_stack.clear()
+	if !ed.insert_session_active {
+		return ed.snapshot()
+	}
+	if ed.insert_snapshot == none {
+		ed.insert_snapshot = ed.snapshot()
+	}
+	return none
+}
+
+fn (mut ed MarkdownEditor) record_change(previous ?EditorSnapshot) {
+	snapshot := previous or { return }
+	mut first := 0
+	mut old_end := snapshot.lines.len
+	mut new_end := ed.lines.len
+	for first < old_end && first < new_end && snapshot.lines[first] == ed.lines[first] {
+		first++
+	}
+	for old_end > first && new_end > first && snapshot.lines[old_end - 1] == ed.lines[new_end - 1] {
+		old_end--
+		new_end--
+	}
+	if first == old_end && first == new_end {
+		return
+	}
+	mut bytes := int(sizeof(EditorChange))
+	for line in snapshot.lines[first..old_end] {
+		bytes += line.len + int(sizeof(string)) + 1
+	}
+	for line in ed.lines[first..new_end] {
+		bytes += line.len + int(sizeof(string)) + 1
+	}
+	if bytes > editor_undo_bytes {
+		ed.undo_stack.clear()
+		ed.undo_bytes = 0
+		ed.status = 'change exceeds undo history limit'
+		return
+	}
+	for ed.undo_bytes + bytes > editor_undo_bytes || ed.undo_stack.len >= editor_undo_limit {
+		ed.undo_bytes -= ed.undo_stack[0].bytes
+		ed.undo_stack.delete(0)
+	}
+	ed.undo_stack << EditorChange{
+		start:  first
+		before: snapshot.lines[first..old_end].clone()
+		after:  ed.lines[first..new_end].clone()
+		bytes:  bytes
+		cursor: snapshot.cursor
+	}
+	ed.undo_bytes += bytes
 }
 
 fn (mut ed MarkdownEditor) begin_insert_session() {
-	if ed.insert_session_active {
-		return
-	}
 	ed.insert_session_active = true
-	ed.insert_session_changed = false
 }
 
 fn (mut ed MarkdownEditor) end_insert_session() {
+	ed.record_change(ed.insert_snapshot)
+	ed.insert_snapshot = none
 	ed.insert_session_active = false
-	ed.insert_session_changed = false
 }
 
-fn (mut ed MarkdownEditor) restore(snapshot EditorSnapshot) {
-	ed.lines = snapshot.text.split('\n')
-	if ed.lines.len == 0 {
-		ed.lines = ['']
+fn (mut ed MarkdownEditor) apply_history(mut change EditorChange, redo bool) {
+	replacement := if redo { change.after } else { change.before }
+	count := if redo { change.before.len } else { change.after.len }
+	if count == replacement.len {
+		for offset, line in replacement {
+			ed.lines[change.start + offset] = line
+		}
+	} else {
+		ed.lines.delete_many(change.start, count)
+		ed.lines.insert(change.start, replacement)
 	}
-	ed.cursor_x = snapshot.cursor_x
-	ed.cursor_y = snapshot.cursor_y
+	cursor := change.cursor
+	change.cursor = EditorCursor{ x: ed.cursor_x, y: ed.cursor_y }
+	ed.cursor_x = cursor.x
+	ed.cursor_y = cursor.y
 	ed.clamp_cursor()
+	ed.dirty = ed.lines != ed.saved_lines
 }
 
 fn (mut ed MarkdownEditor) undo() {
@@ -109,10 +173,11 @@ fn (mut ed MarkdownEditor) undo() {
 		ed.status = 'already at oldest change'
 		return
 	}
-	ed.redo_stack << ed.snapshot()
-	snapshot := ed.undo_stack.pop()
-	ed.restore(snapshot)
-	ed.dirty = ed.text() != ed.saved_text
+	mut change := ed.undo_stack.last()
+	ed.undo_stack.delete_last()
+	ed.undo_bytes -= change.bytes
+	ed.apply_history(mut change, false)
+	ed.redo_stack << change
 	ed.status = 'undo'
 }
 
@@ -122,15 +187,17 @@ fn (mut ed MarkdownEditor) redo() {
 		ed.status = 'already at newest change'
 		return
 	}
-	ed.undo_stack << ed.snapshot()
-	snapshot := ed.redo_stack.pop()
-	ed.restore(snapshot)
-	ed.dirty = ed.text() != ed.saved_text
+	mut change := ed.redo_stack.last()
+	ed.redo_stack.delete_last()
+	ed.apply_history(mut change, true)
+	ed.undo_stack << change
+	ed.undo_bytes += change.bytes
 	ed.status = 'redo'
 }
 
 fn (mut ed MarkdownEditor) mark_saved() {
 	ed.saved_text = ed.text()
+	ed.saved_lines = ed.lines.clone()
 	ed.dirty = false
 	ed.status = 'written'
 }
@@ -256,11 +323,10 @@ fn (mut ed MarkdownEditor) insert_text(text string) {
 	if text.len == 0 {
 		return
 	}
-	ed.remember_change()
-	ed.insert_text_without_snapshot(text)
-}
-
-fn (mut ed MarkdownEditor) insert_text_without_snapshot(text string) {
+	change := ed.begin_change()
+	defer {
+		ed.record_change(change)
+	}
 	line := ed.current_line().runes()
 	left := line[..ed.cursor_x].string()
 	right := line[ed.cursor_x..].string()
@@ -285,7 +351,10 @@ fn (mut ed MarkdownEditor) backspace() {
 	if ed.cursor_x == 0 && ed.cursor_y == 0 {
 		return
 	}
-	ed.remember_change()
+	change := ed.begin_change()
+	defer {
+		ed.record_change(change)
+	}
 	if ed.cursor_x > 0 {
 		line := ed.current_line().runes()
 		ed.lines[ed.cursor_y] = line[..ed.cursor_x - 1].string() + line[ed.cursor_x..].string()
@@ -304,7 +373,10 @@ fn (mut ed MarkdownEditor) delete_forward() {
 	if ed.cursor_x >= line.len && ed.cursor_y + 1 >= ed.lines.len {
 		return
 	}
-	ed.remember_change()
+	change := ed.begin_change()
+	defer {
+		ed.record_change(change)
+	}
 	if ed.cursor_x < line.len {
 		ed.lines[ed.cursor_y] = line[..ed.cursor_x].string() + line[ed.cursor_x + 1..].string()
 		return
@@ -314,7 +386,10 @@ fn (mut ed MarkdownEditor) delete_forward() {
 }
 
 fn (mut ed MarkdownEditor) delete_line() {
-	ed.remember_change()
+	change := ed.begin_change()
+	defer {
+		ed.record_change(change)
+	}
 	if ed.lines.len == 1 {
 		ed.lines[0] = ''
 		ed.cursor_x = 0
@@ -328,7 +403,10 @@ fn (mut ed MarkdownEditor) delete_line() {
 }
 
 fn (mut ed MarkdownEditor) open_line_below() {
-	ed.remember_change()
+	change := ed.begin_change()
+	defer {
+		ed.record_change(change)
+	}
 	ed.lines.insert(ed.cursor_y + 1, '')
 	ed.cursor_y++
 	ed.cursor_x = 0
@@ -336,7 +414,10 @@ fn (mut ed MarkdownEditor) open_line_below() {
 }
 
 fn (mut ed MarkdownEditor) open_line_above() {
-	ed.remember_change()
+	change := ed.begin_change()
+	defer {
+		ed.record_change(change)
+	}
 	ed.lines.insert(ed.cursor_y, '')
 	ed.cursor_x = 0
 	ed.mode = .insert

@@ -4,6 +4,34 @@ All notable changes to vmarkdown are documented here. The project follows
 [Semantic Versioning](https://semver.org/); before `1.0.0`, minor releases may
 still refine public APIs with migration notes in this file.
 
+## [0.4.1] - 2026-12-15
+
+### Desktop
+
+- Reduced document memory use by evicting inactive preview layouts, bounding
+  undo and asset caches, and returning unused heap pages after idle on macOS
+  and Windows. Closed documents release their native editor resources.
+- Limited an individual Markdown file opened in Desktop to 8 MiB and the
+  number of open tabs to 32. The file tree loads directories on demand and
+  evicts collapsed and least-recently-used branches.
+- Large outlines mount only visible and nearby rows. The full scrollbar range
+  and heading navigation remain available.
+- Fixed opening empty Markdown documents and closing macOS event observers
+  with the window.
+- On Windows, paint the document in one buffered viewport to prevent
+  overlapping text during fast scrollbar drags. Improved dark menus and
+  scrollbars, file-tree navigation, review cards, and search highlight painting.
+- Fixed transparent images, Mermaid rendering, Unicode filenames and saves,
+  and local file links on Windows.
+
+### Terminal preview
+
+- Fixed a Windows crash when converting legacy Chinese encodings before saving.
+- Undo and redo keep changed lines rather than copying the entire document.
+  Insert sessions still undo in one step. The history holds up to 200 changes
+  within an 8 MiB budget.
+- Bounded the return history for repeatedly following footnotes.
+
 ## [0.4.0] - 2026-12-15
 
 ### Terminal preview

@@ -64,7 +64,7 @@ fn (mut app Desktop) prepare_reader_pages(width f64) {
 	content_width := math.max(100.0, width - 2 * reader_inset(width))
 	exact := ui.text_measurement_exact()
 	window := unsafe { desktop }
-	assets := window.remote_images.completed.len + window.mermaid_renderer.images.len
+	assets := window.remote_images.revision + window.mermaid_renderer.revision
 	dark := app.preview.mermaid.len > 0 && desktop_is_dark()
 	if app.reader_pages.width == content_width && app.reader_pages.exact == exact
 		&& !app.reader_pages.stale && app.reader_pages.pages.len > 0
@@ -94,7 +94,17 @@ fn (mut app Desktop) prepare_reader_pages(width f64) {
 	}
 	app.reader_pages.assets = assets
 	app.reader_pages.dark = dark
-	if had_pages && app.preview_y > 0 {
+	resuming := app.suspended_read_position != none
+	if suspended := app.suspended_read_position {
+		page := if suspended.text >= 0 {
+			app.reader_pages.page_for_text(suspended.text)
+		} else {
+			math.max(0, math.min(suspended.page, app.reader_pages.pages.len - 1))
+		}
+		anchor = ReaderAnchor{ ...suspended, page: page }
+		app.suspended_read_position = none
+	}
+	if (had_pages || resuming) && app.preview_y > 0 {
 		app.measure_reader_page(anchor.page)
 		app.adjust_reader_position(app.reader_pages.anchor_offset(anchor))
 	}
@@ -319,6 +329,13 @@ fn (mut book ReaderPages) evict(first int, last int, budget int) {
 }
 
 fn (mut app Desktop) adjust_reader_position(offset f64) {
+	$if windows {
+		// While the thumb owns the scrollbar, page-height estimates may
+		// change the range but must not move the user's current position.
+		if ui.windows_scroll_has_capture(ui.text_view_scroll_id(preview_id)) {
+			return
+		}
+	}
 	if math.abs(app.preview_y - offset) > 0.5 {
 		app.preview_y = offset
 		if app.id != '' && app.reader_scroll == none {

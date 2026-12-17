@@ -233,3 +233,15 @@ if [[ -n "$semantic_helper" && -n "$semantic_model" ]]; then
   [[ "$(sqlite3 "${database[0]}" 'SELECT count(*) FROM documents')" == 1 ]]
   [[ "$(sqlite3 "${database[0]}" 'SELECT path FROM documents')" == */Recipes.md ]]
 fi
+
+memory_workspace="$scratch/memory-budget"
+mkdir "$memory_workspace"
+printf '# Start\n' > "$memory_workspace/Start.md"
+for ((folder = 0; folder < 18; folder++)); do
+  mkdir "$memory_workspace/folder-$folder"
+  for ((section = 0; section < 120; section++)); do
+    printf '## Section %d\n\nMeasured paragraph in document %d.\n\n- List item\n' "$section" "$folder"
+  done > "$memory_workspace/folder-$folder/Long.md"
+done
+VMD_TEST_CASE=memory-budget VMD_MEMORY_ROUNDS=1 VMD_MEMORY_FIXTURES="$memory_workspace" \
+  run_native_test 60 "$memory_workspace" "$memory_workspace/Start.md"

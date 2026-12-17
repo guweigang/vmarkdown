@@ -1,0 +1,143 @@
+--- a/windows/native_helpers_windows.h
++++ b/windows/native_helpers_windows.h
+@@ -1632,6 +1632,25 @@
+ 	DeleteObject(pen);
+ }
+ 
++// Intersect a rounded box with the current clip, in device coordinates.
++static inline int ui2_win_clip_round_rect(HDC dc, const RECT *rect, double radius) {
++	if (radius <= 0.5) return 0;
++	int state = SaveDC(dc);
++	if (state == 0) return 0;
++	POINT origin;
++	GetViewportOrgEx(dc, &origin);
++	int diameter = (int)(radius * 2.0 + 0.5);
++	HRGN clip = CreateRoundRectRgn(rect->left + origin.x, rect->top + origin.y,
++		rect->right + origin.x + 1, rect->bottom + origin.y + 1, diameter, diameter);
++	if (clip == NULL) {
++		RestoreDC(dc, state);
++		return 0;
++	}
++	ExtSelectClipRgn(dc, clip, RGN_AND);
++	DeleteObject(clip);
++	return state;
++}
++
+ static inline void ui2_win_paint_control_border(void *hwnd_ptr, unsigned int color,
+ 		double radius, double left, double top, double right, double bottom) {
+ 	HWND hwnd = (HWND)hwnd_ptr;
+@@ -1640,18 +1659,9 @@
+ 	if (dc == NULL) return;
+ 	RECT rect;
+ 	GetClientRect(hwnd, &rect);
+-	HRGN clip = NULL;
+-	if (radius > 0.5) {
+-		int diameter = (int)(radius * 2.0 + 0.5);
+-		clip = CreateRoundRectRgn(rect.left, rect.top, rect.right + 1, rect.bottom + 1,
+-			diameter, diameter);
+-		if (clip != NULL) SelectClipRgn(dc, clip);
+-	}
++	int clip_state = ui2_win_clip_round_rect(dc, &rect, radius);
+ 	ui2_win_draw_box_borders(dc, &rect, color, left, top, right, bottom, radius);
+-	if (clip != NULL) {
+-		SelectClipRgn(dc, NULL);
+-		DeleteObject(clip);
+-	}
++	if (clip_state != 0) RestoreDC(dc, clip_state);
+ 	ReleaseDC(hwnd, dc);
+ }
+ 
+@@ -1731,25 +1741,14 @@
+ 			DeleteObject(brush);
+ 		}
+ 	}
+-	HRGN clip = NULL;
+-	if (radius > 0.5) {
+-		int diameter = (int)(radius * 2.0 + 0.5);
+-		POINT origin = { 0, 0 };
+-		GetViewportOrgEx(dc, &origin);
+-		clip = CreateRoundRectRgn(rect->left + origin.x, rect->top + origin.y,
+-			rect->right + origin.x + 1, rect->bottom + origin.y + 1, diameter, diameter);
+-		if (clip != NULL) ExtSelectClipRgn(dc, clip, RGN_AND);
+-	}
++	int clip_state = ui2_win_clip_round_rect(dc, rect, radius);
+ 	if (opacity >= 1.0) {
+ 		BitBlt(dc, rect->left, rect->top, width, height, memory, 0, 0, SRCCOPY);
+ 	} else {
+ 		BLENDFUNCTION blend = { AC_SRC_OVER, 0, (BYTE)(opacity * 255.0 + 0.5), 0 };
+ 		AlphaBlend(dc, rect->left, rect->top, width, height, memory, 0, 0, width, height, blend);
+ 	}
+-	if (clip != NULL) {
+-		SelectClipRgn(dc, NULL);
+-		DeleteObject(clip);
+-	}
++	if (clip_state != 0) RestoreDC(dc, clip_state);
+ 	SelectObject(memory, old_bitmap);
+ 	DeleteObject(bitmap);
+ 	DeleteDC(memory);
+@@ -1760,14 +1759,16 @@
+ 	if (parent == NULL) return;
+ 	POINT parent_origin = {0, 0};
+ 	MapWindowPoints(parent, hwnd, &parent_origin, 1);
++	RECT bounds;
++	if (!GetClientRect(hwnd, &bounds)) return;
+ 	int saved = SaveDC(dc);
++	if (saved == 0) return;
++	// A composited viewport can lend one DC to several descendants. A transparent
++	// child may reconstruct its backdrop only inside its own client rectangle.
++	IntersectClipRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom);
+ 	OffsetViewportOrgEx(dc, parent_origin.x, parent_origin.y, NULL);
+ 	SendMessageW(parent, UI2_WM_PAINT_BACKGROUND, (WPARAM)dc, 0);
+-	if (saved != 0) {
+-		RestoreDC(dc, saved);
+-	} else {
+-		OffsetViewportOrgEx(dc, -parent_origin.x, -parent_origin.y, NULL);
+-	}
++	RestoreDC(dc, saved);
+ }
+ 
+ // A view's vector path (ui `shape`), packed seven doubles per command: verb
+@@ -1993,19 +1994,10 @@
+ 			triangles, triangle_count);
+ 	}
+ 	ui2_win_draw_shape(dc, shape);
+-	HRGN clip = NULL;
+-	if (radius > 0.5) {
+-		int diameter = (int)(radius * 2.0 + 0.5);
+-		clip = CreateRoundRectRgn(rect.left, rect.top, rect.right + 1, rect.bottom + 1,
+-			diameter, diameter);
+-		if (clip != NULL) SelectClipRgn(dc, clip);
+-	}
++	int clip_state = ui2_win_clip_round_rect(dc, &rect, radius);
+ 	ui2_win_draw_box_borders(dc, &rect, border_color, border_left, border_top,
+ 		border_right, border_bottom, radius);
+-	if (clip != NULL) {
+-		SelectClipRgn(dc, NULL);
+-		DeleteObject(clip);
+-	}
++	if (clip_state != 0) RestoreDC(dc, clip_state);
+ }
+ 
+ static inline void ui2_win_paint_background_into(void *hwnd_ptr, void *dc_ptr,
+@@ -2052,19 +2044,10 @@
+ 		ui2_win_paint_parent_background(hwnd, dc);
+ 		RECT rect;
+ 		GetClientRect(hwnd, &rect);
+-		HRGN clip = NULL;
+-		if (radius > 0.5) {
+-			int diameter = (int)(radius * 2.0 + 0.5);
+-			clip = CreateRoundRectRgn(rect.left, rect.top, rect.right + 1,
+-				rect.bottom + 1, diameter, diameter);
+-			if (clip != NULL) SelectClipRgn(dc, clip);
+-		}
++		int clip_state = ui2_win_clip_round_rect(dc, &rect, radius);
+ 		ui2_win_draw_box_borders(dc, &rect, border_color, border_left, border_top,
+ 			border_right, border_bottom, radius);
+-		if (clip != NULL) {
+-			SelectClipRgn(dc, NULL);
+-			DeleteObject(clip);
+-		}
++		if (clip_state != 0) RestoreDC(dc, clip_state);
+ 
+ 		int length = GetWindowTextLengthW(hwnd);
+ 		wchar_t *text = (wchar_t *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
