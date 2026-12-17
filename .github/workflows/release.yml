@@ -201,6 +201,14 @@ jobs:
           ref: e48e1a328f4a82eb617dde71e12e0aefd5292ecb
           path: .ci-deps/ui
           persist-credentials: false
+      - name: Check out vjsx
+        uses: actions/checkout@v4
+        with:
+          repository: guweigang/vjsx
+          ref: 9debb93068ab9be5d7aae2a75ab7e0e5adf9d711
+          path: .ci-deps/vjsx
+          persist-credentials: false
+
       - name: Run native desktop regressions
         run: bash desktop/test-macos.sh v .ci-deps/ui
       - name: Package VMarkdown-Desktop
@@ -209,8 +217,13 @@ jobs:
           set -euo pipefail
           app="$RUNNER_TEMP/VMarkdown-Desktop.app"
           bash desktop/build-macos.sh v .ci-deps/ui "$app"
-          codesign --verify --strict "$app"
           ditto -c -k --keepParent "$app" "VMarkdown-Desktop-macos-${{ matrix.arch }}.zip"
+          unpacked="$(mktemp -d)"
+          ditto -x -k "VMarkdown-Desktop-macos-${{ matrix.arch }}.zip" "$unpacked"
+          packaged="$unpacked/VMarkdown-Desktop.app"
+          codesign --verify --deep --strict "$packaged"
+          test -x "$packaged/Contents/MacOS/vmarkdown-semantic"
+          test -z "$(find "$packaged" -iname '*.gguf' -print -quit)"
       - uses: actions/upload-artifact@v4
         with:
           name: VMarkdown-Desktop-macos-${{ matrix.arch }}
@@ -240,18 +253,12 @@ jobs:
           path: vmarkdown-darwin-arm64.tar.gz
           if-no-files-found: error
 
-  desktop-windows:
-    permissions:
-      contents: read
-    uses: ./.github/workflows/windows-desktop.yml
-
   publish:
     name: Publish ${{ needs.metadata.outputs.tag }}
     needs:
       - metadata
       - build
       - desktop
-      - desktop-windows
     if: github.event_name == 'push' || inputs.publish_release
     runs-on: ubuntu-latest
     steps:
@@ -271,15 +278,16 @@ jobs:
 
             See CHANGELOG.md in the source tree and release archives for the user-facing changes.
 
-            **VMarkdown-Desktop requires macOS 15.0 or later.**
+            **VMarkdown-Desktop is available for macOS 15.0 or later.**
 
             - Apple Silicon (M-series) — `VMarkdown-Desktop-macos-arm64.zip`
             - Intel — `VMarkdown-Desktop-macos-x64.zip`
-            - Windows x64 — `VMarkdown-Desktop-windows-x64.zip`
+
+            Both Desktop packages include the local semantic search helper. Download an EmbeddingGemma GGUF model separately and select it under **Settings → Semantic Search**.
 
             Built from GitHub Actions run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           files: |
             release-artifacts/**/*.tar.gz
-            release-artifacts/**/*.zip
-            release-artifacts/**/*.zip.sha256
+            release-artifacts/**/vmarkdown-windows-x64.zip
+            release-artifacts/**/VMarkdown-Desktop-macos-*.zip
           fail_on_unmatched_files: true

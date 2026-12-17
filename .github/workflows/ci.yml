@@ -78,6 +78,14 @@ jobs:
           path: .ci-deps/ui
           persist-credentials: false
 
+      - name: Check out vjsx
+        uses: actions/checkout@v4
+        with:
+          repository: guweigang/vjsx
+          ref: 9debb93068ab9be5d7aae2a75ab7e0e5adf9d711
+          path: .ci-deps/vjsx
+          persist-credentials: false
+
       - name: Run desktop unit and native UI tests
         shell: bash
         run: bash desktop/test-macos.sh v .ci-deps/ui
