@@ -173,6 +173,19 @@ fn test_preview_search_backspace_removes_complete_unicode_rune() {
 	assert app.search_query == '中'
 }
 
+fn test_preview_search_keeps_utf8_split_across_terminal_reads() {
+	mut app := PreviewApp{ search_active: true }
+	phrase := '中文搜索'
+	app.handle_search_input(&tui.Event{ typ: .key_down, utf8: phrase[..4] })
+	assert app.search_query == '中'
+	app.handle_search_input(&tui.Event{ typ: .key_down, utf8: phrase[4..] })
+	assert app.search_query == phrase
+	app.handle_search_input(&tui.Event{ typ: .key_down, code: .left, utf8: '\x1b[D' })
+	assert app.search_query == phrase
+	app.handle_search_input(&tui.Event{ typ: .key_down, utf8: '错\x7f' })
+	assert app.search_query == phrase
+}
+
 fn test_preview_normal_non_d_key_clears_pending_delete() {
 	mut app := PreviewApp{
 		editor: new_markdown_editor('word')

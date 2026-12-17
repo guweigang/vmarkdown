@@ -6,6 +6,8 @@ enum UiText {
 	quit
 	help
 	about
+	download_cli
+	download_cli_failed
 	about_back
 	about_version
 	view
@@ -25,12 +27,74 @@ enum UiText {
 	directory_entry_limit
 	directory_depth_limit
 	open_directory
+	import_web
+	import_web_url
+	import_web_action
+	import_web_running
+	import_web_browser
+	import_web_browser_failed
+	import_web_verification
+	plugins
+	plugin_install
+	plugin_studio
+	plugin_studio_title
+	plugin_studio_new
+	plugin_studio_open
+	plugin_studio_save
+	plugin_studio_sample
+	plugin_studio_current
+	plugin_studio_result
+	plugin_studio_run
+	plugin_studio_apply
+	plugin_studio_jump
+	plugin_type_errors
+	plugin_studio_no_edits
+	plugin_studio_bad_file
+	plugin_studio_limit
+	plugin_studio_discard
+	plugin_studio_track
+	plugin_studio_draft
+	plugin_installed
+	plugin_running
+	plugin_run_failed
+	plugin_error_details
+	plugin_message
+	plugin_invalid
+	plugin_manifest_required
+	plugin_install_conflict
+	plugin_document_changed
+	plugin_document_too_large
+	plugin_patch_invalid
+	desktop_script_failed
 	toggle_files
 	hide_files
 	show_files
 	show_file_in_tree
 	workspace_more
 	workspace_search
+	workspace_text_search
+	settings
+	settings_close
+	settings_model_path
+	settings_change_model
+	settings_model_download
+	settings_model_download_failed
+	settings_workspace_index
+	workspace_index_scope
+	workspace_index_waiting
+	workspace_index_preparing
+	workspace_index_progress
+	workspace_index_segments
+	workspace_index_committing
+	workspace_index_ready
+	workspace_index_ready_count
+	workspace_index_failed
+	workspace_index_show_in_finder
+	workspace_semantic_search
+	workspace_semantic_choose_model
+	workspace_semantic_helper_missing
+	workspace_semantic_model_missing
+	workspace_semantic_unsaved
 	workspace_search_placeholder
 	workspace_search_no_folder
 	workspace_search_running
@@ -135,7 +199,6 @@ enum UiText {
 	review_reload
 	review_section_revisions
 	review_section_comments
-	review_section_comments_short
 	review_section_marks
 	review_empty_revisions
 	review_empty_comments
@@ -170,6 +233,8 @@ struct Translation {
 	zh string
 }
 
+const review_tracking_en = 'Track Changes'
+
 fn translated(key UiText, chinese bool) string {
 	message := match key {
 		.none { Translation{'', ''} }
@@ -177,6 +242,10 @@ fn translated(key UiText, chinese bool) string {
 		.quit { Translation{'Quit ${app_name}', '退出 ${app_name}'} }
 		.help { Translation{'Help', '帮助'} }
 		.about { Translation{'About ${app_name}', '关于 ${app_name}'} }
+		.download_cli { Translation{'Download VMarkdown CLI…', '下载 VMarkdown CLI…'} }
+		.download_cli_failed {
+			Translation{'Could not open the VMarkdown CLI download page.', '无法打开 VMarkdown CLI 下载页面。'}
+		}
 		.about_back { Translation{'Back', '返回'} }
 		.about_version { Translation{'Version', '版本'} }
 		.view { Translation{'View', '视图'} }
@@ -208,12 +277,130 @@ fn translated(key UiText, chinese bool) string {
 			Translation{'The tree reached its depth limit. Open this folder as a workspace.', '目录树已达到层级上限，可将此目录作为工作区打开。'}
 		}
 		.open_directory { Translation{'Open Folder…', '打开目录…'} }
+		.import_web { Translation{'Import Web Page…', '从网页导入…'} }
+		.import_web_action { Translation{'Import', '导入'} }
+		.import_web_url {
+			Translation{'Enter an HTTP or HTTPS address.', '请输入 HTTP 或 HTTPS 网址。'}
+		}
+		.import_web_running { Translation{'Importing web page…', '正在导入网页…'} }
+		.import_web_browser {
+			Translation{'Open Import Link in Browser', '在浏览器中打开导入链接'}
+		}
+		.import_web_browser_failed {
+			Translation{'Could not open the default browser.', '无法打开默认浏览器。'}
+		}
+		.import_web_verification {
+			Translation{'This site requires verification. Open the link in your browser from the File menu.', '网站要求验证。可在「文件」菜单中用浏览器打开导入链接。'}
+		}
+		.plugins { Translation{'Plugins', '插件'} }
+		.plugin_install { Translation{'Install Local Plugin…', '安装本地插件…'} }
+		.plugin_installed { Translation{'Plugin installed', '插件已安装'} }
+		.plugin_studio { Translation{'Plugin Development…', '插件开发…'} }
+		.plugin_studio_title { Translation{'Plugin Development', '插件开发'} }
+		.plugin_studio_new { Translation{'New from Template', '从模板新建'} }
+		.plugin_studio_open { Translation{'Open Script…', '打开脚本…'} }
+		.plugin_studio_save { Translation{'Save Script As…', '脚本另存为…'} }
+		.plugin_studio_sample { Translation{'Sample document', '示例文档'} }
+		.plugin_studio_current { Translation{'Current document', '当前文档'} }
+		.plugin_studio_result { Translation{'Trial Result', '试运行结果'} }
+		.plugin_studio_run { Translation{'Run', '试运行'} }
+		.plugin_studio_apply { Translation{'Apply to Document', '应用到文档'} }
+		.plugin_type_errors { Translation{'TypeScript Diagnostics', 'TypeScript 诊断'} }
+		.plugin_studio_jump { Translation{'Go to Error', '跳到错误'} }
+		.plugin_studio_no_edits { Translation{'No document edits.', '没有文档改动。'} }
+		.plugin_studio_bad_file {
+			Translation{'Choose a TypeScript or JavaScript file under 128 KiB.', '请选择不超过 128 KiB 的 TypeScript 或 JavaScript 文件。'}
+		}
+		.plugin_studio_limit {
+			Translation{'The plugin exceeds 128 KiB.', '插件脚本超过 128 KiB。'}
+		}
+		.plugin_studio_discard {
+			Translation{'Replace the unsaved plugin draft?', '替换未保存的插件草稿？'}
+		}
+		.plugin_studio_track {
+			Translation{'Turn off Track Changes before applying plugin edits.', '关闭修订后才能应用插件改动。'}
+		}
+		.plugin_studio_draft {
+			Translation{'Unsaved TypeScript draft', '未保存的 TypeScript 草稿'}
+		}
+		.plugin_run_failed { Translation{'Plugin Error', '插件运行错误'} }
+		.plugin_error_details { Translation{'Details…', '详情…'} }
+		.plugin_running { Translation{'Running plugin…', '正在运行插件…'} }
+		.plugin_message { Translation{'Plugin', '插件'} }
+		.plugin_invalid {
+			Translation{'Select a TypeScript or JavaScript file under 128 KiB.', '请选择不超过 128 KiB 的 TypeScript 或 JavaScript 文件。'}
+		}
+		.plugin_manifest_required {
+			Translation{'Add a VMarkdown plugin declaration on the first line.', '请在脚本首行添加 VMarkdown 插件声明。'}
+		}
+		.plugin_install_conflict {
+			Translation{'A plugin with that name is installed, or the plugin limit has been reached.', '已有同名插件，或安装数量已达到上限。'}
+		}
+		.plugin_document_changed {
+			Translation{'The document changed. Run the plugin again in Edit mode.', '文档已变更。请回到编辑模式重新运行插件。'}
+		}
+		.plugin_document_too_large {
+			Translation{'This plugin API supports documents up to 2 MiB.', '当前插件接口支持不超过 2 MiB 的文档。'}
+		}
+		.plugin_patch_invalid {
+			Translation{'The plugin returned an invalid edit.', '插件返回了无效的编辑范围。'}
+		}
+		.desktop_script_failed { Translation{'Could not complete the command', '操作未完成'} }
 		.toggle_files { Translation{'Toggle Files', '切换文件树'} }
 		.hide_files { Translation{'Hide Files', '隐藏文件树'} }
 		.show_files { Translation{'Show Files', '显示文件树'} }
 		.show_file_in_tree { Translation{'Show in File Tree', '在目录树中显示'} }
 		.workspace_more { Translation{'More Workspace Actions', '更多工作区操作'} }
 		.workspace_search { Translation{'Search Workspace', '搜索工作区'} }
+		.settings { Translation{'Settings…', '设置…'} }
+		.settings_close { Translation{'Done', '完成'} }
+		.settings_model_path { Translation{'Embedding model', '嵌入模型'} }
+		.settings_model_download {
+			Translation{'Download models on Hugging Face ↗', '在 Hugging Face 下载模型 ↗'}
+		}
+		.settings_model_download_failed {
+			Translation{'Could not open Hugging Face.', '无法打开 Hugging Face。'}
+		}
+		.settings_change_model { Translation{'Change Model…', '更换模型…'} }
+		.settings_workspace_index { Translation{'Workspace index', '工作区索引'} }
+		.workspace_index_scope { Translation{'Workspace · {folder}', '索引范围 · {folder}'} }
+		.workspace_index_waiting {
+			Translation{'Search will start when the index is ready.', '索引就绪后自动搜索。'}
+		}
+		.workspace_index_preparing {
+			Translation{'Preparing semantic index…', '正在准备语义索引…'}
+		}
+		.workspace_index_progress {
+			Translation{'Indexing {done}/{total} files', '正在建立索引 · {done}/{total} 个文件'}
+		}
+		.workspace_index_segments {
+			Translation{'{file} · {done}/{total} passages', '{file} · {done}/{total} 个片段'}
+		}
+		.workspace_index_committing {
+			Translation{'Finishing semantic index…', '正在写入索引…'}
+		}
+		.workspace_index_ready { Translation{'Semantic index ready', '语义索引已就绪'} }
+		.workspace_index_ready_count {
+			Translation{'Semantic index ready · {total} files', '语义索引已就绪 · {total} 个文件'}
+		}
+		.workspace_index_show_in_finder {
+			Translation{'Show Index in Finder', '在 Finder 中显示索引'}
+		}
+		.workspace_index_failed {
+			Translation{'Semantic index unavailable', '语义索引不可用'}
+		}
+		.workspace_text_search { Translation{'Text Search', '文本搜索'} }
+		.workspace_semantic_search { Translation{'Semantic Search', '语义搜索'} }
+		.workspace_semantic_choose_model { Translation{'Choose Model…', '选择模型…'} }
+		.workspace_semantic_helper_missing {
+			Translation{'Install the VMarkdown semantic search helper.', '请安装 VMarkdown 语义搜索组件。'}
+		}
+		.workspace_semantic_model_missing {
+			Translation{'Choose an EmbeddingGemma GGUF model.', '请选择 EmbeddingGemma GGUF 模型。'}
+		}
+		.workspace_semantic_unsaved {
+			Translation{'Save this tab to navigate to the indexed passage.', '请先保存此标签页，再跳转到已索引的段落。'}
+		}
 		.workspace_search_placeholder {
 			Translation{'Search Markdown files', '搜索 Markdown 文件'}
 		}
@@ -312,8 +499,8 @@ fn translated(key UiText, chinese bool) string {
 		.editor_failed { Translation{'Could not display the editor', '无法显示编辑器'} }
 		.review_title { Translation{'Review', '审阅'} }
 		.review_show { Translation{'Show Review', '显示审阅'} }
-		.review_tracking { Translation{'Track Changes', '修订模式'} }
-		.review_tracking_label { Translation{'Track Changes', '修订'} }
+		.review_tracking { Translation{review_tracking_en, '修订模式'} }
+		.review_tracking_label { Translation{review_tracking_en, '修订'} }
 		.review_select_accepted {
 			Translation{'Select the accepted text in Read mode to review this passage.', '请在浏览模式中选中已接受的文字进行审阅。'}
 		}
@@ -344,9 +531,8 @@ fn translated(key UiText, chinese bool) string {
 		.review_reload {
 			Translation{'Refresh Document and Review Records', '刷新文档与审阅记录'}
 		}
-		.review_section_revisions { Translation{'Changes', '修订'} }
+		.review_section_revisions { Translation{'Revisions', '修订'} }
 		.review_section_comments { Translation{'Comments', '评论'} }
-		.review_section_comments_short { Translation{'Notes', '评论'} }
 		.review_section_marks { Translation{'Marks', '标记'} }
 		.review_empty_revisions { Translation{'No suggested changes', '没有修订建议'} }
 		.review_empty_comments { Translation{'No standalone comments', '没有正文评论'} }

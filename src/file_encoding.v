@@ -3,6 +3,14 @@ module vmarkdown
 import encoding.utf8.validate
 import os
 
+// Extensions used by document pickers and workspace search, without the dot.
+pub const markdown_file_extensions = ['md', 'markdown', 'mdown', 'mkd', 'txt']
+
+// is_markdown_file_path checks the supported Markdown and plain-text extensions.
+pub fn is_markdown_file_path(path string) bool {
+	return os.file_ext(path).to_lower().trim_left('.') in markdown_file_extensions
+}
+
 pub enum MarkdownEncoding {
 	utf8
 	utf16_le

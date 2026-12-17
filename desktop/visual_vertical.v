@@ -77,9 +77,7 @@ fn visual_vertical_target(lay ui.TextViewLayout, blocks []VisualBlock, block int
 		current.text_x + current.advance
 	} else {
 		style := visual_text_style(current, colors)
-		prefix := lay.document.text[current.rendered_start..caret]
-		current.text_x + ui.measure_text_width('n' + prefix + 'n', style) -
-			ui.measure_text_width('nn', style)
+		visual_run_x_at(current, caret, style)
 	}
 	mut best_y := math.inf(1)
 	mut best_x := math.inf(1)

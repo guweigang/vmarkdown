@@ -1,0 +1,1841 @@
+{
+  "model": "EmbeddingGemma 300M Q8_0",
+  "model_sha256": "b5ce9d77a3fc4b3b39ccb5643c36777911cc4eb46a66962eadfa3f5f60490d63",
+  "methods": {
+    "vector": "AST passage vector ranking",
+    "bm25": "Standalone SQLite FTS5 BM25, current benchmark tokenizer, OR terms",
+    "rg_rrf": "Top 20 vector + top 20 ripgrep prototype candidates, equal-weight RRF, k=60",
+    "bm25_rrf": "Top 20 vector + top 20 FTS5 candidates, equal-weight RRF, k=60",
+    "rg_exact": "Promote at most one fully matching ripgrep candidate for a standalone structured identifier or two-to-four Han characters; retain vector order otherwise",
+    "bm25_exact": "Same promotion rule, using FTS5 candidates"
+  },
+  "original_vhttpd_16_reproduced": true,
+  "summary": {
+    "vector": {
+      "top1": 25,
+      "top5": 43
+    },
+    "bm25": {
+      "top1": 23,
+      "top5": 32
+    },
+    "rg_rrf": {
+      "top1": 28,
+      "top5": 41
+    },
+    "bm25_rrf": {
+      "top1": 23,
+      "top5": 41
+    },
+    "rg_exact": {
+      "top1": 26,
+      "top5": 44
+    },
+    "bm25_exact": {
+      "top1": 26,
+      "top5": 44
+    }
+  },
+  "by_type": {
+    "identifier": {
+      "queries": 13,
+      "summary": {
+        "vector": {
+          "top1": 8,
+          "top5": 13
+        },
+        "bm25": {
+          "top1": 8,
+          "top5": 11
+        },
+        "rg_rrf": {
+          "top1": 10,
+          "top5": 13
+        },
+        "bm25_rrf": {
+          "top1": 9,
+          "top5": 13
+        },
+        "rg_exact": {
+          "top1": 8,
+          "top5": 13
+        },
+        "bm25_exact": {
+          "top1": 8,
+          "top5": 13
+        }
+      }
+    },
+    "keywords": {
+      "queries": 11,
+      "summary": {
+        "vector": {
+          "top1": 7,
+          "top5": 11
+        },
+        "bm25": {
+          "top1": 7,
+          "top5": 10
+        },
+        "rg_rrf": {
+          "top1": 8,
+          "top5": 11
+        },
+        "bm25_rrf": {
+          "top1": 6,
+          "top5": 10
+        },
+        "rg_exact": {
+          "top1": 7,
+          "top5": 11
+        },
+        "bm25_exact": {
+          "top1": 7,
+          "top5": 11
+        }
+      }
+    },
+    "natural": {
+      "queries": 18,
+      "summary": {
+        "vector": {
+          "top1": 6,
+          "top5": 14
+        },
+        "bm25": {
+          "top1": 3,
+          "top5": 5
+        },
+        "rg_rrf": {
+          "top1": 5,
+          "top5": 11
+        },
+        "bm25_rrf": {
+          "top1": 3,
+          "top5": 11
+        },
+        "rg_exact": {
+          "top1": 6,
+          "top5": 14
+        },
+        "bm25_exact": {
+          "top1": 6,
+          "top5": 14
+        }
+      }
+    },
+    "short_zh": {
+      "queries": 8,
+      "summary": {
+        "vector": {
+          "top1": 4,
+          "top5": 5
+        },
+        "bm25": {
+          "top1": 5,
+          "top5": 6
+        },
+        "rg_rrf": {
+          "top1": 5,
+          "top5": 6
+        },
+        "bm25_rrf": {
+          "top1": 5,
+          "top5": 7
+        },
+        "rg_exact": {
+          "top1": 5,
+          "top5": 6
+        },
+        "bm25_exact": {
+          "top1": 5,
+          "top5": 6
+        }
+      }
+    }
+  },
+  "corpora": {
+    "vhttpd": {
+      "version": "ac418947",
+      "document_sha256": {
+        "README.md": "98ba9da64814002679e4ff00ded25b8f9ab1e567f64b9e896f57b32b19475a1d",
+        "Worker 扩缩容配置.md": "08ded9c9903ecd7160c11f1f1ef02db2e43f115c4e60534162952c8585328623",
+        "内存和CPU优化.md": "418b1ec22144b90e8bdbef3a436c2f4069c5df873fd6708fcb5fb959da5396cd",
+        "快速开始.md": "24f120239442c968b797ffb75c64f751cbb933193ed4b5ac96ad04428429fef9",
+        "性能调优.md": "05161d1e48a29779fdef9b0a05923de0cd353ea00d0450c5b7c7a14364d38d9e",
+        "执行器管理 API.md": "594dd20bb9cf16859b843949944092d2a944c510c020749c58419a4218717585",
+        "运行时状态 API.md": "b22883142dfc262daf762328563afbdde5ca389d2d5f0ab3f09c22c73dbee27b",
+        "连接池管理优化.md": "30a76e0ae8a03ec957a52ca97f3d78896774d11a9b89c3197cb7efc070718b24",
+        "飞书机器人集成.md": "76e9c8b70757c3c4fa51aa3fcb0f7d7c0e77cc19bc605b8c06268f38feae94b3"
+      },
+      "files": 9,
+      "passages": 1094,
+      "fts_bytes": 602112,
+      "fts_build_ms": 21.73,
+      "median_ms": {
+        "vector": 2533.66,
+        "rg": 15.14,
+        "fts": 0.33
+      },
+      "summary": {
+        "vector": {
+          "top1": 7,
+          "top3": 15,
+          "top5": 17
+        },
+        "bm25": {
+          "top1": 11,
+          "top3": 12,
+          "top5": 12
+        },
+        "rg_rrf": {
+          "top1": 11,
+          "top3": 13,
+          "top5": 13
+        },
+        "bm25_rrf": {
+          "top1": 8,
+          "top3": 14,
+          "top5": 14
+        },
+        "rg_exact": {
+          "top1": 8,
+          "top3": 15,
+          "top5": 17
+        },
+        "bm25_exact": {
+          "top1": 8,
+          "top3": 15,
+          "top5": 17
+        }
+      },
+      "by_type": {
+        "identifier": {
+          "vector": {
+            "top1": 2,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          },
+          "rg_rrf": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25_rrf": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          },
+          "rg_exact": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25_exact": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          }
+        },
+        "keywords": {
+          "vector": {
+            "top1": 2,
+            "top3": 4,
+            "top5": 5
+          },
+          "bm25": {
+            "top1": 4,
+            "top3": 5,
+            "top5": 5
+          },
+          "rg_rrf": {
+            "top1": 3,
+            "top3": 5,
+            "top5": 5
+          },
+          "bm25_rrf": {
+            "top1": 2,
+            "top3": 5,
+            "top5": 5
+          },
+          "rg_exact": {
+            "top1": 2,
+            "top3": 4,
+            "top5": 5
+          },
+          "bm25_exact": {
+            "top1": 2,
+            "top3": 4,
+            "top5": 5
+          }
+        },
+        "natural": {
+          "vector": {
+            "top1": 1,
+            "top3": 5,
+            "top5": 6
+          },
+          "bm25": {
+            "top1": 2,
+            "top3": 2,
+            "top5": 2
+          },
+          "rg_rrf": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25_rrf": {
+            "top1": 1,
+            "top3": 3,
+            "top5": 3
+          },
+          "rg_exact": {
+            "top1": 1,
+            "top3": 5,
+            "top5": 6
+          },
+          "bm25_exact": {
+            "top1": 1,
+            "top3": 5,
+            "top5": 6
+          }
+        },
+        "short_zh": {
+          "vector": {
+            "top1": 2,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25": {
+            "top1": 2,
+            "top3": 2,
+            "top5": 2
+          },
+          "rg_rrf": {
+            "top1": 2,
+            "top3": 2,
+            "top5": 2
+          },
+          "bm25_rrf": {
+            "top1": 2,
+            "top3": 3,
+            "top5": 3
+          },
+          "rg_exact": {
+            "top1": 2,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25_exact": {
+            "top1": 2,
+            "top3": 3,
+            "top5": 3
+          }
+        }
+      },
+      "queries": [
+        {
+          "query": "怎么让服务器进程随系统开机启动？",
+          "evidence": [
+            "Linux: use `systemd`"
+          ],
+          "type": "natural",
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 2,
+            "bm25": null,
+            "rg_rrf": null,
+            "bm25_rrf": null,
+            "rg_exact": 2,
+            "bm25_exact": 2
+          },
+          "ms": {
+            "vector": 10767.94,
+            "rg": 28.35,
+            "fts": 0.86
+          }
+        },
+        {
+          "query": "如何在子进程处理一定数量的请求后自动回收它？",
+          "evidence": [
+            "--worker-max-requests",
+            "单 worker 生命周期内最大请求数",
+            "定期重启 Worker 以避免内存泄漏累积"
+          ],
+          "type": "natural",
+          "gated": false,
+          "evidence_passage_count": 7,
+          "rank": {
+            "vector": null,
+            "bm25": null,
+            "rg_rrf": null,
+            "bm25_rrf": null,
+            "rg_exact": null,
+            "bm25_exact": null
+          },
+          "ms": {
+            "vector": 2668.33,
+            "rg": 20.22,
+            "fts": 0.71
+          }
+        },
+        {
+          "query": "Which component establishes outbound persistent connections to Feishu?",
+          "evidence": [
+            "outbound websocket upstream runtime"
+          ],
+          "type": "natural",
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 2,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 2,
+            "bm25_exact": 2
+          },
+          "ms": {
+            "vector": 2736.76,
+            "rg": 14.13,
+            "fts": 0.38
+          }
+        },
+        {
+          "query": "How can I check whether the control plane is alive?",
+          "evidence": [
+            "admin plane liveness check"
+          ],
+          "type": "natural",
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": null,
+            "rg_rrf": 1,
+            "bm25_rrf": 3,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 2437.31,
+            "rg": 9.75,
+            "fts": 0.18
+          }
+        },
+        {
+          "query": "Feishu 的交互卡片事件从哪里进来？",
+          "evidence": [
+            "handled through the separate HTTP callback ingress",
+            "POST /callbacks/feishu"
+          ],
+          "type": "natural",
+          "gated": false,
+          "evidence_passage_count": 2,
+          "rank": {
+            "vector": 5,
+            "bm25": null,
+            "rg_rrf": null,
+            "bm25_rrf": null,
+            "rg_exact": 5,
+            "bm25_exact": 5
+          },
+          "ms": {
+            "vector": 2499.35,
+            "rg": 15.14,
+            "fts": 0.29
+          }
+        },
+        {
+          "query": "如何同时启动多个 worker，让它们使用不同的 Unix socket？",
+          "evidence": [
+            "--worker-socket /tmp/vslim_worker.sock"
+          ],
+          "type": "natural",
+          "gated": false,
+          "evidence_passage_count": 4,
+          "rank": {
+            "vector": 3,
+            "bm25": null,
+            "rg_rrf": null,
+            "bm25_rrf": null,
+            "rg_exact": 3,
+            "bm25_exact": 3
+          },
+          "ms": {
+            "vector": 2465.3,
+            "rg": 25.31,
+            "fts": 0.37
+          }
+        },
+        {
+          "query": "--worker-max-requests",
+          "evidence": [
+            "--worker-max-requests"
+          ],
+          "type": "identifier",
+          "gated": true,
+          "evidence_passage_count": 5,
+          "rank": {
+            "vector": 1,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 2478.28,
+            "rg": 10.19,
+            "fts": 0.25
+          }
+        },
+        {
+          "query": "/callbacks/feishu",
+          "evidence": [
+            "POST /callbacks/feishu",
+            "`POST /callbacks/feishu"
+          ],
+          "type": "identifier",
+          "gated": true,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 2,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 2653.47,
+            "rg": 16.35,
+            "fts": 0.27
+          }
+        },
+        {
+          "query": "/admin/workers/restart/all",
+          "evidence": [
+            "POST /admin/workers/restart/all",
+            "`POST /admin/workers/restart/all"
+          ],
+          "type": "identifier",
+          "gated": true,
+          "evidence_passage_count": 6,
+          "rank": {
+            "vector": 1,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 2082.4,
+            "rg": 7.24,
+            "fts": 0.11
+          }
+        },
+        {
+          "query": "内存泄漏 worker 定期回收",
+          "evidence": [
+            "定期重启 Worker 以避免内存泄漏累积",
+            "周期性重启 worker，抑制内存泄漏",
+            "定期重启 Worker，缓解内存泄漏累积"
+          ],
+          "type": "keywords",
+          "gated": false,
+          "evidence_passage_count": 3,
+          "rank": {
+            "vector": 3,
+            "bm25": 3,
+            "rg_rrf": 2,
+            "bm25_rrf": 2,
+            "rg_exact": 3,
+            "bm25_exact": 3
+          },
+          "ms": {
+            "vector": 2240.34,
+            "rg": 14.02,
+            "fts": 0.27
+          }
+        },
+        {
+          "query": "worker 队列 容量 等待 超时",
+          "evidence": [
+            "queue_capacity / queue_timeout_ms",
+            "队列容量与超时",
+            "queue_capacity 与 queue_timeout_ms"
+          ],
+          "type": "keywords",
+          "gated": false,
+          "evidence_passage_count": 8,
+          "rank": {
+            "vector": 4,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 2,
+            "rg_exact": 4,
+            "bm25_exact": 4
+          },
+          "ms": {
+            "vector": 2446.16,
+            "rg": 23.25,
+            "fts": 0.29
+          }
+        },
+        {
+          "query": "MySQL 连接池 空闲探测",
+          "evidence": [
+            "MySQL idle_ping_ms"
+          ],
+          "type": "keywords",
+          "gated": false,
+          "evidence_passage_count": 2,
+          "rank": {
+            "vector": 2,
+            "bm25": 1,
+            "rg_rrf": 2,
+            "bm25_rrf": 2,
+            "rg_exact": 2,
+            "bm25_exact": 2
+          },
+          "ms": {
+            "vector": 2606.36,
+            "rg": 16.68,
+            "fts": 0.41
+          }
+        },
+        {
+          "query": "队列",
+          "evidence": [
+            "工作队列等待总数",
+            "队列容量与等待超时",
+            "队列限流"
+          ],
+          "type": "short_zh",
+          "gated": true,
+          "evidence_passage_count": 14,
+          "rank": {
+            "vector": 1,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 2522.7,
+            "rg": 22.72,
+            "fts": 0.33
+          }
+        },
+        {
+          "query": "哪些运行时指标能看出工作队列已经出现超时？",
+          "evidence": [
+            "工作队列超时总数",
+            "stat_queue_timeouts_total"
+          ],
+          "type": "natural",
+          "gated": false,
+          "evidence_passage_count": 4,
+          "rank": {
+            "vector": 2,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 2,
+            "rg_exact": 2,
+            "bm25_exact": 2
+          },
+          "ms": {
+            "vector": 2795.39,
+            "rg": 18.23,
+            "fts": 0.49
+          }
+        },
+        {
+          "query": "查询进程级运行时计数器 请求 错误 超时",
+          "evidence": [
+            "返回进程级运行时计数器"
+          ],
+          "type": "keywords",
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 2571.15,
+            "rg": 13.81,
+            "fts": 0.34
+          }
+        },
+        {
+          "query": "postgresql 连接池 最大连接",
+          "evidence": [
+            "PostgreSQL 使用库级连接池并设置最大连接数"
+          ],
+          "type": "keywords",
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 2533.66,
+            "rg": 12.05,
+            "fts": 0.35
+          }
+        },
+        {
+          "query": "连接池",
+          "type": "short_zh",
+          "file": "连接池管理优化.md",
+          "evidence": [
+            "数据库连接池：dbx 运行时",
+            "MySQL 以固定容量 channel 预创建连接",
+            "三类连接池的关键交互"
+          ],
+          "gated": true,
+          "evidence_passage_count": 3,
+          "rank": {
+            "vector": 2,
+            "bm25": null,
+            "rg_rrf": null,
+            "bm25_rrf": 3,
+            "rg_exact": 3,
+            "bm25_exact": 3
+          },
+          "ms": {
+            "vector": 2745.42,
+            "rg": 15.27,
+            "fts": 0.31
+          }
+        },
+        {
+          "query": "扩缩容",
+          "type": "short_zh",
+          "file": "Worker 扩缩容配置.md",
+          "evidence": [
+            "扩缩容"
+          ],
+          "gated": true,
+          "evidence_passage_count": 11,
+          "rank": {
+            "vector": 1,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 2769.36,
+            "rg": 12.67,
+            "fts": 0.37
+          }
+        },
+        {
+          "query": "超时",
+          "type": "short_zh",
+          "file": "内存和CPU优化.md",
+          "evidence": [
+            "队列超时",
+            "queue_timeout_ms"
+          ],
+          "gated": true,
+          "evidence_passage_count": 2,
+          "rank": {
+            "vector": null,
+            "bm25": null,
+            "rg_rrf": null,
+            "bm25_rrf": null,
+            "rg_exact": null,
+            "bm25_exact": null
+          },
+          "ms": {
+            "vector": 2450.63,
+            "rg": 9.75,
+            "fts": 0.15
+          }
+        }
+      ]
+    },
+    "vmarkdown": {
+      "version": "96b4676 + local documentation changes",
+      "document_sha256": {
+        "BINARY_FORMAT.md": "a7816fc4748af811e9ef7742b318b0c037cb086d674a698a9c98b429b0bacdad",
+        "README.md": "1e7af3c049c7e7ff14957d0d33174ff2aea65cd34897988433ee6818394cfdf8",
+        "ROADMAP.md": "6f67cbf91bbf5ffd7e2f7737692a51a76df483ff8568d4c258248e6e3279882d",
+        "desktop/README.md": "49022be2d81cec4e6a99afe117cc8f4d74a02e8661bb37c9cfa51c8841cb3c6f",
+        "desktop/plugins.md": "3c657c7d48462d4bcb70cbec5e0122170a722a9a01cd13fd890114c000ac1029"
+      },
+      "files": 5,
+      "passages": 327,
+      "fts_bytes": 225280,
+      "fts_build_ms": 6.92,
+      "median_ms": {
+        "vector": 1789.81,
+        "rg": 8.53,
+        "fts": 0.15
+      },
+      "summary": {
+        "vector": {
+          "top1": 11,
+          "top3": 13,
+          "top5": 13
+        },
+        "bm25": {
+          "top1": 7,
+          "top3": 11,
+          "top5": 11
+        },
+        "rg_rrf": {
+          "top1": 11,
+          "top3": 14,
+          "top5": 15
+        },
+        "bm25_rrf": {
+          "top1": 9,
+          "top3": 13,
+          "top5": 15
+        },
+        "rg_exact": {
+          "top1": 13,
+          "top3": 14,
+          "top5": 14
+        },
+        "bm25_exact": {
+          "top1": 12,
+          "top3": 14,
+          "top5": 14
+        }
+      },
+      "by_type": {
+        "identifier": {
+          "vector": {
+            "top1": 3,
+            "top3": 5,
+            "top5": 5
+          },
+          "bm25": {
+            "top1": 3,
+            "top3": 4,
+            "top5": 4
+          },
+          "rg_rrf": {
+            "top1": 4,
+            "top3": 5,
+            "top5": 5
+          },
+          "bm25_rrf": {
+            "top1": 4,
+            "top3": 5,
+            "top5": 5
+          },
+          "rg_exact": {
+            "top1": 4,
+            "top3": 5,
+            "top5": 5
+          },
+          "bm25_exact": {
+            "top1": 3,
+            "top3": 5,
+            "top5": 5
+          }
+        },
+        "keywords": {
+          "vector": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25": {
+            "top1": 1,
+            "top3": 3,
+            "top5": 3
+          },
+          "rg_rrf": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25_rrf": {
+            "top1": 2,
+            "top3": 3,
+            "top5": 3
+          },
+          "rg_exact": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25_exact": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          }
+        },
+        "natural": {
+          "vector": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25": {
+            "top1": 0,
+            "top3": 0,
+            "top5": 0
+          },
+          "rg_rrf": {
+            "top1": 1,
+            "top3": 2,
+            "top5": 3
+          },
+          "bm25_rrf": {
+            "top1": 0,
+            "top3": 1,
+            "top5": 3
+          },
+          "rg_exact": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25_exact": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          }
+        },
+        "short_zh": {
+          "vector": {
+            "top1": 2,
+            "top3": 2,
+            "top5": 2
+          },
+          "bm25": {
+            "top1": 3,
+            "top3": 4,
+            "top5": 4
+          },
+          "rg_rrf": {
+            "top1": 3,
+            "top3": 4,
+            "top5": 4
+          },
+          "bm25_rrf": {
+            "top1": 3,
+            "top3": 4,
+            "top5": 4
+          },
+          "rg_exact": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25_exact": {
+            "top1": 3,
+            "top3": 3,
+            "top5": 3
+          }
+        }
+      },
+      "queries": [
+        {
+          "query": "--preserve-blank-lines",
+          "type": "identifier",
+          "file": "README.md",
+          "evidence": [
+            "keep leading, trailing, and inter-block blank-line",
+            "runs in the AST, normalized Markdown, and terminal preview"
+          ],
+          "gated": true,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 9797.61,
+            "rg": 16.2,
+            "fts": 0.19
+          }
+        },
+        {
+          "query": "--spoilers",
+          "type": "identifier",
+          "file": "README.md",
+          "evidence": [
+            "Terminal view displays `[spoiler]`",
+            "spoilers: true"
+          ],
+          "gated": true,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1751.26,
+            "rg": 6.74,
+            "fts": 0.1
+          }
+        },
+        {
+          "query": "binary_decode_with_limits",
+          "type": "identifier",
+          "file": "README.md",
+          "evidence": [
+            "vmarkdown.binary_decode_with_limits(bytes"
+          ],
+          "gated": true,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 2,
+            "bm25": null,
+            "rg_rrf": 2,
+            "bm25_rrf": 3,
+            "rg_exact": 3,
+            "bm25_exact": 3
+          },
+          "ms": {
+            "vector": 1771.95,
+            "rg": 8.54,
+            "fts": 0.1
+          }
+        },
+        {
+          "query": "VMARKDOWN_SEMANTIC_MODEL",
+          "type": "identifier",
+          "file": "desktop/README.md",
+          "evidence": [
+            "VMARKDOWN_SEMANTIC_MODEL"
+          ],
+          "gated": true,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 2,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1835.78,
+            "rg": 10.96,
+            "fts": 0.11
+          }
+        },
+        {
+          "query": "context.snapshot",
+          "type": "identifier",
+          "file": "desktop/plugins.md",
+          "evidence": [
+            "每次调用都会收到",
+            "用于标识这次调用的文档快照"
+          ],
+          "gated": true,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": 2,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 2
+          },
+          "ms": {
+            "vector": 1841.94,
+            "rg": 8.22,
+            "fts": 0.1
+          }
+        },
+        {
+          "query": "快照",
+          "type": "short_zh",
+          "file": "desktop/plugins.md",
+          "evidence": [
+            "所有区间使用**同一份原始快照**",
+            "用于标识这次调用的文档快照"
+          ],
+          "gated": true,
+          "evidence_passage_count": 2,
+          "rank": {
+            "vector": 1,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1902.03,
+            "rg": 6.95,
+            "fts": 0.12
+          }
+        },
+        {
+          "query": "选区",
+          "type": "short_zh",
+          "file": "desktop/plugins.md",
+          "evidence": [
+            "源码选区 `{ start, end, text }`",
+            "使用运行命令时的非空选区"
+          ],
+          "gated": true,
+          "evidence_passage_count": 2,
+          "rank": {
+            "vector": null,
+            "bm25": 2,
+            "rg_rrf": 3,
+            "bm25_rrf": 2,
+            "rg_exact": null,
+            "bm25_exact": null
+          },
+          "ms": {
+            "vector": 1862.53,
+            "rg": 6.32,
+            "fts": 0.1
+          }
+        },
+        {
+          "query": "修订",
+          "type": "short_zh",
+          "file": "desktop/plugins.md",
+          "evidence": [
+            "写入命令在修订关闭时可用"
+          ],
+          "gated": true,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": null,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1849.9,
+            "rg": 8.3,
+            "fts": 0.1
+          }
+        },
+        {
+          "query": "锚点",
+          "type": "short_zh",
+          "file": "desktop/plugins.md",
+          "evidence": [
+            "和锚点。链接提供 URL"
+          ],
+          "gated": true,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1953.63,
+            "rg": 8.23,
+            "fts": 0.13
+          }
+        },
+        {
+          "query": "AST 查询 节点 类型 范围",
+          "type": "keywords",
+          "file": "desktop/plugins.md",
+          "evidence": [
+            "空列表表示匹配全部类型",
+            "范围查询仅返回源码区间完整落在范围内的节点"
+          ],
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1740.77,
+            "rg": 7.75,
+            "fts": 0.16
+          }
+        },
+        {
+          "query": "快照 编辑 批次 UTF-8",
+          "type": "keywords",
+          "file": "desktop/plugins.md",
+          "evidence": [
+            "所有区间使用**同一份原始快照**",
+            "区间重叠或共享起点"
+          ],
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": 2,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1791.08,
+            "rg": 8.62,
+            "fts": 0.15
+          }
+        },
+        {
+          "query": "source diagnostics line byte offset",
+          "type": "keywords",
+          "file": "README.md",
+          "evidence": [
+            "SourceSpan` remains a compact half-open UTF-8 byte range",
+            "Reported lines, Unicode"
+          ],
+          "gated": false,
+          "evidence_passage_count": 2,
+          "rank": {
+            "vector": 1,
+            "bm25": 3,
+            "rg_rrf": 1,
+            "bm25_rrf": 2,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1723.09,
+            "rg": 8.91,
+            "fts": 0.18
+          }
+        },
+        {
+          "query": "How do I get back to the text I was reading after following a footnote?",
+          "type": "natural",
+          "file": "README.md",
+          "evidence": [
+            "definition number to return to the reference you followed"
+          ],
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": null,
+            "rg_rrf": 1,
+            "bm25_rrf": 4,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1770.93,
+            "rg": 8.53,
+            "fts": 0.2
+          }
+        },
+        {
+          "query": "编辑一个 GBK 文件后，如果新加的字不能用原编码表示，保存会怎么办？",
+          "type": "natural",
+          "file": "README.md",
+          "evidence": [
+            "instead of replacing characters with `?`"
+          ],
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": null,
+            "rg_rrf": 4,
+            "bm25_rrf": 4,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1754.48,
+            "rg": 10.78,
+            "fts": 0.21
+          }
+        },
+        {
+          "query": "文件移走后本地语义搜索怎样避免重新算没改过的段落？",
+          "type": "natural",
+          "file": "desktop/README.md",
+          "evidence": [
+            "Unchanged passages reuse their embeddings."
+          ],
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": null,
+            "rg_rrf": 2,
+            "bm25_rrf": 2,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1767.24,
+            "rg": 8.29,
+            "fts": 0.2
+          }
+        },
+        {
+          "query": "Can a plugin change several places and let me undo all of them with one shortcut?",
+          "type": "natural",
+          "file": "desktop/plugins.md",
+          "evidence": [
+            "按一次 **⌘Z** 即可一起撤销"
+          ],
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": null,
+            "bm25": null,
+            "rg_rrf": null,
+            "bm25_rrf": null,
+            "rg_exact": null,
+            "bm25_exact": null
+          },
+          "ms": {
+            "vector": 1767.73,
+            "rg": 11.95,
+            "fts": 0.19
+          }
+        },
+        {
+          "query": "May I inspect what a plugin would change before touching the open document?",
+          "type": "natural",
+          "file": "desktop/plugins.md",
+          "evidence": [
+            "试运行只展示消息和改动预览"
+          ],
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": null,
+            "bm25": null,
+            "rg_rrf": null,
+            "bm25_rrf": null,
+            "rg_exact": null,
+            "bm25_exact": null
+          },
+          "ms": {
+            "vector": 1789.81,
+            "rg": 10.21,
+            "fts": 0.2
+          }
+        }
+      ]
+    },
+    "vjsx": {
+      "version": "9debb93",
+      "document_sha256": {
+        "README.md": "f1081d2917b3de0cdc4424d5e0b2abd933d224063e2442e11cd8e1b165bab8f5",
+        "docs/MANAGED_RUNTIME_HOSTING.md": "4c884e525cf3ae538a9cab2df25f262b239f1d4e189387b51a680841991bb2f5",
+        "docs/MODULE_SYSTEM.md": "c49a5815289835a47462ce573e00dec878d4ae908eebd04d2a9f1b49ec6a050e",
+        "docs/RUNTIME_CONTRACT.md": "20659202e9b767b38e5eabf9490fcc2f83e76dff7300aa710732c72468aaf813",
+        "docs/SUPPORT_MATRIX.md": "60ec32b42c7a2bf1c4337b6b1c67485e6c0f6fce2d3f659e5974fec9188f2beb"
+      },
+      "files": 5,
+      "passages": 379,
+      "fts_bytes": 204800,
+      "fts_build_ms": 6.51,
+      "median_ms": {
+        "vector": 1757.0349999999999,
+        "rg": 8.745000000000001,
+        "fts": 0.16
+      },
+      "summary": {
+        "vector": {
+          "top1": 7,
+          "top3": 10,
+          "top5": 13
+        },
+        "bm25": {
+          "top1": 5,
+          "top3": 8,
+          "top5": 9
+        },
+        "rg_rrf": {
+          "top1": 6,
+          "top3": 11,
+          "top5": 13
+        },
+        "bm25_rrf": {
+          "top1": 6,
+          "top3": 10,
+          "top5": 12
+        },
+        "rg_exact": {
+          "top1": 5,
+          "top3": 9,
+          "top5": 13
+        },
+        "bm25_exact": {
+          "top1": 6,
+          "top3": 10,
+          "top5": 13
+        }
+      },
+      "by_type": {
+        "identifier": {
+          "vector": {
+            "top1": 3,
+            "top3": 5,
+            "top5": 5
+          },
+          "bm25": {
+            "top1": 2,
+            "top3": 4,
+            "top5": 4
+          },
+          "rg_rrf": {
+            "top1": 3,
+            "top3": 5,
+            "top5": 5
+          },
+          "bm25_rrf": {
+            "top1": 2,
+            "top3": 5,
+            "top5": 5
+          },
+          "rg_exact": {
+            "top1": 1,
+            "top3": 4,
+            "top5": 5
+          },
+          "bm25_exact": {
+            "top1": 2,
+            "top3": 5,
+            "top5": 5
+          }
+        },
+        "keywords": {
+          "vector": {
+            "top1": 2,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25": {
+            "top1": 2,
+            "top3": 2,
+            "top5": 2
+          },
+          "rg_rrf": {
+            "top1": 2,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25_rrf": {
+            "top1": 2,
+            "top3": 2,
+            "top5": 2
+          },
+          "rg_exact": {
+            "top1": 2,
+            "top3": 3,
+            "top5": 3
+          },
+          "bm25_exact": {
+            "top1": 2,
+            "top3": 3,
+            "top5": 3
+          }
+        },
+        "natural": {
+          "vector": {
+            "top1": 2,
+            "top3": 2,
+            "top5": 5
+          },
+          "bm25": {
+            "top1": 1,
+            "top3": 2,
+            "top5": 3
+          },
+          "rg_rrf": {
+            "top1": 1,
+            "top3": 3,
+            "top5": 5
+          },
+          "bm25_rrf": {
+            "top1": 2,
+            "top3": 3,
+            "top5": 5
+          },
+          "rg_exact": {
+            "top1": 2,
+            "top3": 2,
+            "top5": 5
+          },
+          "bm25_exact": {
+            "top1": 2,
+            "top3": 2,
+            "top5": 5
+          }
+        }
+      },
+      "queries": [
+        {
+          "query": "VJSX_CACHE_DIR",
+          "type": "identifier",
+          "file": "docs/MODULE_SYSTEM.md",
+          "evidence": [
+            "Emitted graphs are stored outside the source tree"
+          ],
+          "gated": true,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1734.07,
+            "rg": 8.35,
+            "fts": 0.16
+          }
+        },
+        {
+          "query": "runtimejs.SessionLane",
+          "type": "identifier",
+          "file": "docs/MANAGED_RUNTIME_HOSTING.md",
+          "evidence": [
+            "QuickJS runtimes must not be entered concurrently",
+            "transfer the session to a `runtimejs.SessionLane`"
+          ],
+          "gated": true,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 3,
+            "bm25": 1,
+            "rg_rrf": 3,
+            "bm25_rrf": 2,
+            "rg_exact": 4,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1762.79,
+            "rg": 6.89,
+            "fts": 0.11
+          }
+        },
+        {
+          "query": "default_turn_timeout_ms",
+          "type": "identifier",
+          "file": "docs/MANAGED_RUNTIME_HOSTING.md",
+          "evidence": [
+            "supplies the default deadline for `run_turn(...)"
+          ],
+          "gated": true,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 2,
+            "bm25": 2,
+            "rg_rrf": 3,
+            "bm25_rrf": 2,
+            "rg_exact": 3,
+            "bm25_exact": 2
+          },
+          "ms": {
+            "vector": 1765.77,
+            "rg": 9.14,
+            "fts": 0.13
+          }
+        },
+        {
+          "query": "max_observations",
+          "type": "identifier",
+          "file": "docs/MANAGED_RUNTIME_HOSTING.md",
+          "evidence": [
+            "Observations are retained in a bounded ring",
+            "unbounded retention"
+          ],
+          "gated": true,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": null,
+            "rg_rrf": 1,
+            "bm25_rrf": 2,
+            "rg_exact": 2,
+            "bm25_exact": 2
+          },
+          "ms": {
+            "vector": 1762.44,
+            "rg": 6.74,
+            "fts": 0.09
+          }
+        },
+        {
+          "query": "--entry-only",
+          "type": "identifier",
+          "file": "README.md",
+          "evidence": [
+            "`--entry-only` does not bundle imports"
+          ],
+          "gated": true,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": 2,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 2,
+            "bm25_exact": 2
+          },
+          "ms": {
+            "vector": 1758.34,
+            "rg": 6.9,
+            "fts": 0.09
+          }
+        },
+        {
+          "query": "module cache source ABI tsconfig",
+          "type": "keywords",
+          "file": "docs/MODULE_SYSTEM.md",
+          "evidence": [
+            "The cache key includes:",
+            "every reachable source path"
+          ],
+          "gated": false,
+          "evidence_passage_count": 2,
+          "rank": {
+            "vector": 1,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1745.82,
+            "rg": 10.22,
+            "fts": 0.17
+          }
+        },
+        {
+          "query": "runtime serialized lane thread close",
+          "type": "keywords",
+          "file": "docs/MANAGED_RUNTIME_HOSTING.md",
+          "evidence": [
+            "QuickJS runtimes must not be entered concurrently",
+            "waits for the current turn gate"
+          ],
+          "gated": false,
+          "evidence_passage_count": 2,
+          "rank": {
+            "vector": 2,
+            "bm25": null,
+            "rg_rrf": 2,
+            "bm25_rrf": null,
+            "rg_exact": 2,
+            "bm25_exact": 2
+          },
+          "ms": {
+            "vector": 1780.29,
+            "rg": 9.39,
+            "fts": 0.16
+          }
+        },
+        {
+          "query": "TypeScript source map runtime errors",
+          "type": "keywords",
+          "file": "docs/MODULE_SYSTEM.md",
+          "evidence": [
+            "Runtime errors from cached modules are remapped to"
+          ],
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": 1,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1798.76,
+            "rg": 10.09,
+            "fts": 0.17
+          }
+        },
+        {
+          "query": "Where do generated module files go if I leave the environment untouched?",
+          "type": "natural",
+          "file": "docs/MODULE_SYSTEM.md",
+          "evidence": [
+            "Emitted graphs are stored outside the source tree."
+          ],
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": null,
+            "bm25": null,
+            "rg_rrf": null,
+            "bm25_rrf": null,
+            "rg_exact": null,
+            "bm25_exact": null
+          },
+          "ms": {
+            "vector": 1751.62,
+            "rg": 9.18,
+            "fts": 0.17
+          }
+        },
+        {
+          "query": "How are error locations mapped when JavaScript was generated from a different source language?",
+          "type": "natural",
+          "file": "docs/MODULE_SYSTEM.md",
+          "evidence": [
+            "Runtime errors from cached modules are remapped to"
+          ],
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": 3,
+            "rg_rrf": 1,
+            "bm25_rrf": 1,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1745.0,
+            "rg": 8.16,
+            "fts": 0.18
+          }
+        },
+        {
+          "query": "一个会话已经因失败进入不可用状态，还应该在原来那个会话上重新执行吗？",
+          "type": "natural",
+          "file": "docs/MANAGED_RUNTIME_HOSTING.md",
+          "evidence": [
+            "After a poisoned result, close the session and create a new one."
+          ],
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 5,
+            "bm25": null,
+            "rg_rrf": 5,
+            "bm25_rrf": 5,
+            "rg_exact": 5,
+            "bm25_exact": 5
+          },
+          "ms": {
+            "vector": 1755.73,
+            "rg": 7.91,
+            "fts": 0.16
+          }
+        },
+        {
+          "query": "How do I check a module graph without running the user program?",
+          "type": "natural",
+          "file": "docs/MODULE_SYSTEM.md",
+          "evidence": [
+            "JSON check resolves and compiles the graph without evaluating user code"
+          ],
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 5,
+            "bm25": 1,
+            "rg_rrf": 2,
+            "bm25_rrf": 1,
+            "rg_exact": 5,
+            "bm25_exact": 5
+          },
+          "ms": {
+            "vector": 1750.27,
+            "rg": 10.58,
+            "fts": 0.17
+          }
+        },
+        {
+          "query": "脚本还没执行完时，宿主想停止接收任务并安全清理，应该怎么关？",
+          "type": "natural",
+          "file": "docs/MANAGED_RUNTIME_HOSTING.md",
+          "evidence": [
+            "waits for the current turn gate"
+          ],
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 5,
+            "bm25": null,
+            "rg_rrf": 5,
+            "bm25_rrf": 5,
+            "rg_exact": 5,
+            "bm25_exact": 5
+          },
+          "ms": {
+            "vector": 1738.67,
+            "rg": 7.8,
+            "fts": 0.14
+          }
+        },
+        {
+          "query": "Does asynchronous loading automatically let code fetch packages from the network?",
+          "type": "natural",
+          "file": "docs/MODULE_SYSTEM.md",
+          "evidence": [
+            "does not grant implicit"
+          ],
+          "gated": false,
+          "evidence_passage_count": 1,
+          "rank": {
+            "vector": 1,
+            "bm25": 5,
+            "rg_rrf": 2,
+            "bm25_rrf": 2,
+            "rg_exact": 1,
+            "bm25_exact": 1
+          },
+          "ms": {
+            "vector": 1761.89,
+            "rg": 9.77,
+            "fts": 0.16
+          }
+        }
+      ]
+    }
+  }
+}

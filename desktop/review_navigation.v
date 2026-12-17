@@ -60,11 +60,11 @@ fn review_mark_contains(mark ReviewDecoration, layout ui.TextViewLayout, x f64, 
 		hi := math.min(mark.range.end, item.rendered_end)
 		style := visual_text_style(item, colors)
 		if mark.range.start == mark.range.end && lo == hi {
-			if math.abs(text_x - review_mark_x(item, lo, style)) <= 4 {
+			if math.abs(text_x - visual_run_x_at(item, lo, style)) <= 4 {
 				return true
 			}
-		} else if lo < hi && text_x >= review_mark_x(item, lo, style)
-			&& text_x <= review_mark_x(item, hi, style) {
+		} else if lo < hi && text_x >= visual_run_x_at(item, lo, style)
+			&& text_x <= visual_run_x_at(item, hi, style) {
 			return true
 		}
 	}

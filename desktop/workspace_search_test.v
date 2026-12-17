@@ -2,6 +2,15 @@ module main
 
 import ui
 
+fn workspace_search_test_results(panel ui.Element) ui.Element {
+	mut results := panel.children.last()
+	if results.id == 'workspace-search-results-surface' {
+		results = results.children.last()
+	}
+	assert results.id == workspace_results_id
+	return results
+}
+
 fn test_workspace_search_mounts_results_around_the_scroll_position() {
 	mut pane := WorkspaceSearchPane{ query: '队列' }
 	pane.result.hits = workspace_buffer_hits(SearchBuffer{
@@ -9,13 +18,13 @@ fn test_workspace_search_mounts_results_around_the_scroll_position() {
 	}, pane.query, workspace_search_limit)
 	frame := ui.rect(0, 0, 1080, 760)
 	theme := ui.component_theme_default_set().theme(false)
-	first := pane.overlay('/tmp', frame, theme).children.last()
+	first := workspace_search_test_results(pane.overlay('/tmp', frame, theme))
 	assert first.children.any(it.id == 'workspace-search-hit:0')
 	assert first.children.len < 35
 	last_y := workspace_group_height + (workspace_search_limit - 1) * workspace_hit_step
 	pane.scroll_y = last_y - workspace_search_height(frame.height) + workspace_hit_step
 	pane.selected = workspace_search_limit - 1
-	last := pane.overlay('/tmp', frame, theme).children.last()
+	last := workspace_search_test_results(pane.overlay('/tmp', frame, theme))
 	assert !last.children.any(it.id == 'workspace-search-hit:0')
 	assert last.children.len < 35
 	final_hit := last.children.filter(it.id == 'workspace-search-hit:${workspace_search_limit - 1}')[0]

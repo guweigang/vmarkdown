@@ -51,8 +51,8 @@ fn underline_preview_layout(layout ui.TextViewLayout, underlines []ui.TextViewRa
 				continue
 			}
 			style := visual_text_style(item, colors)
-			left := review_mark_x(item, start, style)
-			right := review_mark_x(item, end, style)
+			left := visual_run_x_at(item, start, style)
+			right := visual_run_x_at(item, end, style)
 			items << ui.TextViewItem{
 				kind:      .fill
 				frame:     ui.rect(left, line.baseline + 2, math.max(1, right - left), 1)

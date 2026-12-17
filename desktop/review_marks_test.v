@@ -90,6 +90,42 @@ fn test_comment_and_pending_replacement_mark_the_same_rendered_text() {
 	}
 }
 
+fn test_review_sections_fit_localized_titles_or_use_icons_for_every_tab() {
+	theme := desktop_theme()
+	for chinese in [false, true] {
+		captions := [
+			translated(.review_section_revisions, chinese),
+			translated(.review_section_comments, chinese),
+			translated(.review_section_marks, chinese),
+		]
+		mut saw_compact := false
+		mut saw_titles := false
+		// Review content is one point narrower than the sidebar divider.
+		for width in int(outline_min_width - 1) .. 281 {
+			config := review_section_tabs(width, .revisions, theme, chinese)
+			layout := ui.tab_bar_layout(config) or { panic(err) }
+			assert !layout.scrolls
+			assert config.state.selected == 'revisions'
+			assert config.items.map(it.accessibility_label) == captions
+			assert config.items.map(it.action_id) == ['review:section:revisions',
+				'review:section:comments', 'review:section:marks']
+			if config.items[0].label == '' {
+				assert !saw_titles
+				saw_compact = true
+				assert config.items.all(it.label == '' && it.icon != '')
+				assert config.items.map(it.tooltip) == captions
+			} else {
+				saw_titles = true
+				assert config.items.map(it.label) == captions
+			}
+		}
+		assert saw_titles
+		if !chinese {
+			assert saw_compact
+		}
+	}
+}
+
 fn test_review_cards_show_distinct_icons_and_fit_actions_in_a_narrow_sidebar() {
 	source := 'Review this sentence.'
 	mut app := Desktop{ source: source, path: 'review.md' }

@@ -2,7 +2,7 @@
 
 ## Download
 
-**VMarkdown-Desktop requires macOS 15.0 or later.** Download the ZIP for your Mac
+**VMarkdown-Desktop releases are available for macOS 15.0 or later.** Download the ZIP for your Mac
 from [GitHub Releases](https://github.com/guweigang/vmarkdown/releases), then
 unzip it and open `VMarkdown-Desktop.app`.
 
@@ -84,6 +84,60 @@ Use **Appearance** to choose Light, Dark, or Follow System. Use **Language**
 to choose English, Simplified Chinese, or Follow System. Both choices default
 to Follow System and are remembered between launches.
 
+## Web import and local plugins on macOS
+
+Use **File → Import Web Page…** to fetch an HTTP or HTTPS page. Defuddle and
+LinkeDOM extract the article in the bundled vjsx helper. The result opens in a
+new unsaved Edit tab. Pages that require a browser session, client-side
+rendering, or a challenge may require opening the original link in your browser.
+When VMarkdown recognizes a verification page, it shows **File → Open Import
+Link in Browser** and leaves the current tabs intact.
+
+Use **Plugins → Install Local Plugin…** and select the bundled **链接工具.js**
+or the TypeScript version **链接工具.ts**. Open **Plugins → 链接工具** in any document tab to count links.
+With Track Changes off, the same menu can normalize link labels. A command
+that applies changes opens Edit mode, where Command-Z undoes the whole batch.
+
+**Plugins → Plugin Development…** opens the bundled TypeScript template or an existing script. TypeScript drafts get completion and clickable diagnostics from the bundled host declarations. Trial runs show messages and proposed edits before applying anything to the document.
+
+The [local plugin contract](plugins.md) documents stable plugin and command
+IDs, declared capabilities, versioned AST queries, and snapshot-bound edit
+batches. **生成目录.js** is also bundled.
+
+## Workspace search
+
+Open **Search Workspace** from the tab bar, or press Command-Shift-F on macOS
+and Ctrl-Shift-F on Windows or Linux. **Text Search** finds literal matches,
+including unsaved edits. **Semantic Search** ranks passages in saved files
+using a locally installed EmbeddingGemma model. Click a result or select it
+with the arrow keys and press Enter to highlight the passage in the current
+Read or Edit mode.
+
+The macOS Desktop package includes the local semantic search helper. In the search
+panel select **Semantic Search** and open **Settings…**.
+**Download models on Hugging Face** opens the
+[EmbeddingGemma GGUF file directory](https://huggingface.co/unsloth/embeddinggemma-300m-GGUF/tree/main).
+Download your preferred `.gguf` file and select it with **Choose Model…**.
+For development, build the [native helper](../bench/semantic/README.md) and
+use `VMARKDOWN_SEMANTIC_HELPER` or `VMARKDOWN_SEMANTIC_MODEL` to override the
+helper or default model at launch.
+
+The index uses the Open dialog's Markdown and plain-text extensions
+(`.md`, `.markdown`, `.mdown`, `.mkd`, and `.txt`, regardless of case).
+It scans the workspace folder and its subfolders, skipping hidden entries
+and symbolic links. Opening one file without a workspace uses its containing
+folder. The search panel and Settings show the scope.
+
+The status bar reports progress while the first scan builds a local SQLite
+index. Enter a semantic query during the scan to run it as soon as the index
+is ready. Saves, renames and deletions update the index in the background.
+Unchanged passages reuse their embeddings. Select the GGUF's new location in
+Settings to reuse its index after moving the model file. The work stays on
+the device.
+
+The [BM25 follow-up benchmark](../bench/semantic/README.md#bm25-follow-up-and-decision)
+records the ranking trade-offs and why Desktop keeps its current search modes.
+
 ## Review prototype
 
 Save the Markdown before starting a review. Use **Review → Set Reviewer
@@ -142,6 +196,9 @@ From the repository root:
 ```sh
 git clone https://github.com/vlang/ui.git /tmp/ui
 git -C /tmp/ui checkout e48e1a328f4a82eb617dde71e12e0aefd5292ecb
+git clone https://github.com/guweigang/vjsx.git /tmp/vjsx
+git -C /tmp/vjsx checkout 9debb93068ab9be5d7aae2a75ab7e0e5adf9d711
+export VMD_VJSX_DIR=/tmp/vjsx
 desktop/build-macos.sh /path/to/v /tmp/ui /tmp/VMarkdown-Desktop.app
 open /tmp/VMarkdown-Desktop.app
 ```
@@ -150,6 +207,26 @@ The build downloads and verifies Mermaid.js 12.4.1 and Highlight.js 11.12.0
 from npm. For an offline build, set `VMD_MERMAID_ARCHIVE` and
 `VMD_HIGHLIGHT_ARCHIVE` to the absolute paths of `mermaid-12.4.1.tgz` and
 `cdn-assets-11.12.0.tgz`. The packaged renderers run locally.
+The build also verifies Defuddle 0.19.13 and LinkeDOM 0.18.12 from npm and
+compiles the vjsx helper with QuickJS. Use `VMD_DEFUDDLE_ARCHIVE`,
+`VMD_LINKEDOM_ARCHIVE`, and `VJS_QUICKJS_PATH` to supply the pinned archives
+and an already prepared QuickJS checkout offline. For the language service
+declarations, set `VMD_TYPESCRIPT_ARCHIVE` to `typescript-5.9.3.tgz`. Node.js
+is unnecessary for building or running either helper mode.
+
+CMake builds the bundled semantic helper from pinned llama.cpp and PollyTree
+sources. For an offline build, set `VMD_LLAMA_ARCHIVE` and
+`VMD_SEMANTIC_BRIDGE_DIR` to local copies of the pinned archive and bridge
+sources. The build verifies their checksums.
+
+Before publishing, run the semantic package regression in a macOS GUI session
+with Accessibility access. It extracts the release ZIP into a fresh directory
+and uses a separately supplied GGUF to test model selection, indexing and
+navigation from a search result.
+
+```sh
+bash desktop/test-macos-semantic-package.sh VMarkdown-Desktop-macos-arm64.zip /path/to/model.gguf
+```
 Set `VMD_RIPGREP_ARCHIVE` to the corresponding archive listed in
 `desktop/ripgrep.lock` for an offline macOS or Windows build.
 
@@ -173,13 +250,14 @@ case switches between English and Simplified Chinese through the language menu, 
 that the footer and View menu show the same mode names, and sends Command-2 in
 both languages to enter Read mode. Both cases use a dedicated test bundle and
 write no changes to the fixture.
-The `macOS desktop regressions` job runs the same script with the pinned V and
-vlang/ui revisions.
+The same suite checks local plugin installation, AST-generated links, a native
+Command-Z, and HTTP-to-Markdown conversion into a new unsaved tab. The
+`macOS desktop regressions` job uses the pinned V, vlang/ui, and vjsx revisions.
 
-## Windows x64 package
+## Windows desktop development build
 
-Extract `VMarkdown-Desktop-windows-x64.zip` and open `VMarkdown-Desktop.exe`.
-The portable archive includes the Visual C++ runtime DLLs alongside the app.
+Windows Desktop releases are paused. The manual Windows Desktop Development
+Build workflow remains available for engineering tests.
 
 To build and test the package locally, run this from the repository root in
 PowerShell 7.4 or later with the Visual Studio 2022 x64 toolchain and the pinned V and

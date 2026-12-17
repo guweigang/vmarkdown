@@ -3,6 +3,7 @@ module main
 import net.urllib
 import os
 import ui
+import vmarkdown
 
 fn windows_drive_path(path string) bool {
 	return path.len >= 3 && path[0].is_letter() && path[1] == `:` && path[2] in [`/`, `\\`]
@@ -52,7 +53,7 @@ fn relative_file_markdown_path(href string) ?string {
 	path := (urllib.parse('./' + suffix) or { return none }).path.trim_string_left('./')
 	if path == '' || path.starts_with('/') || path.contains('\\') || path.contains(':')
 		|| path.bytes().any(it < 32 || it == 127)
-		|| os.file_ext(path).to_lower().trim_left('.') !in markdown_extensions {
+		|| !vmarkdown.is_markdown_file_path(path) {
 		return none
 	}
 	// Dotted first segments followed by a slash are ambiguous with a URL
@@ -79,7 +80,7 @@ fn local_markdown_link(href string, document string) ?string {
 	}
 	url := urllib.parse(raw_url) or { return none }
 	if url.path == '' || url.path.contains('\x00')
-		|| os.file_ext(url.path).to_lower().trim_left('.') !in markdown_extensions {
+		|| !vmarkdown.is_markdown_file_path(url.path) {
 		return none
 	}
 	if user := url.user {

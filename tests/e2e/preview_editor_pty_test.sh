@@ -26,7 +26,7 @@ cp "$fixture" "$original"
 
 shift_fixture="$test_tmp/shift.md"
 {
-  printf '# Shift fixture\n\n[^note] first needle `inline-code-check`\n\nmiddle needle\n\nlast needle\n\n'
+  printf '# Shift fixture\n\n[^note] first needle `inline-code-check`\n\nmiddle needle 中文搜索\n\nlast needle 中文搜索\n\n'
   for ((row = 1; row <= 32; row++)); do
     printf 'Filler row %d.\n\n' "$row"
   done

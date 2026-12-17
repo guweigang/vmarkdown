@@ -241,6 +241,7 @@ mut:
 	mode_focus_pending      ?ui.TextSelection
 	id                      string
 	untitled_number         int
+	imported_title          string
 	path                    string
 	directory_entry         string
 	original                vmarkdown.MarkdownFile
@@ -269,6 +270,7 @@ mut:
 	outline_resize          SidebarResize
 	status                  UiText
 	status_detail           string
+	plugin_failure          ?PluginRunFailure
 	selected                int = -1
 	preview_y               f64
 	preview_mount_y         f64
@@ -295,6 +297,9 @@ mut:
 fn (app &Desktop) title() string {
 	if app.path.len > 0 {
 		return os.file_name(app.path)
+	}
+	if app.imported_title != '' {
+		return app.imported_title
 	}
 	name := tr(.untitled)
 	return if app.untitled_number > 1 { '${name} ${app.untitled_number}' } else { name }

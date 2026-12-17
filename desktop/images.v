@@ -140,8 +140,10 @@ fn (mut images RemoteImages) request(url string) {
 	}
 	images.requested[url] = true
 	images.queue << url
-	if images.in_flight == 0 {
-		ui.after(0.1, collect_remote_images)
+	$if !macos {
+		if images.in_flight == 0 {
+			ui.after(0.1, collect_remote_images)
+		}
 	}
 	images.start_requests()
 }
@@ -177,26 +179,41 @@ fn collect_remote_images() {
 		}
 	}
 	images.start_requests()
-	if images.revision != revision {
-		ui.request_refresh()
+	$if macos {
+		if images.revision != revision {
+			ui.refresh()
+		}
+	} $else {
+		if images.in_flight > 0 {
+			ui.after(0.1, collect_remote_images)
+		}
 	}
-	if images.in_flight > 0 {
-		ui.after(0.1, collect_remote_images)
-	}
+}
+
+fn remote_image_ready(_ voidptr) {
+	collect_remote_images()
 }
 
 fn fetch_preview_image(url string, results chan ImageDownload) {
 	path := download_preview_image(url) or { '' }
 	results <- ImageDownload{ url: url, path: path }
+	$if macos {
+		C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, remote_image_ready)
+	}
 }
 
 fn download_preview_image(url string) !string {
+	// The HTTP client counts the initial request in max_retries.
 	response := http.fetch(
 		url:                          url
-		user_agent:                   app_name
+		user_agent:                   desktop_http_user_agent
+		header:                       http.new_header(
+			key:   .accept
+			value: desktop_http_image_accept
+		)
 		read_timeout:                 8 * time.second
 		write_timeout:                8 * time.second
-		max_retries:                  0
+		max_retries:                  1
 		stop_receiving_limit:         max_remote_image_bytes + 128 * 1024
 		stop_copying_limit:           max_remote_image_bytes + 1
 		max_total_decompressed_bytes: max_remote_image_bytes

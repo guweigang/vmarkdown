@@ -8,6 +8,7 @@ import ui
 #include "@VMODROOT/desktop/visual_caret_darwin.m"
 
 fn C.vmd_set_visual_caret_rows(macos.Id, voidptr, int)
+fn C.vmd_set_visual_reader_ink(macos.Id, macos.Id, &char, &char, int, voidptr, int)
 
 fn C.vmd_font_line_height(macos.Id, macos.Id) f64
 fn C.vmd_first_glyph_baseline(macos.Id) f64
@@ -61,7 +62,16 @@ fn observe_native_selection() {
 }
 
 fn native_selection_changed(_ voidptr, _ voidptr, notification voidptr) {
-	mut app := (unsafe { desktop }).current()
+	mut desktop_window := unsafe { desktop }
+	if desktop_window.plugin_studio.open {
+		if desktop_window.plugin_language.completions.len > 0 {
+			// TextKit can emit selection notifications during a view refresh.
+			// Check the settled selection after the current AppKit event.
+			C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, validate_plugin_completion)
+		}
+		return
+	}
+	mut app := desktop_window.current()
 	if app.mode != .edit || ui.focused_text_area_id() != app.visual_id() {
 		return
 	}
@@ -134,20 +144,38 @@ fn update_visual_caret_rows(_ voidptr) {
 		if view := native_text_view(app.visual_id()) {
 			rows := app.visual.metrics.caret_rows
 			C.vmd_set_visual_caret_rows(view, rows.data, rows.len)
+			app.sync_visual_reader_ink(view)
 		}
 	}
 }
 
+fn (app &Desktop) sync_visual_reader_ink(view macos.Id) {
+	window := macos.Id(ui.native_window_handle())
+	root := macos.msg_id(window, 'contentView')
+	reader := find_native_view(root, preview_id, false) or { return }
+	glyphs := app.visual.metrics.glyphs
+	text := app.visual_text()
+	C.vmd_set_visual_reader_ink(view, reader, visual_reader_ink_prefix.str, text.str, text.len,
+		glyphs.data, glyphs.len)
+}
+
 fn set_visual_native_selection(id string, position int, length int, metrics VisualFieldMetrics) {
 	view := native_text_view(id) or { return }
+	C.vmd_set_visual_caret_rows(view, metrics.caret_rows.data, metrics.caret_rows.len)
 	if metrics.line_height > 0 {
 		apply_visual_line_metrics(view, metrics)
 	}
-	C.vmd_set_visual_caret_rows(view, metrics.caret_rows.data, metrics.caret_rows.len)
-	ui.focus(id)
+	window := macos.Id(ui.native_window_handle())
+	if macos.msg_id(window, 'firstResponder') != view {
+		ui.focus(id)
+	}
 	// NSTextView's scrollRangeToVisible is deliberately skipped here. The
 	// reader owns the scroll position and reveals the caret on explicit jumps.
-	macos.msg_void_range(view, 'setSelectedRange:', macos.range(u64(position), u64(length)))
+	selection := macos.msg_range(view, 'selectedRange')
+	if selection.location != u64(position) || selection.length != u64(length) {
+		macos.msg_void_range(view, 'setSelectedRange:', macos.range(u64(position), u64(length)))
+	}
+	(unsafe { desktop }).current().sync_visual_reader_ink(view)
 }
 
 fn apply_visual_line_metrics(view macos.Id, metrics VisualFieldMetrics) {
@@ -209,7 +237,8 @@ fn apply_visual_line_metrics(view macos.Id, metrics VisualFieldMetrics) {
 		// document coordinates so the field's rounded frame and inset don't
 		// independently shift the glyph above the reader baseline.
 		frame_top := macos.msg_rect(view, 'frame').y
-		top := math.max(0, math.round(metrics.baseline - frame_top - C.vmd_first_glyph_baseline(manager)))
+		top := math.max(0, math.round(metrics.baseline) - math.round(frame_top) -
+			math.round(C.vmd_first_glyph_baseline(manager)))
 		if inset.y != top {
 			macos.msg_void_point(view, 'setTextContainerInset:', macos.point(5, top))
 		}

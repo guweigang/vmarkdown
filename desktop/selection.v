@@ -150,13 +150,16 @@ fn visual_pointer_item(lay ui.TextViewLayout, x f64, y f64, edit_row ...bool) ?u
 }
 
 fn visual_pointer_offset(lay ui.TextViewLayout, item ui.TextViewItem, x f64, colors ui.TextViewColors) int {
+	style := visual_text_style(item, colors)
+	if offset := visual_run_position(visual_run_glyphs(item, style), x) {
+		return offset
+	}
 	if x <= item.text_x {
 		return item.rendered_start
 	}
 	if x >= item.text_x + item.advance {
 		return item.rendered_end
 	}
-	style := visual_text_style(item, colors)
 	start := item.rendered_start
 	text := lay.document.text[start..item.rendered_end]
 	mut offset := start
@@ -362,10 +365,10 @@ fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?
 				item.rendered_start
 			}
 			style := visual_text_style(item, colors)
-			left := ui.measure_text_width(lay.document.text[item.rendered_start..start], style)
 			end := if range.end < item.rendered_end { range.end } else { item.rendered_end }
-			right := ui.measure_text_width(lay.document.text[item.rendered_start..end], style)
-			picked_x = item.text_x + (left + right) / 2 - width / 2
+			left := visual_run_x_at(item, start, style)
+			right := visual_run_x_at(item, end, style)
+			picked_x = (left + right - width) / 2
 			break
 		}
 	}

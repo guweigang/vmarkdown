@@ -250,6 +250,7 @@ mut:
 	frame_overlay              bool
 	source_label               string
 	search_query               string
+	search_utf8_tail           string
 	search_active              bool
 	search_status              string
 	current_match              int = -1
@@ -361,6 +362,9 @@ fn preview_event(e &tui.Event, x voidptr) {
 			}
 			.slash {
 				app.start_search()
+				if e.utf8.len > 1 && e.utf8.starts_with('/') {
+					app.handle_search_text(e.utf8[1..])
+				}
 			}
 			.j, .down {
 				app.move_normal_cursor(1)

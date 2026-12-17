@@ -21,6 +21,11 @@ enum TabCloseScope {
 @[heap]
 struct DesktopWindow {
 mut:
+	local_plugins         []InstalledDesktopPlugin
+	plugin_studio         DesktopPluginStudio
+	plugin_language       PluginLanguageState
+	script_busy           bool
+	web_verification_url  string
 	documents             []&Desktop
 	active                int = -1
 	tab_clock             u64
@@ -28,6 +33,9 @@ mut:
 	untitled              int
 	preferences           DesktopPreferences
 	about_open            bool
+	settings_open         bool
+	settings_model        string
+	settings_error        string
 	empty                 &Desktop = &Desktop{}
 	remote_images         RemoteImages
 	mermaid_renderer      MermaidRenderer
@@ -321,8 +329,19 @@ fn (window &DesktopWindow) unsaved_document_titles() []string {
 
 fn confirm_workspace_close() bool {
 	mut window := unsafe { desktop }
-	mut app := window.current()
-	app.capture_view()
+	$if macos {
+		if window.plugin_studio.open {
+			window.capture_plugin_draft()
+		}
+		if window.plugin_studio.text != window.plugin_studio.saved_text
+			&& !confirm_discard(tr(.plugin_studio_discard), '') {
+			return false
+		}
+	}
+	if !window.plugin_studio.open {
+		mut app := window.current()
+		app.capture_view()
+	}
 	names := window.unsaved_document_titles()
 	if names.len == 0 {
 		return true

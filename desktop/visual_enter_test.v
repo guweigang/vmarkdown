@@ -332,7 +332,10 @@ fn test_return_at_start_of_first_list_item_focuses_the_new_empty_item() {
 		placeholder := layout.items.filter(it.alt == visual_blank_id)[0]
 		line := layout.lines[placeholder.line]
 		assert field.frame.y == line.frame.y
-		assert app.visual.metrics.caret_rows == [VisualCaretRow{ height: line.frame.height }]
+		assert app.visual.metrics.caret_rows == [VisualCaretRow{
+			height:   line.frame.height
+			baseline: line.baseline - line.frame.y
+		}]
 		following := layout.items.filter(it.kind == .text && it.rendered_start >= 0)[0]
 		assert field.text == ''
 		assert field.frame.y < following.frame.y

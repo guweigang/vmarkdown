@@ -1,18 +1,7 @@
-name: Windows Desktop Package
+name: Windows Desktop Development Build
 
 on:
-  workflow_call:
   workflow_dispatch:
-  push:
-    paths:
-      - '.github/workflows/windows-desktop.yml'
-      - '.github/actions/setup-pinned-v/**'
-      - '.v-version'
-      - 'v.mod'
-      - 'assets/VMD.ico'
-      - 'desktop/**'
-      - 'src/**'
-      - 'thirdparty/**'
 
 permissions:
   contents: read

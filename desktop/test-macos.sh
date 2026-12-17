@@ -17,6 +17,10 @@ if [[ "$compiler" == */* ]]; then
   compiler="$(cd "$(dirname "$compiler")" && pwd)/$(basename "$compiler")"
 fi
 
+semantic_helper="${VMARKDOWN_SEMANTIC_HELPER:-}"
+semantic_model="${VMARKDOWN_SEMANTIC_MODEL:-}"
+unset VMARKDOWN_SEMANTIC_HELPER VMARKDOWN_SEMANTIC_MODEL
+
 cd "$root"
 scratch="$(mktemp -d /tmp/vmd-desktop-ui.XXXXXX)"
 trap 'rm -rf "$scratch"' EXIT
@@ -37,6 +41,9 @@ fixture="$scratch/documents/Welcome Open Check.md"
 printf '# Welcome Open Check\n\nThe native file picker opened this Markdown document.\n' > "$fixture"
 "$compiler" -cc clang -d desktop_ui_test -path "$module_path" -o "$binary" desktop
 bash desktop/stage-macos-rg.sh "$app/Contents/MacOS" "$app/Contents/Resources/ripgrep"
+
+bash desktop/stage-macos-scripts.sh "$compiler" "$app" "$scratch/scripts"
+python3 desktop/tests/run-desktop-scripts.py "$binary" "$scratch"
 
 mixed_fixture="$scratch/documents/Edit Save Check.md"
 cat >"$mixed_fixture" <<'MARKDOWN'
@@ -110,13 +117,31 @@ First
 
 Plain row
 
+Plain baseline workflow with a couple of words.
+
 Mixed `app.php` after.
+
+混合中文 workflow 保持文字对齐。
 
 ## Heading freeze
 
 Ordinary prose with several words, a stable insertion point, and enough material to wrap onto another visual line. The paragraph keeps going so it wraps even in a wider window. More text for the wrapped part of the layout, ending with **Wrap target**.
+
+```v
+return code_idle_probe
+```
+
+- List refresh
+
+> Quote refresh
+
+| Header | Other |
+| --- | --- |
+| Body cell | Sibling |
 MARKDOWN
-VMD_TEST_CASE=edit-activation-paint run_native_test 45 "$activation_fixture"
+for appearance in light dark; do
+  VMD_TEST_CASE=edit-activation-paint run_native_test 45 -DesktopAppearance "$appearance" "$activation_fixture"
+done
 code_fixture="$scratch/documents/Code Header and Baseline.md"
 printf '## Writing your own `app.php`\n\n```v\nfirst()\n```\n\n' > "$code_fixture"
 for ((section = 1; section <= 30; section++)); do
@@ -180,10 +205,34 @@ for ((line = 1; line <= 75; line++)); do
   printf 'Paragraph %s for the scroll regression.\n\n' "$line" >> "$search_root/Saved 中文.md"
 done
 printf '磁盘匹配\n' >> "$search_root/Saved 中文.md"
+# Exercise a Markdown result long enough to produce an obstructive native tooltip.
+printf '队列 %02048d\n\n' 0 > "$search_root/Queue.md"
 for ((line = 1; line <= 90; line++)); do
   printf '队列条目 %s\n\n' "$line" >> "$search_root/Queue.md"
 done
 VMD_TEST_CASE=workspace-search run_native_test 45 "$search_root" "$search_root/Draft.md"
+
+if [[ -n "$semantic_helper" && -n "$semantic_model" ]]; then
+  semantic_root="$scratch/semantic"
+  mkdir -p "$semantic_root/资料"
+  printf '海底光缆承载全球互联网流量。\n' > "$semantic_root/资料/光缆.md"
+  printf 'A recipe for banana bread with walnuts.\n' > "$semantic_root/Recipes.md"
+  for ((passage = 1; passage <= 60; passage++)); do
+    printf '\nRecipe %s includes a different combination of flour, fruit, butter and spices.\n' "$passage" >> "$semantic_root/Recipes.md"
+  done
+  mkdir -p "$scratch/model"
+  model="$scratch/model/EmbeddingGemma.gguf"
+  moved_model="$scratch/model/Relocated EmbeddingGemma.gguf"
+  ln "$semantic_model" "$model" 2>/dev/null || cp "$semantic_model" "$model"
+  ln "$model" "$moved_model"
+  VMARKDOWN_SEMANTIC_HELPER="$semantic_helper" VMARKDOWN_SEMANTIC_DIR="$scratch/semantic-index" \
+    VMD_TEST_MODEL_PICKER="$model" VMD_TEST_MOVED_MODEL="$moved_model" VMD_TEST_CASE=workspace-semantic \
+    run_native_test 100 "$semantic_root" "$semantic_root/资料/光缆.md"
+  database=("$scratch"/semantic-index/*.sqlite)
+  [[ "${#database[@]}" == 1 ]]
+  [[ "$(sqlite3 "${database[0]}" 'SELECT count(*) FROM documents')" == 1 ]]
+  [[ "$(sqlite3 "${database[0]}" 'SELECT path FROM documents')" == */Recipes.md ]]
+fi
 
 memory_workspace="$scratch/memory-budget"
 mkdir "$memory_workspace"

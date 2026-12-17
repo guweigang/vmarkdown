@@ -222,6 +222,18 @@ foreach {key label} [list "\033\r" "Shift+Enter (Terminal.app)" "\033\[13;2u" "S
     send_and_expect $key {Ln 4 .*1-27/76 .*ready} $label
 }
 
+# An IME can commit a Chinese phrase in one write.
+fconfigure $spawn_id -encoding utf-8
+send_and_expect "/" {/_} "start Unicode search"
+send_and_expect "中文搜索错" {/中文搜索错_} "commit a Chinese phrase"
+send_and_expect "\177" {/中文搜索_} "erase one Chinese character"
+send_and_expect "\r" {\x1b\[7m\x1b\[1m中文搜索.*match 1/2: 中文搜索} "find and highlight the first Chinese match"
+send_and_expect "n" {match 2/2: 中文搜索} "find the next Chinese match"
+send_and_expect "N" {match 1/2: 中文搜索} "return to the previous Chinese match"
+send_and_expect "\033" {ready} "clear the Chinese query"
+send_and_expect "/中文搜索\r" {match 1/2: 中文搜索} "search when slash, text and Enter arrive together"
+send_and_expect "\033" {ready} "clear the pasted query"
+
 send_and_expect "g" {Ln 1 } "return to the top for source editing"
 send_and_expect "i" {-- INSERT --} "enter Insert mode"
 send_and_expect "\033" {-- NORMAL --} "enter editor Normal mode"
@@ -245,5 +257,6 @@ if {[lindex [wait] 3] != 0} {
     fail "Shift fixture exited with an error"
 }
 puts "PASS: TUI G, N, Shift+Enter, Backspace and editor O."
+puts "PASS: TUI Chinese search input, highlighting and navigation."
 
 exit 0

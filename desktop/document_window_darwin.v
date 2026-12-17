@@ -8,16 +8,21 @@ import ui
 
 fn C.vmd_configure_document_window(voidptr, f64, f64, voidptr)
 fn C.vmd_insert_edit_menu(macos.Id)
-fn C.vmd_localize_app_menu(&char, &char, &char)
+fn C.vmd_localize_app_menu(&char, &char, &char, &char, &char)
 fn C.vmd_update_toolbar_glass(voidptr)
 fn C.vmd_update_review_glass(voidptr)
 fn C.vmd_run_workspace_menu(voidptr, macos.Id, f64, f64) i64
 fn C.vmd_forward_text_key_down(voidptr) bool
 fn C.vmd_focus_document_preview(voidptr)
+fn C.vmd_reveal_workspace_index(&char)
 fn C.vmd_observe_document_keys(voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr)
 fn C.vmd_observe_table_pointer(voidptr, voidptr)
 fn C.vmd_observe_tab_context_clicks(voidptr, voidptr)
 fn C.vmd_run_tab_context_menu(voidptr, macos.Id) i64
+
+fn reveal_workspace_index_in_finder(path string) {
+	C.vmd_reveal_workspace_index(&char(path.str))
+}
 
 fn configure_document_window() {
 	C.vmd_configure_document_window(ui.native_window_handle(), 550, 330,
@@ -122,20 +127,27 @@ fn install_native_edit_menu() {
 	C.vmd_insert_edit_menu(menu)
 }
 
-fn show_workspace_menu(_ voidptr) {
-	window := unsafe { desktop }
-	menu := macos.msg_id(macos.alloc('NSMenu'), 'init')
-	defer { macos.release(menu) }
-	commands := [
+fn (window &DesktopWindow) workspace_menu_items() []ui.MenuItem {
+	mut commands := [
 		ui.MenuItem{ id: 'open', title: tr(.open) },
 		window.recent_files_menu(),
 		ui.MenuItem{ id: 'open-directory', title: tr(.open_directory) },
 		ui.MenuItem{ separator: true },
 		ui.MenuItem{ id: 'show-outline', title: tr(.show_outline), enabled: window.documents.len > 0 },
 		ui.MenuItem{ id: 'review:show', title: tr(.review_show), enabled: window.documents.len > 0 },
+		ui.MenuItem{ separator: true },
+		ui.MenuItem{ id: 'settings', title: tr(.settings) },
 	]
+	commands.insert(3, window.web_import_menu_items())
+	return commands
+}
+
+fn show_workspace_menu(_ voidptr) {
+	window := unsafe { desktop }
+	menu := macos.msg_id(macos.alloc('NSMenu'), 'init')
+	defer { macos.release(menu) }
 	mut actions := []string{}
-	append_native_menu_commands(menu, commands, mut actions)
+	append_native_menu_commands(menu, window.workspace_menu_items(), mut actions)
 	selected := C.vmd_run_workspace_menu(ui.native_window_handle(), menu, workspace_more_x,
 		(header_height + toolbar_control_size) / 2 + 3)
 	if selected > 0 && selected <= actions.len {

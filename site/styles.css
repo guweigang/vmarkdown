@@ -127,7 +127,6 @@ pre { margin: 0; font-family: var(--font-mono); white-space: pre-wrap; }
 .desktop-capabilities h3, .desktop-platforms h3 { margin-bottom: .55rem; font-size: 1.1rem; letter-spacing: -.02em; }
 .desktop-capabilities p, .desktop-platforms p { margin-bottom: 0; color: var(--muted); font-size: .91rem; }
 .desktop-platforms {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-top: 2.45rem;
   padding: 1.4rem 1.6rem;
   border: 1px solid var(--line);

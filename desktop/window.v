@@ -288,9 +288,10 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 	if app.mode == .edit {
 		app.table_regions = table_menu_regions(viewport, app.preview.visual_blocks, app.current_blank())
 	}
-	visible := underline_preview_layout(viewport, app.preview.underlines, active, colors)
+	underline_overlay := $if macos { ?ui.TextViewRange(none) } $else { active }
+	visible := underline_preview_layout(viewport, app.preview.underlines, underline_overlay, colors)
 	copied_blocks := if copied := app.copied_code_block { [copied] } else { []int{} }
-	mut text_config := ui.TextViewConfig{
+	text_config := ui.TextViewConfig{
 		id:            preview_id
 		frame:         ui.rect(inset, 0, lay.width, math.max(1.0, lay.height))
 		layout:        visible
@@ -302,9 +303,6 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 		colors:        colors
 		highlights:    review_marks
 		copied_blocks: copied_blocks
-	}
-	$if macos {
-		text_config = ui.TextViewConfig{ ...text_config, align_line_baselines: app.mode == .edit }
 	}
 	mut content := ui.rich_text_view(text_config) or {
 		return ui.label('', diagnostic(.preview_failed, err.msg()), frame, ui.TextStyle{ color: theme.foreground })
@@ -341,16 +339,16 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 		layers << ui.draggable_view(selection_hit_id, ui.rect(0, 0, frame.width,
 			math.max(frame.height, lay.height)), ui.BoxStyle{ transparent: true }, [])
 	}
-	layers << highlight_code_view(content, lay, app.preview.code_syntax, app.preview_mount_y,
-		frame.height, ui.code_editor_theme(desktop_is_dark()))
-	if range := active {
-		$if macos {
-			layers << draw_review_marks(decorations, visible, inset, colors, dark, range)
-		} $else {
-			layers << draw_review_marks(decorations.filter(!it.deletion), visible, inset, colors, dark)
-		}
-	} else {
+	layers << highlight_code_view(content, lay, app.preview.code_syntax, app.preview_mount_y, frame.height,
+		ui.code_editor_theme(desktop_is_dark()))
+	$if macos {
 		layers << draw_review_marks(decorations, visible, inset, colors, dark)
+	} $else {
+		if active != none {
+			layers << draw_review_marks(decorations.filter(!it.deletion), visible, inset, colors, dark)
+		} else {
+			layers << draw_review_marks(decorations, visible, inset, colors, dark)
+		}
 	}
 	layers << selection_targets(visible, inset, app.mode == .edit)
 	$if windows {
@@ -476,7 +474,6 @@ fn toolbar_icon_at(id string, label string, symbol string, frame ui.Rect, glyph 
 }
 
 const review_switch_width = 40.0
-const review_labeled_switch_width = 130.0
 
 fn (app &Desktop) review_track_control(x f64, width f64, theme ui.ComponentTheme) ui.Element {
 	label := tr(.review_tracking_label)
@@ -537,6 +534,9 @@ fn (app &Desktop) footer_status() string {
 }
 
 fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.Element {
+	window := unsafe { desktop }
+	pane := &window.search
+	root := window.directory.root
 	status := app.footer_status()
 	has_return := app.returns.len > 0 && app.mode == .preview
 	back_width := if width >= 520 { 91.0 } else { 29.0 }
@@ -548,7 +548,7 @@ fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.El
 	side_width := (mode_width - preview_width - 12) / 2
 	track_x := 20 + mode_width
 	label_width := math.ceil(ui.measure_text_width(tr(.review_tracking_label), ui.TextStyle{ size: 12 }))
-	labeled := math.min(review_labeled_switch_width, label_width + review_switch_width + 16)
+	labeled := label_width + review_switch_width + 16
 	track_width := if right_start - track_x - 8 >= labeled { labeled } else { review_switch_width }
 	mut controls := [
 		footer_glass('editor-controls', 12, track_x + track_width - 12, theme),
@@ -592,7 +592,9 @@ fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.El
 	}
 	status_x := track_x + track_width + 10
 	status_width := right_start - status_x - 6
-	if status_width >= 78 {
+	if status_width >= 78 && pane.show_index_activity(root) {
+		controls << pane.index_activity(root, ui.rect(status_x, 10, status_width, 31), theme)
+	} else if status_width >= 78 {
 		controls << ui.with_tooltip(ui.label('status', status, ui.rect(status_x, 13, status_width, 22),
 			ui.TextStyle{ color: theme.muted_foreground, size: 12, align: .center }), status)
 	}
@@ -687,6 +689,14 @@ fn build() ui.Element {
 	}
 	window := ui.bounds()
 	theme := desktop_theme()
+	$if macos {
+		if window_model.plugin_studio.open {
+			return window_model.plugin_studio_view(window, theme)
+		}
+	}
+	if window_model.settings_open {
+		return ui.view('desktop', window, ui.BoxStyle{ bg: theme.background }, [window_model.semantic_settings_view(window, theme)])
+	}
 	if window_model.about_open {
 		return ui.view('desktop', window, ui.BoxStyle{ bg: theme.background }, [window_model.about_view(window, theme)])
 	}
@@ -709,6 +719,10 @@ fn build() ui.Element {
 			elements << ui.label('empty-status', app.status_text(), ui.rect(left + 20, y + 102, workspace - 40, 42),
 				ui.TextStyle{ color: theme.muted_foreground, size: 12, align: .center, lines: 2 })
 		}
+		if window_model.search.show_index_activity(window_model.directory.root) {
+			elements << window_model.search.index_activity(window_model.directory.root,
+				ui.rect(left, window.height - 42, workspace, 31), theme)
+		}
 		if window_model.search.visible {
 			elements << window_model.search.overlay(window_model.directory.root, window, theme)
 		}
@@ -721,14 +735,21 @@ fn build() ui.Element {
 	}
 	width := app.document_width(workspace)
 	footer_y := math.max(header_height + 72.0, window.height - footer_height)
+	content := app.content_frame(window)
 	$if windows && desktop_native_document ? {
-		if view := windows_native_document_view(window_model, app, app.content_frame(window), theme) {
+		if view := windows_native_document_view(window_model, app, content, theme) {
 			elements << view
 		} else {
-			elements << app.document_view(app.content_frame(window), theme)
+			elements << app.document_view(content, theme)
 		}
 	} $else {
-		elements << app.document_view(app.content_frame(window), theme)
+		elements << app.document_view(content, theme)
+	}
+	$if macos {
+		if failure := app.plugin_failure {
+			elements << plugin_failure_bar(failure, ui.rect(left, content.y + content.height, width,
+				plugin_error_bar_height), 'plugin:', false, theme)
+		}
 	}
 	elements << app.footer(left, footer_y, width, theme)
 	if app.sidebar_visible {
@@ -758,6 +779,11 @@ fn build() ui.Element {
 
 fn (app &Desktop) content_frame(window ui.Rect) ui.Rect {
 	left := workspace_left(window.width)
+	error_height := $if macos {
+		if app.plugin_failure != none { plugin_error_bar_height } else { 0.0 }
+	} $else {
+		0.0
+	}
 	return ui.rect(left, header_height, app.document_width(window.width - left),
-		math.max(72.0, window.height - footer_height - header_height))
+		math.max(72.0, window.height - footer_height - error_height - header_height))
 }

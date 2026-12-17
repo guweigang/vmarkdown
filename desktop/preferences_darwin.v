@@ -79,7 +79,7 @@ fn apply_window_appearance(mode ui.ComponentThemeMode) {
 }
 
 fn localize_app_menu() {
-	C.vmd_localize_app_menu(tr(.help).str, tr(.about).str, tr(.quit).str)
+	C.vmd_localize_app_menu(tr(.help).str, tr(.about).str, tr(.settings).str, tr(.quit).str, tr(.download_cli).str)
 }
 
 fn confirm_discard(title string, text string) bool {

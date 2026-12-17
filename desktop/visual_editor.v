@@ -438,7 +438,7 @@ fn (mut app Desktop) visual_controls(lay ui.TextViewLayout, inset f64, frame ui.
 	blocks := app.preview.visual_blocks
 	if app.mode == .edit && app.visual.selection.range() == none && !app.visual.selection.dragged {
 		if block := blocks[app.visual.active] {
-			if field := app.visual_field(block, lay, inset, colors, marks) {
+			if field := app.visual_field(block, lay, inset, colors, marks, frame.height) {
 				controls << field
 			}
 		}
@@ -446,7 +446,7 @@ fn (mut app Desktop) visual_controls(lay ui.TextViewLayout, inset f64, frame ui.
 	return controls
 }
 
-fn (mut app Desktop) visual_field(block VisualBlock, lay ui.TextViewLayout, inset f64, colors ui.TextViewColors, marks []ReviewDecoration) ?ui.Element {
+fn (mut app Desktop) visual_field(block VisualBlock, lay ui.TextViewLayout, inset f64, colors ui.TextViewColors, marks []ReviewDecoration, viewport_height ...f64) ?ui.Element {
 	mut runs := []ui.TextRun{}
 	mut underlines := app.preview.underlines.clone()
 	for mark in marks {
@@ -459,6 +459,10 @@ fn (mut app Desktop) visual_field(block VisualBlock, lay ui.TextViewLayout, inse
 	mut found := false
 	mut end := block.range.start
 	mut gaps := []VisualRunGap{}
+	mut geometry_items := []ui.TextViewItem{}
+	viewport := viewport_height[0] or { lay.height }
+	geometry_top := app.preview_mount_y - viewport
+	geometry_bottom := app.preview_mount_y + 2 * viewport
 	mut wrap_start := 0
 	mut wrap_width := 0.0
 	mut syntax := CodeSyntax{}
@@ -495,6 +499,11 @@ fn (mut app Desktop) visual_field(block VisualBlock, lay ui.TextViewLayout, inse
 			wrap_width = math.max(wrap_width, last.text_x + last.advance - last_line.frame.x)
 		}
 		style := visual_text_style(item, colors)
+		$if macos {
+			if item.frame.y < geometry_bottom && item.frame.y + item.frame.height > geometry_top {
+				geometry_items << item
+			}
+		}
 		runs << underlined_text_runs(lay.document.text, end, item.rendered_end, style, underlines)
 		end = item.rendered_end
 		last = item
@@ -505,17 +514,23 @@ fn (mut app Desktop) visual_field(block VisualBlock, lay ui.TextViewLayout, inse
 	line := lay.lines[first.line] or { return none }
 	text := lay.document.text[block.range.start..block.range.end]
 	indent := math.max(0, first.text_x - line.frame.x)
+	// The AppKit overlay and the rendered labels share the document's
+	// pixel-snapped baseline. Start the overlay on the same point grid.
+	field_y := $if macos { math.round(first.frame.y) } $else { first.frame.y }
 	mut caret_rows := []VisualCaretRow{}
 	for row in lay.lines[first.line..last.line + 1] {
 		if row.container == -1 && row.frame.height > 0 {
 			caret_rows << VisualCaretRow{
-				top:    row.frame.y - first.frame.y
-				height: row.frame.height
+				top:      row.frame.y - field_y
+				height:   row.frame.height
+				baseline: row.baseline - field_y
 			}
 		}
 	}
 	app.visual.metrics = VisualFieldMetrics{
 		caret_rows:   caret_rows
+		glyphs:       visual_native_glyphs(geometry_items, colors, text, block.range.start,
+			first.line, line.frame.x - 5)
 		line_height:  line.frame.height
 		tab_interval: if block.kind == .code_block {
 			4 * code_layout_space_width(first.size, lay.style.code_family)
@@ -554,8 +569,8 @@ fn (mut app Desktop) visual_field(block VisualBlock, lay ui.TextViewLayout, inse
 	}
 	return ui.Element{
 		...ui.rich_text_area_without_scroll(app.visual_id(), text, runs,
-			ui.rect(inset + line.frame.x - 5, first.frame.y,
-				line.frame.width + 10, math.max(style.size * 1.5, last.frame.y + last.frame.height - first.frame.y + f64(app.visual.pending_lines) * style.size * 1.5)),
+			ui.rect(inset + line.frame.x - 5, field_y,
+				line.frame.width + 10, math.max(style.size * 1.5, last.frame.y + last.frame.height - field_y + f64(app.visual.pending_lines) * style.size * 1.5)),
 			ui.BoxStyle{ transparent: true }, ui.TextStyle{
 				...style
 				// vlang/ui reapplies the declared paragraph style on refresh.
@@ -572,12 +587,14 @@ struct VisualRunGap {
 }
 
 struct VisualCaretRow {
-	top    f64
-	height f64
+	top      f64
+	height   f64
+	baseline f64
 }
 
 struct VisualFieldMetrics {
 	caret_rows   []VisualCaretRow
+	glyphs       []VisualGlyph
 	line_height  f64
 	tab_interval f64
 	baseline     f64 // In document coordinates, like the native field's frame.

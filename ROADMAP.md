@@ -61,12 +61,21 @@ the public surface symmetrical.
 
 ## Desktop backlog
 
-- [ ] Evaluate [QMD](https://github.com/tobi/qmd) for optional semantic search
-  in VMarkdown Desktop. Start by benchmarking embedding-only retrieval on
-  Chinese and mixed-language documents. Check result quality, disk usage, and
-  whether each result can reliably jump to the relevant paragraph. If the
-  prototype is useful, make it opt-in with an on-demand model download. Keep
-  ripgrep as the default for exact matches and unsaved edits.
+Desktop releases target macOS. Windows desktop releases are paused.
+
+Desktop integrations run their JavaScript and TypeScript in vjsx. The app
+neither bundles Node.js nor requires it on the user's machine.
+
+- [ ] Use [QMD](https://github.com/tobi/qmd) as a reference for optional local
+  semantic search. Evaluate native embedding and vector storage backends
+  callable from V or vjsx. Benchmark embedding-only retrieval on Chinese and
+  mixed-language documents for result quality, total disk use, and reliable
+  navigation to Markdown source spans. Keep ripgrep as the default for exact
+  matches and unsaved edits.
+- [x] Import HTML pages into an editable macOS Desktop tab using
+  [Defuddle](https://github.com/kepano/defuddle), LinkeDOM, and vjsx.
+- [x] Run locally installed JavaScript commands against the current document
+  with AST heading access and a single-step undo.
 
 ## Continuous engineering work
 

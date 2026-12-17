@@ -234,7 +234,10 @@ fn (mut app Desktop) blank_field(layout ui.TextViewLayout, inset f64, colors ui.
 		}
 		line := layout.lines[item.line] or { continue }
 		app.visual.metrics = VisualFieldMetrics{
-			caret_rows:  [VisualCaretRow{ height: line.frame.height }]
+			caret_rows:  [VisualCaretRow{
+				height:   line.frame.height
+				baseline: line.baseline - line.frame.y
+			}]
 			line_height: line.frame.height
 			baseline:    line.baseline
 		}

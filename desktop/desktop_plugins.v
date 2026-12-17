@@ -1,0 +1,476 @@
+module main
+
+import encoding.utf8
+import json2
+import net.urllib
+import strings
+import vmarkdown
+
+struct PluginHeading {
+	label  string
+	level  int
+	offset int
+	anchor string
+}
+
+struct DesktopPluginPatch {
+	start int    @[required]
+	end   int    @[required]
+	text  string @[required]
+}
+
+const desktop_plugin_manifest_prefix = '// vmarkdown-plugin:'
+const desktop_plugin_read_capabilities = ['document.text', 'document.selection', 'markdown.ast']
+const desktop_plugin_write_capabilities = ['document.edit']
+
+struct InstalledDesktopPlugin {
+	path     string
+	manifest DesktopPluginManifest
+}
+
+struct DesktopPluginManifest {
+	api_version int                    @[json: 'apiVersion']
+	id          string                 @[required]
+	name        string                 @[required]
+	commands    []DesktopPluginCommand @[required]
+}
+
+struct DesktopPluginCommand {
+	id      string @[required]
+	name    string @[required]
+	reads   []string
+	writes  []string
+	queries map[string]DesktopPluginQuery
+}
+
+struct DesktopPluginRange {
+	start int @[required]
+	end   int @[required]
+}
+
+struct DesktopPluginQuery {
+	kinds []string
+	scope string = 'document'
+	range ?DesktopPluginRange
+}
+
+struct DesktopPluginSelection {
+	start int
+	end   int
+	text  string
+}
+
+struct DesktopPluginAst {
+	version int = 1
+	queries map[string][]DesktopPluginNode
+}
+
+struct DesktopPluginNode {
+	kind       string
+	path       string
+	depth      int
+	start      int
+	end        int
+	attributes map[string]json2.Any @[omitempty]
+}
+
+struct DesktopPluginOutcome {
+	snapshot string
+	edits    []DesktopPluginPatch
+	message  string
+}
+
+fn valid_desktop_plugin_id(id string) bool {
+	return id.len > 0 && id.len <= 128 && (id[0].is_digit() || (id[0] >= `a` && id[0] <= `z`))
+		&& id.bytes().all((it >= `a` && it <= `z`) || it.is_digit() || it in [`.`, `-`, `_`])
+}
+
+fn desktop_plugin_manifest(script string) !DesktopPluginManifest {
+	header := script.all_before('\n').trim_space().trim_string_left('\uFEFF')
+	if !header.starts_with(desktop_plugin_manifest_prefix) {
+		return error(tr(.plugin_manifest_required))
+	}
+	declaration := header.all_after(desktop_plugin_manifest_prefix)
+	version := json2.decode[map[string]json2.Any](declaration, strict: true)!
+	if (version['apiVersion'] or { json2.Any(0) }).int() != 3 {
+		return error('Unsupported VMarkdown plugin API version.')
+	}
+	manifest := json2.decode[DesktopPluginManifest](declaration, strict: true)!
+	if !valid_desktop_plugin_id(manifest.id) || manifest.name.trim_space() == '' || manifest.commands.len == 0 {
+		return error('A plugin requires a stable ID, a name and at least one command.')
+	}
+	mut commands := map[string]bool{}
+	for command in manifest.commands {
+		if !valid_desktop_plugin_id(command.id) || command.name.trim_space() == '' || commands[command.id] {
+			return error('Each command requires a unique stable ID and a name.')
+		}
+		commands[command.id] = true
+		for capability in command.reads {
+			if capability !in desktop_plugin_read_capabilities {
+				return error('Unknown plugin read capability: ' + capability)
+			}
+		}
+		for capability in command.writes {
+			if capability !in desktop_plugin_write_capabilities {
+				return error('Unknown plugin write capability: ' + capability)
+			}
+		}
+		if (command.queries.len > 0) != ('markdown.ast' in command.reads) {
+			return error('Named AST queries require the markdown.ast capability.')
+		}
+		for id, query in command.queries {
+			if !valid_desktop_plugin_id(id) || query.scope !in ['document', 'selection']
+				|| (query.scope == 'selection' && query.range != none) {
+				return error('Invalid AST query: ' + id)
+			}
+			for kind in query.kinds {
+				vmarkdown.AstNodeKind.from_string(kind) or { return error('Unknown AST node kind: ' + kind) }
+			}
+		}
+	}
+	return manifest
+}
+
+fn desktop_plugin_context(command DesktopPluginCommand, source string, selection ?DesktopPluginSelection, snapshot string) !string {
+	mut context := {
+		'snapshot': json2.Any(snapshot)
+	}
+	if 'document.text' in command.reads {
+		context['source'] = json2.Any(source)
+	}
+	if 'document.selection' in command.reads {
+		context['selection'] = if selected := selection {
+			json2.decode[json2.Any](json2.encode(selected))!
+		} else {
+			json2.Any(json2.null)
+		}
+	}
+	if 'markdown.ast' in command.reads {
+		result := desktop_plugin_ast(source, command.queries, selection)!
+		context['ast'] = json2.decode[json2.Any](json2.encode(result))!
+	}
+	return json2.encode(context)
+}
+
+fn desktop_plugin_ast(source string, queries map[string]DesktopPluginQuery, selection ?DesktopPluginSelection) !DesktopPluginAst {
+	mut answers := map[string][]DesktopPluginNode{}
+	mut active := map[string]DesktopPluginQuery{}
+	for name, query in queries {
+		answers[name] = []
+		mut range := query.range
+		if query.scope == 'selection' {
+			selected := selection or { continue }
+			if selected.start == selected.end {
+				continue
+			}
+			range = DesktopPluginRange{ start: selected.start, end: selected.end }
+		}
+		if bounds := range {
+			if bounds.start < 0 || bounds.end < bounds.start || bounds.end > source.len
+				|| !plugin_byte_boundary(source, bounds.start) || !plugin_byte_boundary(source, bounds.end) {
+				return error('Invalid UTF-8 AST query range: ' + name)
+			}
+		}
+		active[name] = DesktopPluginQuery{ ...query, range: range }
+	}
+	if active.len == 0 {
+		return DesktopPluginAst{ queries: answers }
+	}
+	markdown, _ := project_block_citations(source)
+	doc := vmarkdown.parse_with_options(markdown, desktop_parse_options)!
+	mut headings := map[int]PluginHeading{}
+	if active.values().any(it.kinds.len == 0 || 'heading' in it.kinds) {
+		for heading in plugin_headings(headings_from_ast(doc)) {
+			headings[heading.offset] = heading
+		}
+	}
+	mut target := &answers
+	doc.walk(fn [headings, active, mut target] (visit vmarkdown.AstVisit) bool {
+		kind := visit.kind.str()
+		for name, query in active {
+			if query.kinds.len > 0 && kind !in query.kinds {
+				continue
+			}
+			if range := query.range {
+				if !visit.span.is_valid() || visit.span.start < range.start || visit.span.end > range.end {
+					continue
+				}
+			}
+			projected := desktop_plugin_node(visit, headings)
+			unsafe { (*target)[name] << projected }
+		}
+		return true
+	})
+	return DesktopPluginAst{ queries: answers }
+}
+
+fn desktop_plugin_node(visit vmarkdown.AstVisit, headings map[int]PluginHeading) DesktopPluginNode {
+	mut attributes := map[string]json2.Any{}
+	node := visit.node
+	if node is vmarkdown.HeadingNode {
+		attributes['level'] = json2.Any(node.level)
+		if heading := headings[visit.span.start] {
+			attributes['label'] = json2.Any(heading.label)
+			attributes['anchor'] = json2.Any(heading.anchor)
+		}
+	} else if node is vmarkdown.LinkNode {
+		attributes['url'] = json2.Any(node.url)
+		if node.text.all(it is vmarkdown.TextNode) {
+			attributes['text'] = json2.Any(node.text.map((it as vmarkdown.TextNode).text).join(''))
+		}
+	}
+	return DesktopPluginNode{
+		kind:       visit.kind.str()
+		path:       visit.path
+		depth:      visit.depth
+		start:      visit.span.start
+		end:        visit.span.end
+		attributes: attributes
+	}
+}
+
+fn desktop_plugin_selection(app &Desktop) ?DesktopPluginSelection {
+	mut start := byte_offset(app.source, app.editor_selection.anchor)
+	mut end := byte_offset(app.source, app.editor_selection.caret)
+	if range := app.rendered_selection() {
+		index := block_at_rendered(app.preview.visual_blocks, range.start, range.end)?
+		block := app.preview.visual_blocks[index]
+		span := block.source_change(VisualChange{
+			start: range.start - block.range.start
+			end:   range.end - block.range.start
+		})?
+		start = span.start
+		end = span.end
+	} else if app.mode == .preview {
+		return none
+	}
+	if start > end {
+		start, end = end, start
+	}
+	if start < 0 || end > app.source.len {
+		return none
+	}
+	return DesktopPluginSelection{ start: start, end: end, text: app.source[start..end] }
+}
+
+fn desktop_plugin_outcome(command DesktopPluginCommand, result string, snapshot string) !DesktopPluginOutcome {
+	fields := json2.decode[map[string]json2.Any](result, strict: true)!
+	if fields.keys().any(it !in ['snapshot', 'edits', 'message']) {
+		return error('Unknown plugin result field.')
+	}
+	outcome := json2.decode[DesktopPluginOutcome](result, strict: true)!
+	if outcome.edits.len > 0 {
+		if 'document.edit' !in command.writes {
+			return error('Plugin must declare document.edit to change the document.')
+		}
+		if outcome.snapshot != snapshot {
+			return error('Plugin edits must reference the command document snapshot.')
+		}
+	}
+	return outcome
+}
+
+fn plugin_headings(headings []OutlineHeading) []PluginHeading {
+	mut taken := map[string]bool{}
+	mut suffixes := map[string]int{}
+	mut result := []PluginHeading{cap: headings.len}
+	for heading in headings {
+		mut builder := strings.new_builder(heading.label.len)
+		for r in heading.label.to_lower().runes() {
+			if utf8.is_letter(r) || utf8.is_number(r) || r in [`-`, `_`] {
+				builder.write_rune(r)
+			} else if utf8.is_space(r) {
+				builder.write_byte(`-`)
+			}
+		}
+		slug := builder.str()
+		if slug == '' {
+			continue
+		}
+		mut anchor := slug
+		for taken[anchor] {
+			suffixes[slug]++
+			anchor = slug + '-' + suffixes[slug].str()
+		}
+		taken[anchor] = true
+		result << PluginHeading{
+			label:  heading.label
+			level:  heading.level
+			offset: heading.source_offset
+			anchor: anchor
+		}
+	}
+	return result
+}
+
+fn (mut app Desktop) apply_desktop_plugin_patches(patches []DesktopPluginPatch) ! {
+	if app.review.tracking {
+		return error(tr(.plugin_patch_invalid))
+	}
+	source, caret := desktop_plugin_apply_to_text(app.source, patches)!
+	if source == app.source {
+		return
+	}
+	preview := app.edit_preview(source)!
+	if app.mode != .edit {
+		app.restore_document_mode(.edit)
+		if app.mode != .edit {
+			return error(tr(.plugin_patch_invalid))
+		}
+	}
+	app.accept_visual_source(source, preview, caret)
+	app.visual.blank = none
+	app.visual.selection = VisualSelection{}
+	app.slash_menu = none
+	app.snippet = none
+	app.table_menu = none
+}
+
+fn desktop_plugin_apply_to_text(before string, patches []DesktopPluginPatch) !(string, int) {
+	mut edits := []vmarkdown.MarkdownTextEdit{cap: patches.len}
+	mut replacement_bytes := 0
+	mut caret := before.len
+	for patch in patches {
+		replacement_bytes += patch.text.len
+		if replacement_bytes > 2 * 1024 * 1024 {
+			return error(tr(.plugin_patch_invalid))
+		}
+		if patch.start < caret {
+			caret = patch.start
+		}
+		edits << vmarkdown.MarkdownTextEdit{
+			span:        vmarkdown.SourceSpan{ start: patch.start, end: patch.end }
+			replacement: patch.text
+		}
+	}
+	source := vmarkdown.apply_markdown_edits(before, edits)!
+	return source, caret
+}
+
+fn plugin_byte_boundary(source string, offset int) bool {
+	return offset == source.len || source[offset] & 0xc0 != 0x80
+}
+
+fn (mut app Desktop) navigate_heading_fragment(fragment string) {
+	anchor := urllib.path_unescape(fragment.trim_string_left('#')) or { return }
+	for heading in plugin_headings(app.preview.headings) {
+		if heading.anchor == anchor {
+			for index, rendered in app.preview.headings {
+				if rendered.source_offset == heading.offset && rendered.label == heading.label {
+					app.select_heading(index)
+					return
+				}
+			}
+		}
+	}
+}
+
+struct DesktopPluginStudio {
+mut:
+	open       bool
+	text       string
+	saved_text string
+	path       string
+	command    string
+	selection  ?DesktopPluginSelection
+	sample     bool = true
+	test       ?DesktopPluginTrial
+	error      string
+	line       int
+	failure    ?PluginRunFailure
+}
+
+struct DesktopPluginTrial {
+	origin  string
+	path    string
+	before  string
+	outcome DesktopPluginOutcome
+}
+
+struct PluginTypeDiagnostic {
+	start   int
+	length  int
+	line    int
+	code    int
+	message string
+}
+
+struct PluginTypeCompletion {
+	name   string
+	kind   string
+	text   string
+	start  int
+	length int
+}
+
+struct PluginLanguageResult {
+	diagnostics []PluginTypeDiagnostic
+	completions []PluginTypeCompletion
+}
+
+struct PluginLanguageState {
+mut:
+	started     bool
+	timer       bool
+	running     bool
+	pending     bool
+	complete    bool
+	revision    u64
+	changed_at  u64
+	caret       int = -1
+	active      int
+	diagnostics []PluginTypeDiagnostic
+	completions []PluginTypeCompletion
+	error       string
+}
+
+struct PluginRunFailure {
+	file    string
+	command string
+	line    int
+	summary string
+	detail  string
+}
+
+fn plugin_run_failure(file string, command string, message string) PluginRunFailure {
+	first := message.all_before('\n').trim_space()
+	mut summary := first
+	mut line := 0
+	if !file.ends_with('.js') {
+		// The helper prefixes mapped TypeScript failures and compiler diagnostics
+		// with their original source position. A generated JS line is not a TS line.
+		location := first.trim_string_left('Error: ')
+		if location.starts_with('plugin.ts:') {
+			rest := location.all_after('plugin.ts:')
+			line = rest.all_before(':').int()
+			if line > 0 {
+				summary = rest.all_after(':').trim_space()
+				column := summary.all_before(':')
+				if column.len > 0 && column.bytes().all(it.is_digit()) {
+					summary = summary.all_after(':').trim_space()
+				}
+			}
+		}
+	} else {
+		for frame in message.all_after('\n').split('\n') {
+			stack := frame.trim_space()
+			if stack.starts_with('at ') && stack.contains('vmarkdown-plugin.js:') {
+				position := stack.all_after('vmarkdown-plugin.js:')
+				field := position.split_any(':) ')[0] or { continue }
+				line = field.int()
+				if line > 0 { break }
+			}
+		}
+	}
+	return PluginRunFailure{
+		file:    file
+		command: command
+		line:    line
+		summary: summary.limit(180)
+		detail:  message
+	}
+}
+
+fn (failure PluginRunFailure) location(name string) string {
+	return if failure.line > 0 { '${name}:${failure.line}' } else { name }
+}

@@ -255,11 +255,22 @@ fn colored_code_label(label ui.Element, spans []CodeColorSpan, theme ui.CodeEdit
 		start := piece.start + raw.len - raw.trim_left(' ').len
 		prefix := label.text[..start]
 		x := ui.measure_text_width('n' + prefix + 'n', style) - reference
-		result << ui.label('', text, ui.rect(label.frame.x + x, label.frame.y,
+		colored := ui.label('', text, ui.rect(label.frame.x + x, label.frame.y,
 			ui.measure_text_width(text, style) + 1, label.frame.height), ui.TextStyle{
 			...style
 			color: theme.token_style(piece.kind, style).color
 		})
+		id := if label.id.starts_with(visual_reader_ink_prefix) {
+			'${label.id}:${piece.start}'
+		} else {
+			''
+		}
+		result << ui.Element{
+			...colored
+			id:                        id
+			hidden:                    label.hidden
+			native_manages_visibility: label.native_manages_visibility
+		}
 	}
 	return result
 }
