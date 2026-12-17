@@ -50,7 +50,7 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 	has_document := window.documents.len > 0
 	has_multiple_tabs := window.documents.len > 1
 	primary := if desktop_uses_appkit { 'cmd+' } else { 'ctrl+' }
-	return [
+	mut menus := [
 		ui.Menu{
 			title: tr(.file)
 			items: [
@@ -112,8 +112,24 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 				ui.MenuItem{ id: 'language:chinese', title: '简体中文', checked: prefs.language == .chinese },
 			]
 		},
-		ui.Menu{ title: tr(.help), items: [ui.MenuItem{ id: 'about', title: tr(.about) }] },
+		ui.Menu{
+			title: tr(.help)
+			items: [
+				ui.MenuItem{ id: 'about', title: tr(.about) },
+				ui.MenuItem{ id: 'settings', title: tr(.settings), shortcut: primary + ',' },
+			]
+		},
 	]
+	$if macos {
+		menus[0].items.insert(2, window.web_import_menu_items())
+		help_index := menus.len - 1
+		help := menus[help_index]
+		mut items := help.items.clone()
+		items << ui.MenuItem{ id: 'download-cli', title: tr(.download_cli) }
+		menus[help_index] = ui.Menu{ ...help, items: items }
+		menus.insert(menus.len - 1, ui.Menu{ title: tr(.plugins), items: window.plugin_menu_items() })
+	}
+	return menus
 }
 
 fn (window &DesktopWindow) install_menus() {
@@ -145,7 +161,7 @@ fn (mut window DesktopWindow) handle_preferences(action string) bool {
 		apply_windows_appearance(window.preferences.dark())
 	}
 	window.preferences.follow_appearance()
-	if window.about_open {
+	if window.about_open || window.settings_open {
 		window.install_menus()
 		ui.refresh()
 		return true

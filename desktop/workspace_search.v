@@ -3,6 +3,7 @@ module main
 import json2
 import os
 import time
+import vmarkdown
 
 const workspace_search_limit = 400
 
@@ -20,12 +21,13 @@ struct SearchBuffer {
 }
 
 struct WorkspaceHit {
-	path   string
-	tab_id string
-	label  string
-	line   int
-	column int // zero-based UTF-8 byte offset within the line
-	text   string
+	path     string
+	tab_id   string
+	label    string
+	line     int
+	column   int // zero-based UTF-8 byte offset within the line
+	text     string
+	semantic ?WorkspaceSemanticHit
 }
 
 struct WorkspaceSearchResult {
@@ -66,7 +68,7 @@ fn workspace_rg() !string {
 
 fn workspace_rg_args(query string) []string {
 	mut args := ['--no-config', '--json', '--fixed-strings', '--case-sensitive']
-	for extension in markdown_extensions {
+	for extension in vmarkdown.markdown_file_extensions {
 		args << ['--iglob', '*.' + extension]
 	}
 	args << ['--', query, '.']

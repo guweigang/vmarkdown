@@ -36,33 +36,22 @@ fn sidebar_tab_theme(theme ui.ComponentTheme) ui.ComponentTheme {
 
 fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarConfig {
 	variant := $if windows { ui.TabVariant.underline } $else { ui.TabVariant.pill }
-	compact := width < 188
-	show_icons := $if windows { compact } $else { true }
-	outline_icon := if show_icons { 'list.bullet' } else { '' }
-	review_icon := if show_icons { 'bubble.left' } else { '' }
-	return ui.TabBarConfig{
+	show_icons := $if windows { false } $else { true }
+	config := ui.TabBarConfig{
 		id:                  sidebar_tabs_id
 		frame:               ui.rect(10, 6, math.max(0, width - 20),
 			ui.tab_bar_height(variant, .medium))
 		items:               [
 			ui.TabBarItem{
 				id:                  'outline'
-				icon:                outline_icon
-				label:               if compact && outline_icon != '' {
-					''
-				} else {
-					tr(.outline)
-				}
+				icon:                if show_icons { 'list.bullet' } else { '' }
+				label:               tr(.outline)
 				accessibility_label: tr(.outline)
 			},
 			ui.TabBarItem{
 				id:                  'review'
-				icon:                review_icon
-				label:               if compact && review_icon != '' {
-					''
-				} else {
-					tr(.review_title)
-				}
+				icon:                if show_icons { 'bubble.left' } else { '' }
+				label:               tr(.review_title)
 				accessibility_label: tr(.review_title)
 			},
 		]
@@ -75,6 +64,24 @@ fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarCo
 		theme:               sidebar_tab_theme(theme)
 		accessibility_label: tr(.sidebar)
 	}
+	return fit_sidebar_tabs(config, ['list.bullet', 'bubble.left'])
+}
+
+fn fit_sidebar_tabs(config ui.TabBarConfig, icons []string) ui.TabBarConfig {
+	layout := ui.tab_bar_layout(config) or { return config }
+	if layout.length <= layout.strip.width {
+		return config
+	}
+	mut compact := []ui.TabBarItem{cap: config.items.len}
+	for i, item in config.items {
+		compact << ui.TabBarItem{
+			...item
+			icon:    icons[i]
+			label:   ''
+			tooltip: item.accessibility_label
+		}
+	}
+	return ui.TabBarConfig{ ...config, items: compact }
 }
 
 fn (app &Desktop) sidebar(x f64, width f64, height f64, theme ui.ComponentTheme) ui.Element {

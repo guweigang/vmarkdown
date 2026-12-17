@@ -11,13 +11,26 @@ $if desktop_ui_test ? {
 	#include "@VMODROOT/desktop/tests/welcome_open.m"
 	#include "@VMODROOT/desktop/tests/language_switch.m"
 	#include "@VMODROOT/desktop/tests/edit_save.m"
+	#include "@VMODROOT/desktop/tests/web_import_dialog.m"
 
 	fn C.vmd_test_open_welcome(voidptr, &char, &char) bool
+	fn C.vmd_test_choose_semantic_model(voidptr, &char, &char) bool
+	fn C.vmd_test_has_index_progress(voidptr) bool
 	fn C.vmd_test_has_document_tab(voidptr, &char, &char) bool
 	fn C.vmd_test_select_language(bool) bool
+	fn C.vmd_test_download_cli(bool) bool
+	fn C.vmd_test_download_model(voidptr, bool) bool
 	fn C.vmd_test_open_about(bool) bool
 	fn C.vmd_test_about_contents(voidptr, &char, &char) bool
 	fn C.vmd_test_mode_labels(voidptr, bool) bool
+	fn C.vmd_test_schedule_web_import_input(&char)
+	fn C.vmd_test_long_web_import_scrolls() bool
+	fn C.vmd_test_schedule_plugin_error_details(&char, &char)
+	fn C.vmd_test_plugin_error_details_matched() bool
+	fn C.vmd_test_schedule_plugin_source_click(&char, bool)
+	fn C.vmd_test_plugin_source_prompt_seen() bool
+	fn C.vmd_test_run_plugin(&char) bool
+	fn C.vmd_test_click_studio_button(voidptr, &char) bool
 	fn C.vmd_test_view_command(&char, &char) bool
 	fn C.vmd_test_click_mode(voidptr, &char) bool
 	fn C.vmd_test_press_command(voidptr, &char, u16)
@@ -33,10 +46,15 @@ $if desktop_ui_test ? {
 	fn C.vmd_test_press_search_result(voidptr, &char) bool
 	fn C.vmd_test_search_chrome(voidptr) bool
 	fn C.vmd_test_search_highlights(voidptr, u32) bool
+	fn C.vmd_test_search_result_has_no_tooltip(voidptr) bool
+	fn C.vmd_test_document_search_highlight(voidptr, &char, u32) bool
 	fn C.vmd_test_after(f64, fn ())
 	fn C.vmd_test_double_click_tree_row(voidptr, &char) bool
 	fn C.vmd_test_click_document_point(voidptr, f64, f64)
-	fn C.vmd_test_activation_delta(voidptr, &char, bool) f64
+	fn C.vmd_test_activation_pixel_changes(voidptr, &char, bool, f64, f64, f64, f64) int
+	fn C.vmd_test_mixed_inline_code_alignment(voidptr) bool
+	fn C.vmd_test_hit_rendered_glyph(macos.Id, f64, f64, u64) bool
+	fn C.vmd_test_selection_center(macos.Id, &char, f64) f64
 
 	struct NativeTestTimer {
 	mut:
@@ -58,6 +76,10 @@ $if desktop_ui_test ? {
 	}
 
 	fn run_macos_ui_test() {
+		if os.getenv('VMD_TEST_CASE') == 'desktop-scripts' {
+			after_native_test(check_native_desktop_scripts)
+			return
+		}
 		if os.getenv('VMD_TEST_CASE') == 'about' {
 			after_native_test(check_native_about)
 			return
@@ -96,6 +118,8 @@ $if desktop_ui_test ? {
 		}
 		if os.getenv('VMD_TEST_CASE') == 'edit-activation-paint' {
 			after_native_test(fn () {
+				assert C.vmd_test_mixed_inline_code_alignment(ui.native_window_handle())
+				check_native_reader_refresh_paint()
 				assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
 				after_native_test(fn () { check_native_activation_paint('Plain row') })
 			})
@@ -149,6 +173,10 @@ $if desktop_ui_test ? {
 		}
 		if os.getenv('VMD_TEST_CASE') == 'file-tree' {
 			after_native_test(check_native_workspace_tree)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'workspace-semantic' {
+			after_native_test(check_native_workspace_semantic)
 			return
 		}
 		if os.getenv('VMD_TEST_CASE') == 'workspace-search' {
@@ -322,6 +350,24 @@ $if desktop_ui_test ? {
 		})
 	}
 
+	fn check_native_reader_refresh_paint() {
+		mut app := (unsafe { desktop }).current()
+		frame := app.content_frame(ui.bounds())
+		layout := app.preview_layout(frame.width)
+		item := layout.items.filter(it.kind == .text && it.text.trim_space() == 'Mixed')[0] or {
+			panic('Missing mixed paragraph')
+		}
+		line := layout.lines[item.line].frame
+		handle := ui.native_window_handle()
+		inset := frame.x + reader_inset(frame.width)
+		assert C.vmd_test_activation_pixel_changes(handle, c'Read mode', true,
+			inset + line.x, frame.y + line.y, line.width, line.height) == 0
+		for _ in 0 .. 3 {
+			ui.refresh()
+			assert C.vmd_test_activation_pixel_changes(handle, c'Read mode', false, 0, 0, 0, 0) == 0
+		}
+	}
+
 	fn check_native_activation_paint(text string) {
 		mut app := (unsafe { desktop }).current()
 		frame := app.content_frame(ui.bounds())
@@ -333,29 +379,96 @@ $if desktop_ui_test ? {
 			index := visual_navigation_block(app.preview.visual_blocks, item) or { panic('Missing wrapped block') }
 			assert layout.lines[item.line].rendered_start > app.preview.visual_blocks[index].range.start
 		}
-		line := layout.lines[item.line].frame
+		line := layout.lines[item.line]
 		handle := ui.native_window_handle()
-		assert C.vmd_test_activation_delta(handle, &char(text.str), true) == 0
 		scroll := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
-		C.vmd_test_click_document_point(handle, frame.x + frame.width - 30,
-			frame.y + line.y + line.height / 2 - scroll)
-		after_native_test(fn [text, scroll] () {
+		inset := frame.x + reader_inset(frame.width)
+		y := frame.y + line.frame.y - scroll
+		assert C.vmd_test_activation_pixel_changes(handle, &char(text.str), true,
+			inset + line.frame.x - 4, y, line.frame.width + 8, line.frame.height) == 0
+		x := inset + item.text_x + item.advance / 2
+		C.vmd_test_click_document_point(handle, x, y + line.frame.height / 2)
+		assert C.vmd_test_activation_pixel_changes(handle, &char(text.str), false, 0, 0, 0, 0) == 0
+		after_native_test(fn [text, scroll, line] () {
 			app := (unsafe { desktop }).current()
 			assert app.visual_text().contains(text) && ui.focused_text_area_id() == app.visual_id()
 			assert ui.scroll_offset(ui.text_view_scroll_id(preview_id)) == scroll
-			delta := C.vmd_test_activation_delta(ui.native_window_handle(), &char(text.str), false)
-			assert delta <= 1.0
+			assert C.vmd_test_activation_pixel_changes(ui.native_window_handle(), &char(text.str), false, 0, 0, 0, 0) == 0
+			if text == 'Mixed' {
+				assert C.vmd_test_mixed_inline_code_alignment(ui.native_window_handle())
+				glyph := app.visual.metrics.glyphs.filter(it.start == 'Mixed '.len)[0] or {
+					panic('Missing inline code insertion position')
+				}
+				row := app.visual.metrics.caret_rows[glyph.row]
+				editor := native_text_view(app.visual_id()) or { panic('missing visual editor') }
+				assert C.vmd_test_hit_rendered_glyph(editor, glyph.left + 0.25,
+					row.top + row.height / 2, u64(glyph.start))
+			}
+			if text in ['Plain row', 'Wrap target'] {
+				editor := native_text_view(app.visual_id()) or { panic('missing visual editor') }
+				baseline := line.baseline - macos.msg_rect(editor, 'frame').y
+				assert C.vmd_test_selection_center(editor, &char(text.str), baseline) <= 1.0
+			}
 			next := match text {
-				'Plain row' { 'app.php' }
-				'app.php' { 'Heading freeze' }
+				'Plain row' { 'First' }
+				'First' { 'Plain baseline workflow with a couple of words.' }
+				'Plain baseline workflow with a couple of words.' { 'Mixed' }
+				'混合中文 workflow 保持文字对齐。' { 'Heading freeze' }
 				'Heading freeze' { 'Wrap target' }
+				'Mixed' { '混合中文 workflow 保持文字对齐。' }
 				else { '' }
 			}
 			if next != '' {
-				check_native_activation_paint(next)
+				after_native_test(fn [next] () { check_native_activation_paint(next) })
 				return
 			}
-			println('PASS: Plain, inline code, heading and wrapped glyphs stay in place when Edit activates their rows.')
+			println('PASS: Rendered blocks keep their glyphs during activation.')
+			println('PASS: Selection paint centers on both plain and wrapped text.')
+			after_native_test(fn () { check_native_idle_paint(0) })
+		})
+	}
+
+	fn check_native_idle_paint(index int) {
+		rows := ['Plain row', 'Mixed', 'Heading freeze', 'Wrap target', 'return code_idle_probe',
+			'List refresh', 'Quote refresh', 'Body cell']
+		text := rows[index]
+		mut app := (unsafe { desktop }).current()
+		frame := app.content_frame(ui.bounds())
+		layout := app.preview_layout(frame.width)
+		item := layout.items.filter(it.kind == .text && it.text.trim_space() == text)[0] or {
+			panic('Missing fixture run ${text}')
+		}
+		line := layout.lines[item.line].frame
+		block_index := visual_navigation_block(app.preview.visual_blocks, item) or {
+			panic('Missing editable block for ${text}')
+		}
+		block := app.preview.visual_blocks[block_index]
+		app.set_source_caret(block.source_position_after_boundary(item.rendered_start))
+		app.visual.active = block_index
+		app.refresh_visual_at_scroll()
+		scroll_id := ui.text_view_scroll_id(preview_id)
+		ui.scroll_to_rect(scroll_id, item.text_x, line.y, item.advance, line.height)
+		app.restore_visual_selection()
+		after_native_test(fn [index, rows, text, frame, line, scroll_id] () {
+			app := (unsafe { desktop }).current()
+			assert app.visual_text().contains(text) && ui.focused_text_area_id() == app.visual_id()
+			handle := ui.native_window_handle()
+			x := frame.x + reader_inset(frame.width) + line.x
+			y := frame.y + line.y - ui.scroll_offset(scroll_id)
+			assert C.vmd_test_activation_pixel_changes(handle, &char(text.str), true,
+				x, y, line.width, line.height) == 0
+			// Sample before the asynchronous editor bind. A redraw must not
+			// briefly hide the glyphs held by the active editor.
+			for _ in 0 .. 3 {
+				ui.refresh()
+				assert C.vmd_test_activation_pixel_changes(handle, &char(text.str), false,
+					0, 0, 0, 0) == 0
+			}
+			if index + 1 < rows.len {
+				after_native_test(fn [index] () { check_native_idle_paint(index + 1) })
+				return
+			}
+			println('PASS: Paragraphs, headings, lists, quotes, tables and fenced code stay visible during editor refreshes.')
 			exit(0)
 		})
 	}
@@ -384,6 +497,402 @@ $if desktop_ui_test ? {
 				return
 			}
 			println('PASS: Native Edit places the caret at either end when clicking beside text on an inactive row.')
+			exit(0)
+		})
+	}
+
+	fn check_native_desktop_scripts() {
+		mut window := unsafe { desktop }
+		assert window.workspace_menu_items().any(it.id == 'import-web' && it.enabled)
+		assert !window.workspace_menu_items().any(it.id == 'import-web-browser')
+		long_url := 'https://example.org/article?token=' + 'a%2Fbc-123_'.repeat(250) + '&lang=zh#end'
+		C.vmd_test_schedule_web_import_input(long_url.str)
+		entered_url := web_import_prompt() or { panic('Return did not submit the URL dialog.') }
+		assert entered_url == long_url, 'Expected to submit the exact URL after clicking and typing.'
+		assert C.vmd_test_long_web_import_scrolls()
+		println('PASS: Clicking focuses the native URL field, which wraps and scrolls long URLs and submits them byte for byte.')
+		assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
+		examples := os.join_path(os.dir(os.dir(os.executable())), 'Resources', 'plugins')
+		install_desktop_plugin(os.join_path(examples, '生成目录.js')) or { panic(err) }
+		fixture_dir := os.getenv_opt('VMD_TEST_PLUGINS') or { panic('A test plugin directory is required.') }
+		renamed_script := os.join_path(os.dir(fixture_dir), 'renamed-link-tool.ts')
+		os.cp(os.join_path(examples, '链接工具.ts'), renamed_script) or { panic(err) }
+		install_desktop_plugin(renamed_script) or { panic(err) }
+		assert os.is_file(os.join_path(fixture_dir, 'org.vmarkdown.links.ts'))
+		legacy_path := os.join_path(fixture_dir, 'legacy-fixture.js')
+		os.write_file(legacy_path, 'function run() { return { start: 0, end: 0, text: "Unexpected edit" }; }') or { panic(err) }
+		window.local_plugins = desktop_plugin_files()
+		window.install_menus()
+		original := window.current().source
+		assert !C.vmd_test_run_plugin(c'legacy-fixture')
+		assert window.local_plugins.len == 2
+		items := window.plugin_menu_items()
+		links := items.filter(it.title == '链接工具')
+		assert links.len == 1
+		assert links[0].items.map(it.id) == [
+			'plugin:run:org.vmarkdown.links:count',
+			'plugin:run:org.vmarkdown.links:organize',
+		]
+		check_native_declared_plugin(original)
+	}
+
+	fn check_native_declared_plugin(original string) {
+		assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
+		assert C.vmd_test_run_plugin('生成目录'.str)
+		wait_for_toc(original)
+	}
+
+	fn wait_for_toc(original string) {
+		after_native_test(fn [original] () {
+			mut window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_toc(original)
+				return
+			}
+			app := window.current()
+			assert app.source.ends_with(original), app.status_text()
+			assert app.source.contains('- [中文目录](#%E4%B8%AD%E6%96%87%E7%9B%AE%E5%BD%95)')
+			assert app.source.contains('  - [Details](#details)')
+			assert app.source.contains('  - [Details](#details-1)')
+			assert !app.source.contains('[Not a heading]')
+			assert app.mode == .edit && app.dirty() && app.visual.history.undo.len == 1
+			assert '#details-1' in app.preview.doc.links
+			window.navigate_url('#details-1')
+			assert app.source_caret() == app.preview.headings.last().source_offset
+			C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
+			assert app.source == original && !app.dirty()
+			assert app.visual.history.undo.len == 0
+			println('PASS: Installed JavaScript plugin generated links from the Markdown AST and one native Command-Z restored the document.')
+			assert C.vmd_test_run_plugin('统计链接'.str)
+			wait_for_link_count(original)
+		})
+	}
+
+	fn wait_for_link_count(original string) {
+		after_native_test(fn [original] () {
+			mut window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_link_count(original)
+				return
+			}
+			app := window.current()
+			assert app.source == original && !app.dirty() && app.visual.history.undo.len == 0
+			assert app.status == .plugin_message && app.status_detail == '链接数：2', app.status_text()
+			assert C.vmd_test_run_plugin('整理链接'.str)
+			wait_for_link_organization(original)
+		})
+	}
+
+	fn wait_for_link_organization(original string) {
+		after_native_test(fn [original] () {
+			mut window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_link_organization(original)
+				return
+			}
+			app := window.current()
+			expected := original.replace('[中文   链接]', '[中文 链接]').replace('[Second   link]', '[Second link]')
+			assert app.status == .plugin_message && app.status_detail == '已整理链接：2', app.status_text()
+			assert app.source == expected && app.dirty() && app.visual.history.undo.len == 1
+			C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
+			assert app.source == original && !app.dirty() && app.visual.history.undo.len == 0
+			println('PASS: One installed TypeScript plugin counted links and normalized two labels in one edit, restored by one Command-Z.')
+			second := os.getenv('VMD_TEST_PLUGIN_SECOND_FILE')
+			window.open_tab(second) or { panic(err) }
+			window.restore_active()
+			assert window.current().mode == .preview
+			assert C.vmd_test_run_plugin('统计链接'.str)
+			wait_for_second_file_link_count(original)
+		})
+	}
+
+	fn wait_for_second_file_link_count(original string) {
+		after_native_test(fn [original] () {
+			mut window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_second_file_link_count(original)
+				return
+			}
+			app := window.current()
+			assert app.mode == .preview && !app.dirty()
+			assert app.status == .plugin_message && app.status_detail == '链接数：1', app.status_text()
+			assert C.vmd_test_run_plugin('整理链接'.str)
+			wait_for_second_file_organization(original, app.source)
+		})
+	}
+
+	fn wait_for_second_file_organization(original string, second string) {
+		after_native_test(fn [original, second] () {
+			mut window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_second_file_organization(original, second)
+				return
+			}
+			app := window.current()
+			assert app.mode == .edit && app.source == second.replace('One   link', 'One link')
+			assert app.visual.history.undo.len == 1 && window.documents[0].source == original
+			C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
+			assert app.source == second && !app.dirty()
+			window.activate_tab(0)
+			assert window.current().source == original
+			window.confirm_close(1)
+			println('PASS: Both installed commands work in a newly opened Read tab. One Command-Z restores only that file.')
+			check_native_plugin_studio(original)
+		})
+	}
+
+	fn click_studio_button(action string) {
+		assert C.vmd_test_click_studio_button(ui.native_window_handle(), action.str), action
+	}
+
+	fn check_native_plugin_studio(original string) {
+		assert C.vmd_test_run_plugin(tr(.plugin_studio).str)
+		window := unsafe { desktop }
+		assert window.plugin_studio.open
+		template := window.plugin_studio.text
+		assert template.contains('VMarkdown.AstContext')
+		probe := template.replace_once('  const {', '  context.ast.queries.l;\n  const {')
+		editor := ui.code_editor_text_id(plugin_studio_editor)
+		ui.set_text(editor, probe)
+		prefix := probe.all_before('context.ast.queries.l;') + 'context.ast.queries.l'
+		offset := prefix.runes().len
+		location, _ := ui.code_editor_selection_to_native(probe, ui.TextSelection{offset, offset})
+		ui.text_area_set_selection(editor, location, 0)
+		on_action(editor)
+		C.vmd_test_press_text_key(ui.native_window_handle(), c'i', 34, false)
+		assert ui.text(editor).contains('context.ast.queries.li;')
+		wait_for_studio_completion(original, template)
+	}
+
+	fn wait_for_studio_completion(original string, template string) {
+		after_native_test(fn [original, template] () {
+			window := unsafe { desktop }
+			language := window.plugin_language
+			if language.pending || language.running || language.timer {
+				wait_for_studio_completion(original, template)
+				return
+			}
+			assert language.error == '', language.error
+			assert language.completions.any(it.name == 'links')
+			config := window.plugin_completion_config(ui.bounds())
+			assert ui.code_completion_items(config).first().label == 'links'
+			C.vmd_test_press_text_key(ui.native_window_handle(), c'\t', 48, false)
+			editor := ui.code_editor_text_id(plugin_studio_editor)
+			assert ui.text(editor).contains('context.ast.queries.links;')
+			assert window.plugin_language.completions.len == 0
+			assert window.current().source == original
+			println('PASS: AppKit typing triggered host API completion and Tab inserted the AST query name.')
+			with_error := template.replace_once('  const {', '  const invalid: number = context.snapshot;\n  const {')
+			ui.set_text(editor, with_error)
+			on_action(editor)
+			wait_for_studio_type_error(original, template)
+		})
+	}
+
+	fn wait_for_studio_type_error(original string, template string) {
+		after_native_test(fn [original, template] () {
+			window := unsafe { desktop }
+			language := window.plugin_language
+			if language.pending || language.running || language.timer {
+				wait_for_studio_type_error(original, template)
+				return
+			}
+			assert language.error == '', language.error
+			assert language.diagnostics.len == 1
+			assert language.diagnostics[0].code == 2322
+			click_studio_button('plugin-studio:type-error:0')
+			editor := ui.code_editor_text_id(plugin_studio_editor)
+			source := window.plugin_studio.text
+			selection := desktop_text_selection(editor, source)
+			assert source.runes()[selection.anchor..selection.caret].string() == 'invalid'
+			assert window.current().source == original
+			println('PASS: A semantic TypeScript error on a host field selected its exact source range.')
+			ui.set_text(editor, template)
+			on_action(editor)
+			click_studio_button('plugin-studio:run')
+			wait_for_studio_sample(original)
+		})
+	}
+
+	fn wait_for_studio_sample(original string) {
+		after_native_test(fn [original] () {
+			window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_studio_sample(original)
+				return
+			}
+			trial := window.plugin_studio.test or { panic(window.plugin_studio.error) }
+			assert trial.origin == '' && trial.outcome.message == '链接数：2'
+			assert trial.outcome.edits.len == 0 && window.current().source == original
+			assert !C.vmd_test_click_studio_button(ui.native_window_handle(), c'plugin-studio:apply')
+			click_studio_button('plugin-studio:current')
+			click_studio_button('plugin-studio:command:organize')
+			click_studio_button('plugin-studio:run')
+			wait_for_studio_preview(original)
+		})
+	}
+
+	fn wait_for_studio_preview(original string) {
+		after_native_test(fn [original] () {
+			window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_studio_preview(original)
+				return
+			}
+			trial := window.plugin_studio.test or { panic(window.plugin_studio.error) }
+			app := window.current()
+			assert trial.origin == app.id && trial.outcome.edits.len == 2
+			assert window.current().source == original && !app.dirty()
+			click_studio_button('plugin-studio:apply')
+			assert !window.plugin_studio.open && app.dirty() && app.visual.history.undo.len == 1
+			C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
+			assert app.source == original && !app.dirty()
+			println('PASS: TypeScript plugin development ran a sample, previewed two edits, applied once and undid once.')
+			assert C.vmd_test_run_plugin(tr(.plugin_studio).str)
+			editor := ui.code_editor_text_id(plugin_studio_editor)
+			header := window.plugin_studio.text.all_before('\n')
+			source := header + '\ntype Word = string;\nfunction run(command: Word) {\n  throw new Error("test failure");\n}\n'
+			ui.set_text(editor, source)
+			on_action(editor)
+			click_studio_button('plugin-studio:run')
+			wait_for_studio_diagnostic(original)
+		})
+	}
+
+	fn wait_for_studio_diagnostic(original string) {
+		after_native_test(fn [original] () {
+			mut window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_studio_diagnostic(original)
+				return
+			}
+			studio := window.plugin_studio
+			assert studio.line == 4 && studio.error.contains('test failure'), studio.error
+			failure := studio.failure or { panic('Missing Studio runtime error.') }
+			assert failure.summary == 'Error: test failure'
+			draft_location := failure.location(tr(.plugin_studio_draft))
+			C.vmd_test_schedule_plugin_error_details(draft_location.str, c'test failure')
+			click_studio_button('plugin-studio:error-details')
+			assert C.vmd_test_plugin_error_details_matched()
+			click_studio_button('plugin-studio:jump')
+			editor := ui.code_editor_text_id(plugin_studio_editor)
+			selection := desktop_text_selection(editor, studio.text)
+			assert selection.anchor == studio.text.split('\n')[..3].join('\n').runes().len + 1
+			assert window.current().source == original
+			click_studio_button('plugin-studio:close')
+			println('PASS: Studio shows the original TypeScript line in error details and can jump to it.')
+			check_installed_plugin_error(original)
+		})
+	}
+
+	fn check_installed_plugin_error(original string) {
+		mut window := unsafe { desktop }
+		root := desktop_plugin_directory()
+		path := os.join_path(root, 'failure-fixture.ts')
+		os.write_file(path, '// vmarkdown-plugin: {"apiVersion":3,"id":"vmd.failure","name":"Failure fixture","commands":[{"id":"fail","name":"Force plugin error"}]}\ntype Command = string;\nfunction run(command: Command) {\n  throw new Error("installed failure");\n}\n') or { panic(err) }
+		window.local_plugins = desktop_plugin_files()
+		window.install_menus()
+		assert C.vmd_test_run_plugin(c'Force plugin error')
+		wait_for_installed_plugin_error(original, path)
+	}
+
+	fn wait_for_installed_plugin_error(original string, path string) {
+		after_native_test(fn [original, path] () {
+			mut window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_installed_plugin_error(original, path)
+				return
+			}
+			app := window.current()
+			failure := app.plugin_failure or { panic('Missing installed plugin error.') }
+			assert failure.file == path && failure.line == 4 && failure.command == 'Force plugin error'
+			assert failure.summary == 'Error: installed failure' && app.source == original
+			location := failure.location(path)
+			C.vmd_test_schedule_plugin_error_details(location.str, c'installed failure')
+			click_studio_button('plugin:error-details')
+			assert C.vmd_test_plugin_error_details_matched()
+			draft := window.plugin_studio.text
+			assert draft != window.plugin_studio.saved_text
+			C.vmd_test_schedule_plugin_source_click(location.str, false)
+			click_studio_button('plugin:error-details')
+			assert C.vmd_test_plugin_source_prompt_seen()
+			assert !window.plugin_studio.open && window.plugin_studio.text == draft
+			C.vmd_test_schedule_plugin_source_click(location.str, true)
+			click_studio_button('plugin:error-details')
+			assert C.vmd_test_plugin_source_prompt_seen()
+			studio := window.plugin_studio
+			assert studio.open && studio.path == path
+			assert studio.text == os.read_file(path) or { panic(err) }
+			editor := ui.code_editor_text_id(plugin_studio_editor)
+			selection := desktop_text_selection(editor, studio.text)
+			assert studio.text.runes()[selection.anchor..selection.caret].string() == '  throw new Error("installed failure");'
+			assert app.source == original && !app.dirty()
+			click_studio_button('plugin-studio:close')
+			click_studio_button('plugin:error-close')
+			assert app.plugin_failure == none
+			println('PASS: Clicking the installed TypeScript error location preserves a cancelled draft, then opens the plugin at its mapped source line.')
+			window.begin_web_import(os.getenv('VMD_TEST_VERIFICATION_URL'))
+			wait_for_web_verification()
+		})
+	}
+
+	fn wait_for_web_verification() {
+		after_native_test(fn () {
+			mut window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_web_verification()
+				return
+			}
+			assert window.documents.len == 1
+			assert window.current().status == .import_web_verification
+			assert window.web_verification_url == os.getenv('VMD_TEST_VERIFICATION_URL')
+			assert window.document_menus()[0].items.any(it.id == 'import-web-browser')
+			assert window.workspace_menu_items().any(it.id == 'import-web-browser')
+			println('PASS: HTTP 200 verification page offered a browser fallback without opening a Markdown tab.')
+			window.begin_web_import(os.getenv('VMD_TEST_IMPORT_URL'))
+			wait_for_web_import()
+		})
+	}
+
+	fn wait_for_web_import() {
+		after_native_test(fn () {
+			window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_web_import()
+				return
+			}
+			app := window.current()
+			assert window.documents.len == 2, app.status_text()
+			assert window.web_verification_url == ''
+			assert app.mode == .edit && app.dirty() && app.path == ''
+			assert app.title() == 'QuickJS Article'
+			assert app.source.contains('## Notes') && app.source.contains('[relative reference](')
+			assert app.source.contains('127.0.0.1:') && app.source.contains('/more)')
+			assert !app.source.contains('Navigation') && !app.source.contains('<article>')
+			println('PASS: A local HTTP article went through Defuddle in vjsx and opened as an unsaved editable tab.')
+			url := os.getenv('VMD_TEST_IMAGE_URL')
+			assert url in app.preview.image_urls, app.source
+			assert url in window.remote_images.requested && window.remote_images.in_flight > 0
+			assert url !in app.images
+			os.write_file(os.getenv('VMD_TEST_IMAGE_GATE'), '') or { panic(err) }
+			wait_for_remote_image(url)
+		})
+	}
+
+	fn wait_for_remote_image(url string) {
+		after_native_test(fn [url] () {
+			window := unsafe { desktop }
+			if url !in window.remote_images.completed {
+				wait_for_remote_image(url)
+				return
+			}
+			mut app := window.current()
+			image := app.images[url] or { panic('The downloaded image is missing from the editor.') }
+			assert image.width == 128 && image.height == 64
+			layout := app.preview_layout(800)
+			pictures := layout.items.filter(it.kind == .image && it.path == image.path)
+			assert pictures.len > 0
+			println('PASS: Remote image loaded in the background with the shared headers and appeared in the editor.')
 			exit(0)
 		})
 	}
@@ -548,6 +1057,246 @@ $if desktop_ui_test ? {
 				exit(0)
 			})
 		})
+	}
+
+	const semantic_original = '海底光缆承载全球互联网流量。'
+	const semantic_saved = '维护良好的**海底光缆**承载全球互联网流量。'
+
+	fn check_native_workspace_semantic() {
+		handle := ui.native_window_handle()
+		assert C.vmd_test_click_mode(handle, c'preview')
+		assert C.vmd_test_press_search_result(handle, c'workspace-search-open')
+		after_native_test(fn () {
+			handle := ui.native_window_handle()
+			assert C.vmd_test_press_search_result(handle, c'workspace-search-semantic')
+			assert C.vmd_test_type_search(handle, c'Submarine cables carry international internet traffic')
+			if os.getenv('VMD_TEST_MODEL_PICKER') != '' {
+				assert C.vmd_test_press_search_result(handle, c'settings')
+				after_native_test(fn () {
+					select_native_semantic_model(os.getenv('VMD_TEST_MODEL_PICKER'))
+					wait_native_index_activity(180)
+				})
+				return
+			}
+			wait_native_semantic(.initial, 180)
+		})
+	}
+
+	fn select_native_semantic_model(path string) {
+		window := unsafe { desktop }
+		assert window.settings_open
+		expected := os.real_path(path)
+		folder := os.dir(expected)
+		name := os.file_name(expected)
+		handle := ui.native_window_handle()
+		assert C.vmd_test_choose_semantic_model(handle, &char(folder.str), &char(name.str))
+		assert window.settings_model == expected
+		assert C.vmd_test_press_search_result(handle, c'settings-close')
+	}
+
+	fn wait_native_index_activity(tries int) {
+		window := unsafe { desktop }
+		assert window.search.visible && window.search.query == 'Submarine cables carry international internet traffic'
+		if !C.vmd_test_has_index_progress(ui.native_window_handle()) {
+			assert tries > 0, 'Index progress was not displayed in the native footer'
+			after_native_test(fn [tries] () {
+				wait_native_index_activity(tries - 1)
+			})
+			return
+		}
+		assert window.search.running
+		wait_native_semantic(.initial, 240)
+	}
+
+	fn wait_native_reused_semantic_index(index WorkspaceSemanticIndex, tries int) {
+		window := unsafe { desktop }
+		if window.search.running || window.search.result.hits.len == 0 {
+			assert tries > 0, 'The retained query did not run with the relocated model'
+			after_native_test(fn [index, tries] () {
+				wait_native_reused_semantic_index(index, tries - 1)
+			})
+			return
+		}
+		assert window.search.semantic_index.key == index.key
+		assert window.search.semantic_index.model_path != index.model_path
+		assert window.search.semantic_index.stamp == index.stamp
+		assert window.search.result.hits[0].text == semantic_original
+		println('PASS: Native model settings, footer indexing progress, queued query and index reuse after model relocation.')
+		start_native_semantic_repeated_query(0)
+	}
+
+	const native_semantic_repeated_queries = [
+		'Undersea cables carry internet traffic',
+		'海底光缆承载什么流量？',
+		'Global internet traffic over submarine cables',
+		'海底光缆和全球互联网流量',
+	]
+
+	fn start_native_semantic_repeated_query(step int) {
+		query := native_semantic_repeated_queries[step]
+		assert C.vmd_test_type_search(ui.native_window_handle(), &char(query.str))
+		wait_native_semantic_repeated_query(step, 180)
+	}
+
+	fn wait_native_semantic_repeated_query(step int, tries int) {
+		window := unsafe { desktop }
+		if window.search.query != native_semantic_repeated_queries[step] || window.search.running
+			|| window.search.result.hits.len == 0 {
+			assert tries > 0, window.search.result.detail
+			after_native_test(fn [step, tries] () {
+				wait_native_semantic_repeated_query(step, tries - 1)
+			})
+			return
+		}
+		assert window.search.result.hits[0].text == semantic_original
+		match step {
+			0 {
+				ui.after(6.0, fn () {
+					start_native_semantic_repeated_query(1)
+				})
+			}
+			1 {
+				ui.after(f64(semantic_session_idle_ms) / 1000.0 + 0.5, fn () {
+					start_native_semantic_repeated_query(2)
+				})
+			}
+			2 {
+				assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-close')
+				after_native_test(fn () {
+					assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-open')
+					after_native_test(fn () {
+						start_native_semantic_repeated_query(3)
+					})
+				})
+			}
+			else {
+				println('PASS: Native semantic search returns the correct hits between queries, after idling, and after reopening the search panel.')
+				assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-hit:0')
+				after_native_test(check_native_semantic_read_and_save)
+			}
+		}
+	}
+
+	enum NativeSemanticPhase {
+		initial
+		saved
+		renamed
+		deleted
+	}
+
+	fn wait_native_semantic(phase NativeSemanticPhase, tries int) {
+		window := unsafe { desktop }
+		hits := window.search.result.hits
+		ready := match phase {
+			.initial {
+				hits.len > 0 && hits[0].label == '资料/光缆.md' && hits[0].text == semantic_original
+			}
+			.saved {
+				hits.len > 0 && hits[0].label == '资料/光缆.md' && hits[0].line == 3 && hits[0].text == semantic_saved
+			}
+			.renamed {
+				hits.len > 0 && hits[0].label == '归档 光缆.md' && hits.all(it.label != '资料/光缆.md')
+			}
+			.deleted { hits.len > 0 && hits.all(it.label == 'Recipes.md') }
+		}
+		if window.search.running || !ready {
+			assert tries > 0, '${phase}: ${window.search.result.detail}; ${hits.map(it.label + ' ' + it.text)}'
+			after_native_test(fn [phase, tries] () {
+				wait_native_semantic(phase, tries - 1)
+			})
+			return
+		}
+		assert window.search.result.detail == ''
+		handle := ui.native_window_handle()
+		match phase {
+			.initial {
+				if moved := os.getenv_opt('VMD_TEST_MOVED_MODEL') {
+					index := window.search.semantic_index
+					assert C.vmd_test_press_search_result(handle, c'settings')
+					after_native_test(fn [moved, index] () {
+						select_native_semantic_model(moved)
+						wait_native_reused_semantic_index(index, 180)
+					})
+					return
+				}
+				start_native_semantic_repeated_query(0)
+			}
+			.saved {
+				// Rename while results are open. Verify they update without entering a query again.
+				root := window.directory.root
+				os.mv(os.join_path(root, '资料', '光缆.md'), os.join_path(root, '归档 光缆.md')) or { panic(err) }
+				wait_native_semantic(.renamed, 180)
+			}
+			.renamed {
+				assert C.vmd_test_press_search_result(handle, c'workspace-search-hit:0')
+				after_native_test(check_native_semantic_edit_and_delete)
+			}
+			.deleted {
+				println('PASS: macOS workspace semantic search uses a real model, updates after save/rename/delete, and highlights the correct passage in Read and Edit.')
+				exit(0)
+			}
+		}
+	}
+
+	fn check_native_semantic_read_and_save() {
+		window := unsafe { desktop }
+		app := window.current()
+		handle := ui.native_window_handle()
+		assert !window.search.visible && app.mode == .preview && app.title() == '光缆.md'
+		range := app.search_highlight or { panic('missing Read semantic highlight') }
+		assert app.preview.doc.text[range.start..range.end] == semantic_original
+		assert_native_semantic_paint()
+		assert C.vmd_test_click_mode(handle, c'source')
+		after_native_test(fn () {
+			handle := ui.native_window_handle()
+			mut app := (unsafe { desktop }).current()
+			id := app.editor_text_id()
+			editor := native_text_view(id) or { panic('missing source field') }
+			ui.text_area_set_selection(id, 0, app.source.runes().len)
+			source := '维护记录\n\n' + semantic_saved + '\n'
+			assert C.vmd_test_insert_text(handle, editor, &char(source.str))
+			assert app.dirty()
+			stamp := (unsafe { desktop }).search.semantic_index.stamp
+			on_action('save')
+			assert !app.dirty()
+			assert os.read_file(app.path) or { panic(err) } == source
+			assert C.vmd_test_click_mode(handle, c'edit')
+			wait_native_semantic_closed(stamp, .saved, 180)
+		})
+	}
+
+	fn check_native_semantic_edit_and_delete() {
+		window := unsafe { desktop }
+		app := window.current()
+		assert !window.search.visible && app.mode == .edit && app.title() == '归档 光缆.md'
+		range := app.search_highlight or { panic('missing Edit semantic highlight') }
+		assert app.preview.doc.text[range.start..range.end] == '维护良好的海底光缆承载全球互联网流量。'
+		assert_native_semantic_paint()
+		assert app.editor_selection.anchor == '维护记录\n\n'.runes().len
+		// Wait for the index to change while the panel is closed, then reopen it.
+		stamp := window.search.semantic_index.stamp
+		os.rm(app.path) or { panic(err) }
+		wait_native_semantic_closed(stamp, .deleted, 180)
+	}
+
+	fn wait_native_semantic_closed(stamp string, phase NativeSemanticPhase, tries int) {
+		window := unsafe { desktop }
+		assert !window.search.visible
+		if window.search.semantic_index.stamp == stamp {
+			assert tries > 0, '${phase} was not indexed in the background'
+			after_native_test(fn [stamp, phase, tries] () {
+				wait_native_semantic_closed(stamp, phase, tries - 1)
+			})
+			return
+		}
+		C.vmd_test_search_shortcut(ui.native_window_handle())
+		wait_native_semantic(phase, 180)
+	}
+
+	fn assert_native_semantic_paint() {
+		id := ui.text_view_scroll_id(preview_id)
+		assert C.vmd_test_document_search_highlight(ui.native_window_handle(), &char(id.str),
+			workspace_match_background(desktop_is_dark()))
 	}
 
 	fn check_native_workspace_search() {
@@ -735,6 +1484,32 @@ $if desktop_ui_test ? {
 			return
 		}
 		handle := ui.native_window_handle()
+		assert window.search.result.hits[0].text.len > 1000
+		assert C.vmd_test_search_result_has_no_tooltip(handle)
+		generation := window.search.generation
+		assert C.vmd_test_press_search_result(handle, c'workspace-search-text')
+		assert window.search.generation == generation
+		assert C.vmd_test_search_result_has_no_tooltip(handle)
+		assert C.vmd_test_press_search_result(handle, c'workspace-search-semantic')
+		assert C.vmd_test_press_search_result(handle, c'workspace-search-text')
+		assert window.search.query == '队列'
+		after_native_test(fn () {
+			verify_native_search_after_mode_switch(80)
+		})
+	}
+
+	fn verify_native_search_after_mode_switch(tries int) {
+		window := unsafe { desktop }
+		handle := ui.native_window_handle()
+		if window.search.running || !C.vmd_test_search_result_has_no_tooltip(handle) {
+			assert tries > 0, 'The text search should remount its results without a native tooltip.'
+			after_native_test(fn [tries] () {
+				verify_native_search_after_mode_switch(tries - 1)
+			})
+			return
+		}
+		assert !window.search.semantic && window.search.result.hits.len >= 90
+		println('PASS: Long results remain usable without native tooltips after switching to Text Search.')
 		for _ in 0 .. 50 {
 			C.vmd_test_press_text_key(handle, c'\xef\x9c\x81', 125, false)
 		}
@@ -877,6 +1652,7 @@ $if desktop_ui_test ? {
 	fn check_native_language_switch(english bool) {
 		handle := ui.native_window_handle()
 		assert C.vmd_test_mode_labels(handle, english), 'The footer and View menu must show the same localized mode names.'
+		assert C.vmd_test_download_cli(english), 'The localized application menu must open the CLI release assets.'
 		// Start somewhere other than Read so the shortcut has to switch modes.
 		mode := if english { 'source' } else { 'edit' }
 		assert C.vmd_test_click_mode(handle, &char(mode.str))
@@ -884,8 +1660,14 @@ $if desktop_ui_test ? {
 		assert window.current().mode == if english { DesktopMode.source } else { DesktopMode.edit }
 		C.vmd_test_press_command(handle, c'2', 19)
 		assert window.current().mode == .preview, 'Command-2 must enter Read mode.'
+		on_action('settings')
+		assert window.settings_open
+		model := window.settings_model
+		assert C.vmd_test_download_model(handle, english), 'The model download link must open the Hugging Face file directory.'
+		assert window.settings_open && window.settings_model == model
+		assert C.vmd_test_click_studio_button(handle, c'settings-close')
 		language := if english { 'English' } else { 'Simplified Chinese' }
-		println('PASS: ${language} footer, View menu and Command-2.')
+		println('PASS: ${language} footer, View menu, Command-2, CLI downloads and model downloads.')
 	}
 	fn check_native_edit_save() {
 		handle := ui.native_window_handle()

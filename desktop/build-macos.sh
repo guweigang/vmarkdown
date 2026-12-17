@@ -70,6 +70,9 @@ tar -xOzf "$highlight_archive" package/highlight.min.js >"$highlight_resources/h
 tar -xOzf "$highlight_archive" package/LICENSE >"$highlight_resources/LICENSE"
 cp desktop/highlight/tokens.js "$highlight_resources/"
 
+bash desktop/stage-macos-scripts.sh "$compiler" "$app_path" "$resources_tmp/scripts"
+bash desktop/stage-macos-semantic.sh "$compiler" "$app_path" "$resources_tmp/semantic"
+
 cp assets/VMD.icns assets/vmarkdown_logo.png "$app_path/Contents/Resources/"
 bash desktop/stage-macos-rg.sh "$app_path/Contents/MacOS" "$app_path/Contents/Resources/ripgrep"
 cp desktop/Info.plist "$app_path/Contents/Info.plist"

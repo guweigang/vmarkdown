@@ -202,6 +202,10 @@ fn (mut app Desktop) restore_document_mode(mode DesktopMode) {
 	app.source_highlight = none
 	app.mode = mode
 	$if macos {
+		window := unsafe { desktop }
+		if window.local_plugins.len > 0 && window.current().id == app.id {
+			window.install_menus()
+		}
 		app.mode_focus_pending = if mode == .preview { none } else { app.editor_selection }
 	}
 	app.refresh_revision_projection()

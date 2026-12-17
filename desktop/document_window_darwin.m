@@ -3,6 +3,11 @@
 #import <objc/runtime.h>
 #include <stdbool.h>
 
+static void vmd_reveal_workspace_index(const char *path) {
+    NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+    [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[url]];
+}
+
 typedef bool (*VMDConfirmWindowClose)(void);
 static VMDConfirmWindowClose VMDConfirmClose;
 static BOOL VMDClosingWindow;
@@ -122,7 +127,7 @@ static void vmd_insert_edit_menu(void *object) {
     [item release];
 }
 
-static void vmd_localize_app_menu(const char *helpTitle, const char *aboutTitle, const char *quitTitle) {
+static void vmd_localize_app_menu(const char *helpTitle, const char *aboutTitle, const char *settingsTitle, const char *quitTitle, const char *downloadTitle) {
     NSMenu *bar = NSApp.mainMenu;
     if (bar.numberOfItems == 0) return;
     NSMenu *application = [bar itemAtIndex:0].submenu;
@@ -140,6 +145,23 @@ static void vmd_localize_app_menu(const char *helpTitle, const char *aboutTitle,
     [application insertItem:about atIndex:0];
     [about release];
     [application insertItem:[NSMenuItem separatorItem] atIndex:1];
+    NSMenuItem *settings = [help.submenu itemWithTitle:[NSString stringWithUTF8String:settingsTitle]];
+    if (settings) {
+        [settings retain];
+        [help.submenu removeItem:settings];
+        settings.keyEquivalent = @",";
+        settings.keyEquivalentModifierMask = NSEventModifierFlagCommand;
+        [application insertItem:settings atIndex:2];
+        [application insertItem:[NSMenuItem separatorItem] atIndex:3];
+        [settings release];
+    }
+    NSMenuItem *download = [help.submenu itemWithTitle:[NSString stringWithUTF8String:downloadTitle]];
+    if (download) {
+        [download retain];
+        [help.submenu removeItem:download];
+        [application insertItem:download atIndex:1];
+        [download release];
+    }
     if (help.submenu.numberOfItems == 0) [bar removeItem:help];
 }
 
@@ -466,6 +488,27 @@ static void vmd_install_glass(NSView *host, CGFloat radius, BOOL selectionMenu) 
     vmd_install_glass_material(host, radius, selectionMenu, NO);
 }
 
+static void vmd_install_search_panel_material(NSView *host) {
+    if ([host.subviews.firstObject isKindOfClass:[VMDGlassBackdrop class]]) {
+        return;
+    }
+    NSRect frame = host.bounds;
+    VMDGlassBackdrop *backdrop = [[VMDGlassBackdrop alloc] initWithFrame:frame];
+    backdrop.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [backdrop setAccessibilityElement:NO];
+    NSVisualEffectView *material = [[NSVisualEffectView alloc] initWithFrame:frame];
+    material.material = NSVisualEffectMaterialPopover;
+    material.blendingMode = NSVisualEffectBlendingModeWithinWindow;
+    material.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    material.wantsLayer = YES;
+    material.layer.cornerRadius = 16;
+    material.layer.masksToBounds = YES;
+    [backdrop addSubview:material];
+    [host addSubview:backdrop positioned:NSWindowBelow relativeTo:nil];
+    [material release];
+    [backdrop release];
+}
+
 static void vmd_install_visible_review_glass(NSView *view) {
     if ([view.identifier isEqualToString:@"review-panel-list"] && [view isKindOfClass:[NSScrollView class]]) {
         NSView *document = ((NSScrollView *)view).documentView;
@@ -620,6 +663,9 @@ static void vmd_update_toolbar_glass(void *object) {
         for (NSView *host in bar.subviews) {
             if ([host.identifier isEqualToString:@"review:track"]) {
                 [host setAccessibilityElement:YES];
+            } else if ([bar.identifier isEqualToString:@"workspace-search"] &&
+                       [host.identifier isEqualToString:@"workspace-search-material"]) {
+                vmd_install_search_panel_material(host);
             } else if ([host.identifier hasPrefix:@"toolbar-glass-"]) {
                 vmd_install_glass(host, NSHeight(host.bounds) / 2, NO);
             }

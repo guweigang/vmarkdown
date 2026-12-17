@@ -1,0 +1,47 @@
+// Staged in the pinned vjsx checkout for the Desktop script helper. Neither
+// plugin commands nor Defuddle get a WebSocket or HTTP server host.
+module vjsx
+
+import net
+
+#include "@VMODROOT/vmd_websocket_disabled.h"
+
+fn C.vjsx_ws_pair(&i32) int
+fn C.vjsx_ws_signal(int)
+fn C.vjsx_ws_drain(int)
+fn C.vjsx_ws_close(int) int
+fn C.vjsx_ws_nonblock(int)
+fn C.vjsx_ws_wait(int, int, int, int) int
+fn C.vjsx_ws_plain_io(int, voidptr, int, int) int
+fn C.SSL_pending(voidptr) int
+
+struct DisabledWebSocketTLS {
+	ssl voidptr
+}
+
+struct WebSocketIO {
+mut:
+	tcp        &net.TcpConn = unsafe { nil }
+	tls        &DisabledWebSocketTLS = unsafe { nil }
+	wake       int
+	timeout_ms int
+	worker     &WebSocketWorker = unsafe { nil }
+}
+
+fn (mut io WebSocketIO) dispose() {}
+
+fn (mut io WebSocketIO) wait(writing bool, timeout_ms int) ! {
+	return error('WebSocket transport is disabled.')
+}
+
+fn (mut io WebSocketIO) read(mut bytes []u8, deadline i64) !int {
+	return error('WebSocket transport is disabled.')
+}
+
+fn (mut io WebSocketIO) write(bytes []u8) ! {
+	return error('WebSocket transport is disabled.')
+}
+
+fn (mut io WebSocketIO) connect(host string, port string, secure bool, ca_file string, deadline i64) ! {
+	return error('WebSocket transport is disabled.')
+}

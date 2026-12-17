@@ -2,6 +2,7 @@ module main
 
 import os
 import ui
+import vmarkdown
 
 const desktop = &DesktopWindow{}
 const app_name = 'VMarkdown'
@@ -12,6 +13,9 @@ fn main() {
 	window.preferences = load_desktop_preferences()
 	window.review_author = window.preferences.review_author
 	window.recent_files = load_recent_files()
+	$if macos {
+		window.local_plugins = desktop_plugin_files()
+	}
 	for path in os.args[1..] {
 		if os.is_dir(path) {
 			window.directory.open(path) or { window.empty.set_status(.directory_failed, err.msg()) }
@@ -36,6 +40,12 @@ fn main() {
 		save_recent_files(window.recent_files)
 		window.preferences.follow_appearance()
 		window.restore_active()
+		if folder := workspace_semantic_directory() {
+			if os.is_file(workspace_semantic_model(folder)) {
+				window.search.semantic_enabled = true
+				schedule_semantic_poll(0.3)
+			}
+		}
 		$if macos && desktop_perf ? {
 			start_desktop_perf()
 		}
@@ -48,7 +58,7 @@ fn main() {
 	}
 	ui.on_scroll(fn (id string) {
 		mut window := unsafe { desktop }
-		if window.about_open {
+		if window.about_open || window.settings_open {
 			return
 		}
 		handle_directory_scroll(id)
@@ -127,13 +137,29 @@ fn run_document_menu_key(event ui.KeyEvent) bool {
 
 fn on_action(action string) {
 	mut window := unsafe { desktop }
+	$if macos {
+		if action == 'download-cli' {
+			if !ui.open_url('https://github.com/guweigang/vmarkdown/releases/latest#assets') {
+				ui.alert(tr(.download_cli), tr(.download_cli_failed))
+			}
+			return
+		}
+		if window.handle_plugin_studio(action) {
+			return
+		}
+	}
 	$if windows {
 		if window.handle_windows_review_author(action) || window.handle_windows_tab_menu(action) {
 			return
 		}
 	}
-	if window.handle_about_action(action) {
+	if window.handle_settings_action(action) || window.handle_about_action(action) {
 		return
+	}
+	$if macos {
+		if window.handle_desktop_script_action(action) {
+			return
+		}
 	}
 	if window.handle_workspace_search(action) {
 		return
@@ -247,7 +273,7 @@ fn on_action(action string) {
 				filters:   [
 					ui.FileDialogFilter{
 						name:       'Markdown'
-						extensions: markdown_extensions
+						extensions: vmarkdown.markdown_file_extensions
 					},
 				]
 			)
@@ -300,6 +326,11 @@ fn on_action(action string) {
 				window.save_untitled(mut app) or { app.set_status(.save_failed, err.msg()) }
 			} else if app.path.len > 0 && app.dirty() {
 				app.save_document() or { app.set_status(.save_failed, err.msg()) }
+			}
+			if app.status == .saved && window.search.semantic_enabled
+				&& window.directory.relative_file(app.path) != none {
+				window.search.semantic_revision++
+				schedule_semantic_poll(0.01)
 			}
 		}
 		'toggle-sidebar' {
@@ -363,7 +394,12 @@ fn on_action(action string) {
 }
 
 fn (mut app Desktop) navigate_anchor(url string) {
-	target := app.preview.anchors[url] or { return }
+	target := app.preview.anchors[url] or {
+		if url.starts_with('#') {
+			app.navigate_heading_fragment(url)
+		}
+		return
+	}
 	if url.starts_with('#fn-') {
 		scroll := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
 		app.returns << ReferencePosition{

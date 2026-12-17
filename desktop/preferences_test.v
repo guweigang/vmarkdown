@@ -54,10 +54,13 @@ fn test_right_sidebar_switches_content_independently_of_document_tabs() {
 
 fn test_sidebar_keeps_both_tabs_visible_at_minimum_width() {
 	app := Desktop{}
-	config := app.sidebar_config(outline_min_width, desktop_theme())
-	layout := ui.tab_bar_layout(config) or { panic(err) }
-	assert !layout.scrolls
-	assert config.items.map(it.accessibility_label) == [tr(.outline), tr(.review_title)]
+	theme := desktop_theme()
+	for width in int(outline_min_width) .. 281 {
+		config := app.sidebar_config(width, theme)
+		layout := ui.tab_bar_layout(config) or { panic(err) }
+		assert !layout.scrolls
+		assert config.items.map(it.accessibility_label) == [tr(.outline), tr(.review_title)]
+	}
 }
 
 fn test_document_shortcuts_use_the_platform_modifier_and_enabled_menu_actions() {

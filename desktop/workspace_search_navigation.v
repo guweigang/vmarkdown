@@ -1,5 +1,6 @@
 module main
 
+import crypto.sha256
 import math
 import ui
 
@@ -38,7 +39,19 @@ fn (preview &DesktopPreview) workspace_rendered_hit(start int, end int) ?ui.Text
 }
 
 fn (mut app Desktop) prepare_workspace_hit(hit WorkspaceHit, query string, mode DesktopMode) bool {
-	offset := workspace_hit_offset(app.source, hit, query) or { return false }
+	mut offset := 0
+	mut end_offset := 0
+	if passage := hit.semantic {
+		if passage.start < 0 || passage.end > app.source.len || passage.start >= passage.end
+			|| sha256.hexhash(app.source) != passage.digest {
+			return false
+		}
+		offset = passage.start
+		end_offset = passage.end
+	} else {
+		offset = workspace_hit_offset(app.source, hit, query) or { return false }
+		end_offset = offset + query.len
+	}
 	if mode != .source && app.preview_source != app.source {
 		app.update_preview() or { return false }
 	}
@@ -50,7 +63,7 @@ fn (mut app Desktop) prepare_workspace_hit(hit WorkspaceHit, query string, mode 
 	app.slash_menu = none
 	app.snippet = none
 	app.search_highlight = none
-	app.set_source_selection(offset, offset + query.len)
+	app.set_source_selection(offset, end_offset)
 	app.refresh_revision_projection()
 	start := byte_offset(app.source, app.editor_selection.anchor)
 	end := byte_offset(app.source, app.editor_selection.caret)
@@ -106,8 +119,8 @@ fn (mut app Desktop) reveal_workspace_hit_horizontally() {
 		kind := if container.role == .code_background { 'code' } else { 'table' }
 		id := '${preview_id}:component:${kind}:${container.block}:scroll'
 		style := visual_text_style(item, ui.text_view_colors(desktop_theme()))
-		x := review_mark_x(item, range.start, style) - container.frame.x
-		end := review_mark_x(item, math.min(range.end, item.rendered_end), style) - container.frame.x
+		x := visual_run_x_at(item, range.start, style) - container.frame.x
+		end := visual_run_x_at(item, math.min(range.end, item.rendered_end), style) - container.frame.x
 		ui.scroll_to_rect(id, x, 0, math.max(1, end - x), 1)
 		break
 	}

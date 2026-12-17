@@ -4,13 +4,13 @@ import math
 import os
 import time
 import ui
+import vmarkdown
 
 const directory_tree_id = 'directory-tree'
 const directory_resize_id = 'directory-resize'
 const directory_min_width = 140.0
 const directory_default_width = 228.0
 const directory_max_width = 480.0
-const markdown_extensions = ['md', 'markdown', 'mdown', 'mkd', 'txt']
 
 struct DirectoryPane {
 mut:
@@ -35,8 +35,7 @@ fn directory_entries(path string) ![]ui.TreeViewNode {
 		}
 		if name.ends_with(review_sidecar_suffix) {
 			document := name[..name.len - review_sidecar_suffix.len]
-			if os.file_ext(document).to_lower().trim_left('.') in markdown_extensions
-				&& os.is_file(os.join_path(path, document)) {
+			if vmarkdown.is_markdown_file_path(document) && os.is_file(os.join_path(path, document)) {
 				continue
 			}
 		}
@@ -52,7 +51,7 @@ fn directory_entries(path string) ![]ui.TreeViewNode {
 				enabled:      !symlink
 			}
 		} else if os.is_file(child) {
-			editable := os.file_ext(name).to_lower().trim_left('.') in markdown_extensions
+			editable := vmarkdown.is_markdown_file_path(name)
 			files << ui.TreeViewNode{
 				id:      child
 				text:    name

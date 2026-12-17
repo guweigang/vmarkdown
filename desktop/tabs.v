@@ -21,29 +21,37 @@ enum TabCloseScope {
 @[heap]
 struct DesktopWindow {
 mut:
-	documents           []&Desktop
-	active              int = -1
-	next_id             int
-	untitled            int
-	preferences         DesktopPreferences
-	about_open          bool
-	empty               &Desktop = &Desktop{}
-	remote_images       RemoteImages
-	mermaid_renderer    MermaidRenderer
-	highlight_loaded    bool
-	highlight_context   voidptr
-	code_highlights     map[string][]CodeColorSpan
-	directory           DirectoryPane
-	review_store        ReviewStore = JsonReviewStore{}
-	review_author       string
-	review_author_open  bool
-	review_author_focus string
-	recent_files        []string
-	pending_selection   ?DesktopTextSelection
-	table_pointer       ?TableMenuPointer
-	search              WorkspaceSearchPane
-	edit_chrome_pending bool
-	edit_chrome         EditChromeChanges
+	local_plugins        []InstalledDesktopPlugin
+	plugin_studio        DesktopPluginStudio
+	plugin_language      PluginLanguageState
+	script_busy          bool
+	web_verification_url string
+	documents            []&Desktop
+	active               int = -1
+	next_id              int
+	untitled             int
+	preferences          DesktopPreferences
+	about_open           bool
+	settings_open        bool
+	settings_model       string
+	settings_error       string
+	empty                &Desktop = &Desktop{}
+	remote_images        RemoteImages
+	mermaid_renderer     MermaidRenderer
+	highlight_loaded     bool
+	highlight_context    voidptr
+	code_highlights      map[string][]CodeColorSpan
+	directory            DirectoryPane
+	review_store         ReviewStore = JsonReviewStore{}
+	review_author        string
+	review_author_open   bool
+	review_author_focus  string
+	recent_files         []string
+	pending_selection    ?DesktopTextSelection
+	table_pointer        ?TableMenuPointer
+	search               WorkspaceSearchPane
+	edit_chrome_pending  bool
+	edit_chrome          EditChromeChanges
 }
 
 fn (mut window DesktopWindow) new_tab() {
@@ -296,8 +304,19 @@ fn (window &DesktopWindow) unsaved_document_titles() []string {
 
 fn confirm_workspace_close() bool {
 	mut window := unsafe { desktop }
-	mut app := window.current()
-	app.capture_view()
+	$if macos {
+		if window.plugin_studio.open {
+			window.capture_plugin_draft()
+		}
+		if window.plugin_studio.text != window.plugin_studio.saved_text
+			&& !confirm_discard(tr(.plugin_studio_discard), '') {
+			return false
+		}
+	}
+	if !window.plugin_studio.open {
+		mut app := window.current()
+		app.capture_view()
+	}
 	names := window.unsaved_document_titles()
 	if names.len == 0 {
 		return true
