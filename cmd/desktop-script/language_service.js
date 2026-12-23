@@ -7,9 +7,10 @@
     };
 
     const files = JSON.parse(__vmd_type_libraries);
-    const file = '/plugin.ts';
+    let file = '/plugin.ts';
     const options = {
         strict: true,
+        allowJs: true,
         noEmit: true,
         target: ts.ScriptTarget.ESNext,
         module: ts.ModuleKind.None,
@@ -40,22 +41,67 @@
     });
 
     globalThis.__vmd_language_request = (request) => {
-        if (source !== request.script || version === 0) {
+        const nextFile = request.javascript ? '/plugin.js' : '/plugin.ts';
+        if (source !== request.script || file !== nextFile || version === 0) {
+            file = nextFile;
             source = request.script;
             version++;
             diagnostics = [...service.getSyntacticDiagnostics(file), ...service.getSemanticDiagnostics(file)]
                 .filter((item) => item.category === ts.DiagnosticCategory.Error && item.start !== undefined)
                 .sort((a, b) => a.start - b.start)
                 .slice(0, 30)
-                .map((item) => ({
-                    start: item.start,
-                    length: item.length ?? 0,
-                    line: item.file.getLineAndCharacterOfPosition(item.start).line + 1,
-                    code: item.code,
-                    message: ts.flattenDiagnosticMessageText(item.messageText, '\n').slice(0, 400),
-                }));
+                .map((item) => {
+                    const position = item.file.getLineAndCharacterOfPosition(item.start);
+                    return {
+                        start: item.start,
+                        length: item.length ?? 0,
+                        line: position.line + 1,
+                        column: position.character + 1,
+                        code: item.code,
+                        message: ts.flattenDiagnosticMessageText(item.messageText, '\n').slice(0, 400),
+                    };
+                });
         }
 
+        if (request.inspect) {
+            const symbol = service.getQuickInfoAtPosition(file, request.caret);
+            const info = symbol ? [symbol.displayParts, symbol.documentation]
+                .map(parts => ts.displayPartsToString(parts)).filter(Boolean).join('\n').slice(0, 1200) : '';
+            return JSON.stringify({ diagnostics, info });
+        }
+        if (request.format) {
+            const edits = service.getFormattingEditsForDocument(file, {
+                indentSize: 2, tabSize: 2, convertTabsToSpaces: true,
+                newLineCharacter: source.includes('\r\n') ? '\r\n' : '\n',
+                indentStyle: ts.IndentStyle.Smart,
+                insertSpaceAfterCommaDelimiter: true,
+                insertSpaceAfterKeywordsInControlFlowStatements: true,
+                insertSpaceBeforeAndAfterBinaryOperators: true,
+                insertSpaceBeforeFunctionParenthesis: false,
+                insertSpaceAfterOpeningAndBeforeClosingNonemptyBraces: true,
+            });
+            // All spans are UTF-16 coordinates of the original snapshot.
+            const parts = [];
+            let cursor = 0;
+            let position = request.caret;
+            let end = request.caret + request.length;
+            for (const { span, newText } of edits) {
+                const limit = span.start + span.length;
+                if (span.start < cursor) throw new Error('Overlapping formatting edits');
+                parts.push(source.slice(cursor, span.start), newText);
+                cursor = limit;
+                const delta = (at) => at < span.start ? 0 :
+                    newText.length - Math.min(span.length, at - span.start);
+                position += delta(request.caret);
+                // An insertion at a nonempty selection's end belongs to
+                // the following token. A collapsed caret moves as one unit.
+                if (!request.length || request.caret + request.length > span.start) {
+                    end += delta(request.caret + request.length);
+                }
+            }
+            parts.push(source.slice(cursor));
+            return JSON.stringify({ formatted: parts.join(''), position, length: end - position });
+        }
         let completions = [];
         const caret = request.caret;
         if (caret >= 0 && caret <= source.length) {
