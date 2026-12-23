@@ -45,6 +45,22 @@ fn test_navigation_and_grid_paste() ! {
 	}
 }
 
+fn test_image_edit_preserves_title_url_and_other_occurrences() ! {
+	source := '![图](logo.png "报价 ]( 说明")\n\n<img src="logo.png" alt="原图" title="A &amp; B" width="120">\n'
+	objects := local_objects(source)!
+	assert objects.len == 2
+	assert objects[0].title == '报价 ]( 说明'
+	assert objects[1].title == 'A & B'
+	assert objects[1].replace_in(source, ObjectChange{ body: '原图', width: 120 })! == source
+	renamed := objects[0].replace_in(source, ObjectChange{ body: '新图' })!
+	assert renamed == source.replace('![图]', '![新图]')
+	resized := objects[0].replace_in(source, ObjectChange{ body: '图', width: 240, center: true })!
+	updated := local_objects(resized)!
+	assert updated[0].title == objects[0].title
+	assert updated[0].url == objects[0].url && updated[0].width == 240 && updated[0].center
+	assert resized.ends_with(source[objects[1].start..])
+}
+
 fn test_view_selection_reversed_and_multiline() ! {
 	mut app := Desktop{ source: '前 **中文🙂**\n\n末尾。', mode: .preview }
 	app.update_preview()!

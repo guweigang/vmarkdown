@@ -32,6 +32,7 @@ fn editable_image(line string, start int) ?LocalObject {
 	if tag.name != 'img' || tag.end != raw.len || tag.attributes.keys().any(it !in [
 		'src',
 		'alt',
+		'title',
 		'width',
 	]) {
 		return none
@@ -49,6 +50,7 @@ fn editable_image(line string, start int) ?LocalObject {
 		body:   html.unescape(tag.attributes['alt'],
 			all: true
 		)
+		title: html.unescape(tag.attributes['title'], all: true)
 		url:    url
 		width:  width.int()
 		center: center
@@ -79,10 +81,10 @@ fn local_objects(source string) ![]LocalObject {
 		if block.kind == .paragraph && block.children.len == 1 && block.children[0].kind == .image {
 			img := block.children[0]
 			line := source[start..end]
-			if !line.starts_with('![') || !line.ends_with(')') || !line.contains('](') || img.title != '' || !allow_preview_html_url(img.url) || markdown_line_start(source, start) != start || visual_table_line_end(source, start) != end {
+			if !line.starts_with('![') || !line.ends_with(')') || markdown_image_label_end(line) == none || !allow_preview_html_url(img.url) || markdown_line_start(source, start) != start || visual_table_line_end(source, start) != end {
 				continue
 			}
-			objects << LocalObject{ kind: 'image', start: start, end: end, body: img.text, url: img.url, marker: '![' }
+			objects << LocalObject{ kind: 'image', start: start, end: end, body: img.text, title: img.title, url: img.url, marker: '![' }
 		}
 	}
 	if source.contains('<img') {
@@ -116,6 +118,27 @@ fn image_attr(value string) string {
 	return html.escape(value, quote: false).replace('"', '&quot;')
 }
 
+fn markdown_image_label_end(line string) ?int {
+	mut depth := 1
+	mut i := 2
+	for i < line.len {
+		match line[i] {
+			`\\` { i++ }
+			`[` { depth++ }
+			`]` {
+				depth--
+				if depth == 0 {
+					if i + 1 < line.len && line[i + 1] == `(` { return i }
+					return none
+				}
+			}
+			else {}
+		}
+		i++
+	}
+	return none
+}
+
 fn (obj LocalObject) replace_in(source string, change ObjectChange) !string {
 	if !ui.text_view_valid_range(source, obj.start, obj.end) || change.body.contains('\x00') {
 		return error(tr(.visual_edit_source))
@@ -138,13 +161,17 @@ fn (obj LocalObject) replace_in(source string, change ObjectChange) !string {
 			if change.width < 0 || change.width > 99999 || body.contains('\n') {
 				return error(tr(.object_boundary))
 			}
+			if body == obj.body && change.width == obj.width && change.center == obj.center {
+				return source
+			}
 			if obj.marker == '![' && change.width == 0 && !change.center {
 				raw := source[obj.start..obj.end]
-				close := raw.last_index('](') or { return error(tr(.object_boundary)) }
+				close := markdown_image_label_end(raw) or { return error(tr(.object_boundary)) }
 				body = '![' + escape_visual_literal(body, false) + raw[close..]
 			} else {
 				width := if change.width > 0 { ' width="' + change.width.str() + '"' } else { '' }
-				body = '<img src="' + image_attr(obj.url) + '" alt="' + image_attr(body) + '"' + width + '>'
+				title := if obj.title != '' { ' title="' + image_attr(obj.title) + '"' } else { '' }
+				body = '<img src="' + image_attr(obj.url) + '" alt="' + image_attr(body) + '"' + title + width + '>'
 				if change.center { body = '<center>' + body + '</center>' }
 			}
 		}
