@@ -161,6 +161,15 @@ fn (mut app Desktop) type_in_visual_blank(blank VisualBlank, text string, caret 
 		source, position = escape_visual_ordered_periods(source, start, start + escaped.len,
 			position)
 	}
+	if blank.kind==.table_cell && source.contains(grid_prefix) {
+		cell:=app.blank_table_cell(blank) or {app.reject_visual_change('') return}
+		if !grid_writable(app.source,blank.offset,cell) {app.reject_visual_change('') return}
+		source,position=grid_refresh(source, position, cell, position) or {
+			app.reject_visual_change('')
+			app.record_grid_refresh_failure(blank.offset, err)
+			return
+		}
+	}
 	preview := app.edit_preview(source) or {
 		app.reject_visual_change('')
 		return
@@ -169,16 +178,24 @@ fn (mut app Desktop) type_in_visual_blank(blank VisualBlank, text string, caret 
 }
 
 fn (mut app Desktop) accept_visual_source(source string, preview DesktopPreview, caret int, blank ...VisualBlank) {
+	if app.read_only { return }
+	changed := source != app.source
 	app.record_visual_edit(source, caret, if field := blank[0] { ?EditBlankPosition(edit_blank_position(field)) } else { none })
 	app.install_visual_source(source, preview, caret)
 	if field := blank[0] {
 		app.visual.active = -1
 		app.visual.blank = field
 	}
+	$if macos {
+		if changed && !app.grid_applying {
+			app.queue_grid_edit(caret)
+		}
+	}
 }
 
 fn (mut app Desktop) install_visual_source(source string, preview DesktopPreview, caret int) {
 	app.visual.pending_lines = 0
+	if app.source != source { app.grid_failure = none }
 	app.source = source
 	app.review.target = none
 	app.replace_preview(preview)

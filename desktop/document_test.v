@@ -214,8 +214,10 @@ fn test_desktop_tab_badge_follows_unsaved_changes() {
 	assert window.tab_config(1080, theme).items[0].badge == ''
 	document.source = 'Unsaved Markdown'
 	tab := window.tab_config(1080, theme).items[0]
-	assert tab.badge == tr(.unsaved_tab)
+	expected := $if macos { document_tab_dirty_badge } $else { tr(.unsaved_tab) }
+	assert tab.badge == expected
 	assert tab.accessibility_label.contains(tr(.unsaved_tab))
+	assert tab.tooltip.contains(tr(.unsaved_tab))
 	document.source = ''
 	assert window.tab_config(1080, theme).items[0].badge == ''
 }

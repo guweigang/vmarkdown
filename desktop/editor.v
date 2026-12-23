@@ -49,7 +49,7 @@ fn (app &Desktop) editor_config(frame ui.Rect) ui.CodeEditorConfig {
 		language:     .markdown
 		highlight:    !desktop_uses_appkit
 		soft_wrap:    true
-		read_only:    app.review.tracking
+		read_only:    app.read_only || app.review.tracking
 		bordered:     false
 		auto_close:   false
 		smart_indent: false
@@ -62,6 +62,10 @@ fn (app &Desktop) editor_config(frame ui.Rect) ui.CodeEditorConfig {
 
 fn (mut app Desktop) read_editor() {
 	id := app.editor_text_id()
+	if app.read_only {
+		app.editor_selection = desktop_text_selection(id, app.source)
+		return
+	}
 	source := if app.review.tracking { app.original.text } else { ui.text(id) }
 	if source != app.source {
 		app.visual.history = VisualEditHistory{}
@@ -120,7 +124,8 @@ fn (mut app Desktop) capture_view() {
 		app.visual.initialized = true
 		app.editor_y = ui.scroll_offset(ui.code_editor_scroll_id(app.editor_id()))
 	} else if app.id.len > 0 {
-		if app.mode == .edit && !app.review.tracking && !app.visual.selection.pressed && app.visual.selection.range() == none
+		if app.editing_surface() && !app.review.tracking && !app.visual.selection.pressed && app.visual.selection.range() == none
+			&& app.active_table_axis_selection() == none
 			&& (app.visual.active >= 0 || app.preview.doc.text == '' || app.current_blank() != none) {
 			app.use_visual_selection(true)
 		}
@@ -177,9 +182,12 @@ fn (app &Desktop) source_caret_y(frame ui.Rect) ?f64 {
 }
 
 fn (mut app Desktop) switch_mode(mode DesktopMode) {
-	if app.id == '' || app.mode == mode {
+	app.paint_design=none
+	if app.id == '' || app.mode == mode || visual_has_marked_text() {
 		return
 	}
+	app.object_drag = none
+	app.remember_passage()
 	app.capture_view()
 	app.table_menu = none
 	app.slash_menu = none
@@ -206,14 +214,19 @@ fn (mut app Desktop) restore_document_mode(mode DesktopMode) {
 	}
 	app.reader_scroll = none
 	app.visual.selection = VisualSelection{}
+	app.table_axis_selection = none
+	app.table_axis_drag = none
+	app.table_block_drag = none
 	app.search_highlight = none
 	app.visual.vertical_goal = none
 	app.source_vertical = none
 	app.source_highlight = none
+	app.visual.native_selection_active = false
+	app.visual.inspected_image = none
 	app.mode = mode
 	$if macos {
 		window := unsafe { desktop }
-		if window.local_plugins.len > 0 && window.current().id == app.id {
+		if window.current().id == app.id {
 			window.install_menus()
 		}
 		app.mode_focus_pending = if mode == .preview { none } else { app.editor_selection }
@@ -241,6 +254,7 @@ fn (mut app Desktop) restore_document_mode(mode DesktopMode) {
 			app.preview_y = math.max(0, line.y + app.preview_y - previous.frame.y)
 		}
 	}
+	app.restore_passage()
 	ui.refresh()
 	ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), app.preview_y)
 	if app.visual.initialized {

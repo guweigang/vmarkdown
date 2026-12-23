@@ -60,6 +60,7 @@ struct ReviewEntry {
 	message     string
 	replacement string
 mut:
+	resolved_by string @[omitempty]
 	state       ReviewState
 	apply_after string
 	replies     []ReviewReply
@@ -146,6 +147,7 @@ fn (entry ReviewEntry) propose(source string) !string {
 }
 
 struct ReviewSnapshot {
+	staged bool
 	// Opaque revision token. An HTTP store can implement this with an ETag.
 	token string
 mut:
@@ -160,8 +162,11 @@ interface ReviewStore {
 struct JsonReviewStore {}
 
 struct PrototypeReviewFile {
-	version int
-	entries []ReviewEntry
+	before_digest string        @[omitempty]
+	after_digest  string        @[omitempty]
+	after_entries []ReviewEntry @[omitempty]
+	version       int
+	entries       []ReviewEntry
 }
 
 fn (store JsonReviewStore) path(document string) string {
@@ -175,6 +180,18 @@ fn (store JsonReviewStore) load(document string) !ReviewSnapshot {
 	}
 	content := os.read_file(path)!
 	data := json2.decode[PrototypeReviewFile](content)!
+	if data.version == 2 {
+		// A journal can select records, never cause a document write.
+		digest := review_digest(os.read_file(document)!)
+		if digest != data.before_digest && digest != data.after_digest {
+			return error(tr(.review_conflict))
+		}
+		return ReviewSnapshot{
+			token:   review_digest(content)
+			staged:  true
+			entries: if digest == data.after_digest { data.after_entries } else { data.entries }
+		}
+	}
 	if data.version != review_prototype_version {
 		return error(tr(.review_version))
 	}
@@ -182,15 +199,16 @@ fn (store JsonReviewStore) load(document string) !ReviewSnapshot {
 }
 
 fn (store JsonReviewStore) save(document string, snapshot ReviewSnapshot) ! {
+	store.write_records(document, snapshot, PrototypeReviewFile{ version: review_prototype_version, entries: snapshot.entries })!
+}
+
+fn (store JsonReviewStore) write_records(document string, snapshot ReviewSnapshot, records PrototypeReviewFile) ! {
 	path := store.path(document)
 	current := store.load(document)!
-	if current.token != snapshot.token {
+	if current.token != snapshot.token || (current.staged && (!snapshot.staged || current.entries != snapshot.entries)) {
 		return error(tr(.review_changed))
 	}
-	content := json2.encode(PrototypeReviewFile{
-		version: review_prototype_version
-		entries: snapshot.entries
-	},
+	content := json2.encode(records,
 		prettify:       true
 		legacy_layout:  true
 		escape_unicode: true
@@ -232,6 +250,7 @@ fn delete_review_entry(store ReviewStore, path string, id string) ! {
 fn add_review_reply(store ReviewStore, path string, id string, reply ReviewReply) ! {
 	mut snapshot := store.load(path)!
 	index := review_index(snapshot.entries, id)!
+	if snapshot.entries[index].resolved_by != '' { return error(tr(.review_changed)) }
 	if snapshot.entries[index].kind.is_mark() || reply.text.trim_space() == '' {
 		return error(tr(.review_select))
 	}

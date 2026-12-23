@@ -18,8 +18,11 @@ fn main() {
 	window.recent_files = load_recent_files()
 	$if macos {
 		window.local_plugins = desktop_plugin_files()
+		ui.on_drop(handle_document_drop)
+		window.load_draft_recovery()
 	}
-	for path in os.args[1..] {
+	paths := $if macos { macos_document_paths(os.args[1..]) } $else { os.args[1..] }
+	for path in paths {
 		$if windows && desktop_native_document ? {
 			if path == '--native-document' {
 				continue
@@ -48,6 +51,9 @@ fn main() {
 		save_recent_files(window.recent_files)
 		window.preferences.follow_appearance()
 		window.restore_active()
+		$if macos {
+			run_draft_recovery_checkpoint(unsafe { nil })
+		}
 		if folder := workspace_semantic_directory() {
 			if os.is_file(workspace_semantic_model(folder)) {
 				window.search.semantic_enabled = true
@@ -86,7 +92,7 @@ fn main() {
 		}
 		if id == ui.text_view_scroll_id(preview_id) && app.mode != .source {
 			app.track_preview_scroll()
-			if app.mode == .edit && app.table_regions.len > 0 {
+			if app.mode == .edit && (app.table_regions.len > 0 || app.table_insertions.len > 0) {
 				if app.table_menu != none {
 					app.table_menu = none
 					ui.request_refresh()
@@ -149,7 +155,47 @@ fn run_document_menu_key(event ui.KeyEvent) bool {
 
 fn on_action(action string) {
 	mut window := unsafe { desktop }
+	if !window.current().permits_document_action(action) { return }
 	$if macos {
+		// Saving would copy the live field into Markdown, including marked Pinyin.
+		if (action in ['new-tab', 'save', 'close', 'toggle-sidebar', 'show-outline', 'review:show',
+			'review:track', 'toggle-directory', 'workspace-search', 'workspace-search-open']
+			|| action.starts_with(sidebar_tabs_id + ':component:') || action.starts_with(tabs_id + ':component:')
+			|| action.starts_with('appearance:') || action.starts_with('language:')) && visual_has_marked_text() {
+			return
+		}
+		if action.starts_with('inspector:') {
+			window.inspect_action(action.all_after('inspector:')) or { ui.alert(property_title(), err.msg()) }
+			return
+		}
+		if action=='commands' {
+			window.pick_command()
+			return
+		}
+		if action.starts_with('grid:') {
+			window.grid_action(action.all_after('grid:')) or {ui.alert(if window.preferences.chinese(){'表格'}else{'Table'},err.msg())}
+			return
+		}
+		if action.starts_with('style:') {
+			window.style_action(action.all_after('style:')) or {ui.alert(style_tab_title(),err.msg())}
+			return
+		}
+		if action.starts_with('structure:') {
+			window.structure_action(action.all_after('structure:')) or {ui.alert(structure_title(window.preferences.chinese()),err.msg())}
+			return
+		}
+		if action == 'ruler-paragraph' {
+			window.page_action('paper:paragraph') or { ui.alert(tr(.page_layout), err.msg()) }
+			return
+		}
+		if action.starts_with('paper:') {
+			window.page_action(action) or { ui.alert(tr(.page_layout), err.msg()) }
+			return
+		}
+		if action.starts_with('object:') {
+			window.edit_local_object(action) or { ui.alert(tr(.local_objects), err.msg()) }
+			return
+		}
 		if action == 'download-cli' {
 			if !ui.open_url('https://github.com/guweigang/vmarkdown/releases/latest#assets') {
 				ui.alert(tr(.download_cli), tr(.download_cli_failed))
@@ -184,11 +230,15 @@ fn on_action(action string) {
 		return
 	}
 	mut app := window.current()
+	$if macos {
+		if !app.read_only && (window.chapter_pointer(action) || app.handle_ruler(action) || app.handle_resize(action)) { return }
+	}
 	if window.handle_directory_resize(action) || app.handle_outline_resize(action)
 		|| window.handle_visual_pointer(action) {
 		return
 	}
 	if app.mode == .source && action == app.editor_text_id() {
+		if visual_has_marked_text(){return}
 		before := app.source
 		app.read_editor()
 		app.update_slash_edit(before, false)
@@ -310,7 +360,10 @@ fn on_action(action string) {
 			return
 		}
 		'selection:copy' {
-			if range := app.rendered_selection() {
+			if cells := app.table_axis_clipboard() {
+				ok := ui.set_clipboard_text(cells)
+				app.set_status(if ok { .copied } else { .copy_failed }, '')
+			} else if range := app.rendered_selection() {
 				ok := ui.set_clipboard_text(app.preview.doc.text[range.start..range.end])
 				app.set_status(if ok { .copied } else { .copy_failed }, '')
 			}
@@ -331,6 +384,16 @@ fn on_action(action string) {
 		'save' {
 			if app.mode == .edit {
 				app.capture_view()
+				$if macos {
+					if app.dirty() && !app.read_only {
+						zh := window.preferences.chinese()
+						app.update_doc_fields(zh) or {
+							// A damaged field must never prevent saving the user's text.
+							message := if zh { '自动更新已跳过，将按原文保存。' } else { 'Fields were left unchanged. Saving the current text.' }
+							ui.alert(structure_title(zh), message + '\n' + err.msg())
+						}
+					}
+				}
 			}
 			$if windows && desktop_native_document ? {
 				if app.mode == .source {
@@ -344,6 +407,7 @@ fn on_action(action string) {
 			} else if app.path.len > 0 && app.dirty() {
 				app.save_document() or { app.set_status(.save_failed, err.msg()) }
 			}
+			window.checkpoint_drafts({}, true)
 			if app.status == .saved && window.search.semantic_enabled
 				&& window.directory.relative_file(app.path) != none {
 				window.search.semantic_revision++
@@ -366,17 +430,17 @@ fn on_action(action string) {
 			window.cycle_tab(if action == 'tab-next' { 1 } else { -1 })
 			return
 		}
-		'edit', 'source', 'preview' {
-			mode := match action {
-				'edit' { DesktopMode.edit }
-				'source' { DesktopMode.source }
-				else { DesktopMode.preview }
-			}
+		'read-only' {
+			window.toggle_read_only()
+			return
+		}
+		'edit', 'source' {
+			mode := if action == 'source' && app.mode != .source { DesktopMode.source } else { DesktopMode.edit }
 			app.switch_mode(mode)
 			return
 		}
 		'back' {
-			if app.mode == .preview && app.returns.len > 0 {
+			if app.mode != .source && app.returns.len > 0 {
 				position := app.returns.pop()
 				app.set_source_caret(position.source)
 				app.visual.initialized = position.anchored
@@ -395,7 +459,7 @@ fn on_action(action string) {
 		else {
 			if action.starts_with('heading:') {
 				app.select_heading(action.all_after('heading:').int())
-			} else if app.mode == .preview {
+			} else if app.mode != .source {
 				if href := ui.text_view_link_from_action(preview_id, app.preview.doc, action) {
 					window.navigate_url(href)
 				}
@@ -410,14 +474,15 @@ fn on_action(action string) {
 	ui.refresh()
 }
 
-fn (mut app Desktop) navigate_anchor(url string) {
+fn (mut app Desktop) navigate_anchor(raw_url string) {
+	url:=publication_target(raw_url)
 	target := app.preview.anchors[url] or {
 		if url.starts_with('#') {
 			app.navigate_heading_fragment(url)
 		}
 		return
 	}
-	if url.starts_with('#fn-') {
+	if url.starts_with('#fn-') || url.starts_with(field_link) {
 		scroll := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
 		app.returns << ReferencePosition{
 			scroll_y:      scroll

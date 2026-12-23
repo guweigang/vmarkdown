@@ -235,3 +235,65 @@ fn test_review_reply_persists_under_its_parent_and_can_be_removed() {
 	assert snapshot.entries[1].replies == [answer]
 	assert os.read_file(path)! == source
 }
+
+fn test_review_proof_excludes_overlap_groups_and_missing_anchors() ! {
+	base := '中文🙂 abcdef end'
+	mut entries := []ReviewEntry{}
+	for i, word in ['end', 'ab', 'bcde', 'ef', '中文', '🙂'] {
+		entries << ReviewEntry{ id: i.str(), kind: .replacement, author: i.str(), anchor: anchor_for(base, word)!, replacement: if i == 0 {
+			''
+		} else {
+			'X'
+		} }
+	}
+	entries << ReviewEntry{ id: 'lost', kind: .replacement, anchor: anchor_for('other', 'other')!, replacement: 'lost' }
+	entries << ReviewEntry{ id: 'ignored', kind: .replacement, state: .rejected, anchor: anchor_for(base, 'abcdef')!, replacement: 'bad' }
+	proof := review_proof(base, entries)
+	assert proof.text == 'XX abcdef '
+	assert proof.omitted.len == 4
+	assert proof.omitted.all(it.id in ['1', '2', '3', 'lost'])
+	assert entries[0].state == .pending
+}
+
+fn test_review_filter_order_and_wrap() ! {
+	base := '一 二 三'
+	mut app := Desktop{ source: base }
+	app.review.section = .comments
+	for i, word in ['三', '一', '二'] {
+		app.review.entries << ReviewEntry{ id: word, author: if i == 1 { 'B' } else { 'A' }, anchor: anchor_for(base, word)! }
+	}
+	app.review.entries[2].resolved_by = 'A'
+	app.review.entries << ReviewEntry{ id: 'lost', anchor: anchor_for('旧', '旧')! }
+	rows := app.review_rows()
+	assert rows.map(it.entry.id) == ['一', '二', '三', 'lost']
+	assert next_review(rows, '一', false) or { panic('missing') } == '三'
+	assert next_review(rows, '一', true) or { panic('missing') } == '三'
+	assert next_review(rows, '三', false) or { panic('missing') } == '一'
+	app.review.filter = .done
+	assert app.review_rows().map(it.entry.id) == ['二']
+	app.review.filter = .open
+	app.review.author_filter = 'A'
+	assert app.review_rows().map(it.entry.id) == ['三']
+}
+
+fn test_review_resolve_reopen_detects_concurrent_reply() ! {
+	path := os.join_path(os.temp_dir(), 'vmd-resolution-' + os.getpid().str())
+	store := JsonReviewStore{}
+	defer { os.rm(store.path(path)) or {} }
+	entry := ReviewEntry{ id: 'thread', author: 'A', message: 'Hi', anchor: anchor_for('test', 'test')! }
+	store.save(path, ReviewSnapshot{ entries: [entry] })!
+	assert !os.read_file(store.path(path))!.contains('resolved_by')
+	add_review_reply(store, path, entry.id, ReviewReply{ id: 'reply', author: 'B', text: 'Hi 🙂' })!
+	if _ := resolve_thread(store, path, entry, 'A') {
+		assert false
+	}
+	current := store.load(path)!.entries[0]
+	resolve_thread(store, path, current, 'B')!
+	done := store.load(path)!.entries[0]
+	assert done.resolved_by == 'B'
+	if _ := add_review_reply(store, path, entry.id, ReviewReply{ id: '2', text: 'late' }) {
+		assert false
+	}
+	resolve_thread(store, path, done, '')!
+	assert store.load(path)!.entries[0] == current
+}

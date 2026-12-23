@@ -1,0 +1,58 @@
+--- a/core/ui.v
++++ b/core/ui.v
+@@ -453,6 +453,8 @@
+ 	children                  []Element
+ 	hidden                    bool
+ 	// Apply hidden once when an AppKit view takes ownership of its visibility.
+ 	native_manages_visibility bool
++	// Paints a view and its children without participating in AppKit hit tests.
++	native_pointer_passthrough bool
+ 	enabled                   bool = true
+ 	accessibility_role        string
+--- a/appkit/ui_macos_darwin.v
++++ b/appkit/ui_macos_darwin.v
+@@ -1039,6 +1039,11 @@
+ 		macos.add_method(cls, 'accessibilityPerformPress', voidptr(ui2_pointer_accessibility_press),
+ 			'B@:')
+ 		macos.add_method(cls, 'resetCursorRects', voidptr(ui2_pointer_reset_cursor_rects), 'v@:')
++		macos.register_class_pair(cls)
++	}
++	if macos.get_class('UI2PassiveView') == unsafe { nil } {
++		cls := macos.allocate_class_pair(macos.get_class('UI2FlippedView'), 'UI2PassiveView')
++		macos.add_method(cls, 'hitTest:', voidptr(ui2_passive_hit_test), '@@:{CGPoint=dd}')
+ 		macos.register_class_pair(cls)
+ 	}
+ 	if macos.get_class('UI2PointerChildView') == unsafe { nil } {
+@@ -1562,7 +1567,7 @@
+ 			native_nil_view()
+ 		}
+ 		.view, .opengl {
+-			native_new_view(element_rect(el.frame), el.box, element_interactive(el))
++			native_new_view(element_rect(el.frame), el.box, element_interactive(el), el.native_pointer_passthrough)
+ 		}
+ 		.scroll {
+ 			native_new_scroll(element_rect(el.frame), el.box, el.persistent_scrollbars,
+@@ -2358,8 +2363,10 @@
+ 	return native
+ }
+ 
+-fn native_new_view(frame NativeRect, box BoxStyle, interactive bool) NativeView {
+-	class_name := if interactive {
++fn native_new_view(frame NativeRect, box BoxStyle, interactive bool, passthrough ...bool) NativeView {
++	class_name := if passthrough[0] or { false } {
++		'UI2PassiveView'
++	} else if interactive {
+ 		'UI2PointerView'
+ 	} else if macos.get_class('UI2PointerChildView') == unsafe { nil } {
+ 		'UI2FlippedView'
+@@ -3586,6 +3593,10 @@
+ fn native_text_style_font(style TextStyle) NativeView {
+ 	base := macos.Id(native_font(style.size, style.bold, style.italic))
+ 	return NativeView(native_font_with_family(base, style.font_family, style.size))
++}
++
++fn ui2_passive_hit_test(_self voidptr, _cmd voidptr, _point C.macos_point) voidptr {
++	return unsafe { nil }
+ }
+ 
+ @[export: 'ui2_view_is_flipped']

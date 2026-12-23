@@ -22,17 +22,22 @@ fn (kind ReviewKind) section() ReviewSection {
 
 struct ReviewPane {
 mut:
-	section      ReviewSection
-	selected_id  string
-	hovered_card string
-	loaded       bool
-	entries      []ReviewEntry
-	target       ?ui.TextViewRange
-	tracking     bool
-	author       string
-	projection   ?ReviewProjection
-	edit_history ReviewEditHistory
-	draft        ?ReviewDraft
+	decisions     DecisionHistory
+	simple        bool
+	filter        ReviewFilter
+	author_filter string
+	expanded      string
+	section       ReviewSection
+	selected_id   string
+	hovered_card  string
+	loaded        bool
+	entries       []ReviewEntry
+	target        ?ui.TextViewRange
+	tracking      bool
+	author        string
+	projection    ?ReviewProjection
+	edit_history  ReviewEditHistory
+	draft         ?ReviewDraft
 }
 
 fn (app &Desktop) review_selection(kind ReviewKind) !ui.TextViewRange {
@@ -116,6 +121,7 @@ fn (mut window DesktopWindow) review_action(action string) bool {
 	if !action.starts_with('review:') {
 		return false
 	}
+	if window.current().read_only && !review_view_action(action) { return true }
 	if action == 'review:author' {
 		$if macos {
 			if name := review_prompt(tr(.review_author), '', window.author_name()) {
@@ -125,6 +131,10 @@ fn (mut window DesktopWindow) review_action(action string) bool {
 		return true
 	}
 	mut app := window.current()
+	if action == 'review:show' {
+		window.show_review_tab(mut app)
+		return true
+	}
 	if action.starts_with('review:section:') {
 		section := match action.all_after('review:section:') {
 			'comments' { ReviewSection.comments }
@@ -144,7 +154,38 @@ fn (mut window DesktopWindow) review_action(action string) bool {
 		ui.alert(tr(.review_title), tr(.review_save_first))
 		return true
 	}
+	if action in ['review:next', 'review:previous'] {
+		if id := next_review(app.review_rows(), app.review.selected_id, action == 'review:previous') {
+			window.perform_review_action(mut app, 'review:locate:' + id) or {
+				ui.alert(tr(.review_title), err.msg())
+				return true
+			}
+			app.select_review_section(app.review.section)
+			reveal_review_view('review-card:' + id)
+		}
+		return true
+	}
+	if action == 'review:reset-filter' {
+		app.review.clear_filters()
+		ui.scroll_to_offset(review_scroll_id, 0)
+		ui.refresh()
+		return true
+	}
+	if action.starts_with('review:expand:') {
+		id := action.all_after('review:expand:')
+		app.review.expanded = if app.review.expanded == id { '' } else { id }
+		ui.refresh()
+		return true
+	}
+	$if macos {
+		if action in ['review:display', 'review:filter', 'review:original', 'review:final', 'review:all',
+			'review:simple'] {
+			window.review_options(mut app, action) or { ui.alert(tr(.review_title), err.msg()) }
+			return true
+		}
+	}
 	if action == 'review:track' {
+		if visual_has_marked_text() { return true }
 		app.capture_view()
 		if !app.review.tracking && app.dirty() {
 			ui.alert(tr(.review_title), tr(.review_save_first))
@@ -181,6 +222,9 @@ fn (mut window DesktopWindow) review_action(action string) bool {
 		}
 	}
 	window.perform_review_action(mut app, action) or {
+		$if desktop_ui_test ? {
+			eprintln('Review action ${action} failed: ${err.msg()}')
+		}
 		ui.alert(tr(.review_title), err.msg())
 	}
 	ui.refresh()
@@ -198,6 +242,13 @@ fn (mut app Desktop) select_review_section(section ReviewSection) {
 }
 
 fn (mut window DesktopWindow) perform_review_action(mut app Desktop, action string) ! {
+	if app.read_only && !review_view_action(action) { return error(tr(.read_only_mode)) }
+	$if macos {
+		if action in ['review:batch', 'review:undo-decision', 'review:redo-decision'] || action.starts_with('review:accept:') || action.starts_with('review:reject:') || action.starts_with('review:reanchor:') {
+			window.manage_decision(mut app, action)!
+			return
+		}
+	}
 	store := window.review_store
 	mut accepted := ?vmarkdown.MarkdownFile(none)
 
@@ -218,6 +269,19 @@ fn (mut window DesktopWindow) perform_review_action(mut app Desktop, action stri
 			if original.text != app.original.text {
 				accepted = original
 			}
+		}
+	} else if action.starts_with('review:resolve:') || action.starts_with('review:reopen:') {
+		id := action.all_after_last(':')
+		if draft := app.review.draft {
+			if draft.entry_id == id { return error(tr(.review_draft_pending)) }
+		}
+		entry := app.review.entries[review_index(app.review.entries, id)!]
+		author := if action.starts_with('review:resolve:') { window.author_name() } else { '' }
+		resolve_thread(store, app.path, entry, author)!
+		app.review.expanded = ''
+		if app.review.selected_id == id {
+			app.review.target = none
+			app.review.selected_id = ''
 		}
 	} else if action.starts_with('review:delete-reply:') {
 		pair := action.all_after('review:delete-reply:')
@@ -249,7 +313,7 @@ fn (mut window DesktopWindow) perform_review_action(mut app Desktop, action stri
 		accepted = vmarkdown.read_markdown_file(app.path)!
 	} else if action.starts_with('review:locate:') {
 		id := action.all_after('review:locate:')
-		if app.dirty() {
+		if app.dirty() && !app.read_only {
 			return error(tr(.review_save_first))
 		}
 		snapshot := store.load(app.path)!
@@ -257,6 +321,7 @@ fn (mut window DesktopWindow) perform_review_action(mut app Desktop, action stri
 		range := app.review_entry_range(entry) or { return error(tr(.review_unlocated)) }
 		app.review.selected_id = id
 		app.show_review_target(range)
+		ui.refresh()
 		return
 	}
 	window.load_review_entries(mut app)!
@@ -330,6 +395,10 @@ fn (window &DesktopWindow) add_review_mark(mut app Desktop, kind ReviewKind) ! {
 
 fn (window &DesktopWindow) load_review_entries(mut app Desktop) ! {
 	mut snapshot := window.review_store.load(app.path)!
+	if snapshot.staged {
+		window.review_store.save(app.path, snapshot)!
+		snapshot = window.review_store.load(app.path)!
+	}
 	if snapshot.entries.any(it.state == .applying) {
 		snapshot = recover_review(window.review_store, app.path, vmarkdown.read_markdown_file(app.path)!.text)!
 	}
@@ -480,16 +549,32 @@ fn review_replacement_caption(entry ReviewEntry) (string, string) {
 fn review_card_actions(entry ReviewEntry, can_accept bool, width f64, y f64, theme ui.ComponentTheme) []ui.Element {
 	mut actions := []ui.Element{}
 	gap := 4.0
-	button_width := if can_accept {
+	button_width := if can_accept || entry.kind == .comment {
 		math.min(58.0, math.max(0, (width - 24 - 2 * gap) / 3))
 	} else {
 		58.0
 	}
 	size := if button_width < 45 { 11.0 } else { 12.0 }
-	if !entry.kind.is_mark() {
+	if !entry.kind.is_mark() && entry.resolved_by == '' {
 		actions << ui.button('review:reply:${entry.id}', tr(.review_reply),
 			ui.rect(8, y, button_width, 26), ui.BoxStyle{ transparent: true },
 			ui.TextStyle{ size: size, color: theme.muted_foreground })
+	}
+	if entry.kind == .comment {
+		done := entry.resolved_by != ''
+		cmd := if done { 'reopen' } else { 'resolve' }
+		title := tr(if done { .review_reopen } else { .review_resolve })
+		caption := if button_width < 48 {
+			if done { '↺' } else { '✓' }
+		} else {
+			title
+		}
+		if done {
+			actions << review_tool('review:expand:' + entry.id, '… ' + entry.replies.len.str(), tr(.review_reply),
+				ui.rect(8, y, button_width, 26), theme, false)
+		}
+		actions << review_tool('review:' + cmd + ':' + entry.id, caption, title,
+			ui.rect((width - button_width) / 2, y, button_width, 26), theme, true)
 	}
 	if entry.state != .applying {
 		reject := entry.kind == .replacement && entry.state == .pending
@@ -508,6 +593,8 @@ fn review_card_actions(entry ReviewEntry, can_accept bool, width f64, y f64, the
 			palette := windows_review_palette(desktop_is_dark())
 			actions << windows_surface_button(button,
 				windows_panel_box(theme.primary, theme.primary, 4), palette.accent_fg, true)
+		} $else $if macos {
+			actions << primary_action_button(button, theme)
 		} $else {
 			actions << if button_width >= 48 { ui.with_native_style(button) } else { button }
 		}
@@ -580,18 +667,25 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 			y += composer.frame.height + 8
 		}
 	}
-	for entry in app.review.entries {
-		if entry.kind.section() != app.review.section {
-			continue
-		}
-		located := app.review_entry_range(entry) != none
+	visible := app.review_rows()
+	for row in visible {
+		entry := row.entry
+		located := row.position != max_int
 		can_locate := located && entry.state == .pending
 		state := match entry.state {
 			.accepted { tr(.review_accepted) }
 			.rejected { tr(.review_rejected) }
 			.applying { tr(.review_conflict) }
 			.pending {
-				if located { '' } else { tr(.review_unlocated) }
+				if entry.resolved_by != '' {
+					tr(.review_resolved) + ' · ' + entry.resolved_by
+				} else if row.overlap {
+					tr(.revision_overlap)
+				} else if located {
+					''
+				} else {
+					tr(.review_unlocated)
+				}
 			}
 		}
 		title := tr(match entry.kind {
@@ -655,7 +749,9 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 				content_y += body.frame.height + 2
 			}
 		}
+		collapsed := entry.resolved_by != '' && app.review.expanded != entry.id
 		for reply in entry.replies {
+			if collapsed { break }
 			content_y += 9
 			children << ui.label('', reply.author, ui.rect(23, content_y, row_width - 61, reply_height),
 				ui.TextStyle{ size: 11, bold: true, color: theme.muted_foreground })
@@ -671,6 +767,12 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 				accessibility_label: tr(.review_delete_reply)
 			}, tr(.review_delete_reply))
 			content_y += reply_height + body.frame.height
+		}
+		$if macos {
+			if entry.kind == .replacement && entry.state == .pending && (!located || row.overlap) {
+				children << review_tool('review:reanchor:' + entry.id, tr(.revision_reanchor), tr(.revision_reanchor), ui.rect(10, content_y + 5, row_width - 20, 25), theme, true)
+				content_y += 30
+			}
 		}
 		children << review_card_actions(entry, can_locate && entry.kind == .replacement, row_width,
 			content_y + 7, theme)
@@ -767,17 +869,29 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 		y += card_height + 10
 	}
 	if rows.len == 0 {
+		if app.review.filter != .all || app.review.author_filter != '' {
+			rows << review_tool('review:reset-filter', tr(.review_reset_filter), tr(.review_reset_filter), ui.rect(8, 40, width - 16, 26), theme, true)
+		}
 		empty := match app.review.section {
 			.revisions { UiText.review_empty_revisions }
 			.comments { UiText.review_empty_comments }
 			.marks { UiText.review_empty_marks }
 		}
-		rows << ui.label('', tr(empty), ui.rect(12, 10, width - 24, 22),
+		rows << ui.label('', if rows.len > 0 { tr(.review_no_match) } else { tr(empty) }, ui.rect(12, 10, width - 24, 22),
 			ui.TextStyle{ size: 12, color: theme.muted_foreground })
 	}
 	window := unsafe { desktop }
 	config := review_section_tabs(width, app.review.section, theme, window.preferences.chinese())
 	mut controls := []ui.Element{cap: config.items.len + 1}
+	$if macos {
+		// Keep the review modes within the pane's own segmented track.
+		track := ui.rect(config.frame.x - 2, config.frame.y - 2, config.frame.width + 4,
+			config.frame.height + 4)
+		controls << ui.view('review-section-track', track, ui.BoxStyle{
+			bg:     theme.background
+			radius: track.height / 2
+		}, [])
+	}
 	if layout := ui.tab_bar_layout(config) {
 		for i, tab in layout.tabs {
 			item := config.items[i]
@@ -811,7 +925,15 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 			}
 		}
 	}
-	list_y := config.frame.y + config.frame.height + 7
+	mut list_y := config.frame.y + config.frame.height + 5
+	$if macos {
+		controls << app.review_tools(visible, width, list_y, theme, window.preferences.chinese())
+		list_y += review_tools_height
+		if app.review.section == .revisions {
+			controls << app.decision_tools(width, list_y, theme)
+			list_y += 38
+		}
+	}
 	controls << ui.scroll(review_scroll_id, ui.rect(0, list_y, width, math.max(0, height - list_y)),
 		theme.muted, rows)
 	return ui.view('review-content', ui.rect(0, 0, width, height), ui.BoxStyle{ transparent: true }, controls)
@@ -835,7 +957,8 @@ fn review_section_tabs(width f64, selected ReviewSection, theme ui.ComponentThem
 	}
 	config := ui.TabBarConfig{
 		id:                  'review-sections'
-		frame:               ui.rect(10, 2, math.max(0, width - 20), ui.tab_bar_height(.pill, .small))
+		frame:               ui.rect(10, $if macos { 6.0 } $else { 2.0 },
+			math.max(0, width - 20), ui.tab_bar_height(.pill, .small))
 		state:               ui.TabBarState{ selected: selected.str() }
 		items:               items
 		variant:             .pill

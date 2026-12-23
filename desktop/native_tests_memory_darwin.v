@@ -62,6 +62,8 @@ $if desktop_ui_test ? {
 			return
 		}
 		if probe.step == memory_test_tabs {
+			assert window.documents.len == memory_test_tabs + 1
+			assert window.documents.filter(!it.preview_suspended).len <= desktop_warm_previews + 1
 			sample_native_memory('open-${probe.round}', !probe.idle)
 			probe.step++
 			wait_native_memory_sample(probe.idle)
@@ -97,6 +99,7 @@ $if desktop_ui_test ? {
 		}
 		probe.round++
 		if probe.round == probe.rounds {
+			println('PASS: ${probe.rounds} rounds of ${memory_test_tabs} tabs, preview eviction, restoration and close.')
 			ui.quit()
 			return
 		}

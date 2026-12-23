@@ -81,12 +81,24 @@ fn (mut app Desktop) trim_document_views(drop_preview bool) {
 	app.mermaid_images = map[int]ui.TextViewImage{}
 	app.images = map[string]ui.TextViewImage{}
 	app.table_regions = []
+	app.table_insertions = []
+	app.table_insert_hover = ''
 	app.table_menu = none
 	app.slash_menu = none
 	if app.reader_pages.pages.len > 0 && app.preview_y > 0 {
 		app.suspended_read_position = app.reader_pages.anchor(app.preview_y)
 	}
 	app.reader_pages = ReaderPages{}
+	// Geometry and pending gestures belong to the detached native view.
+	app.sheets = SheetLayout{}
+	app.visual.metrics = VisualFieldMetrics{}
+	app.visual.native_selection_active = false
+	app.visual.native_line_stable = false
+	app.mode_focus_pending = none
+	app.ruler_drag = none
+	app.chapter_drag = none
+	app.object_drag = none
+	app.table_hover = -1
 	if !drop_preview || app.preview_suspended || app.id == '' {
 		return
 	}

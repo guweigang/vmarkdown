@@ -41,7 +41,7 @@ fn test_right_sidebar_switches_content_independently_of_document_tabs() {
 	mut first := window.current()
 	theme := desktop_theme()
 	default_tabs := first.sidebar_config(250, theme)
-	assert default_tabs.items.map(it.id) == ['outline', 'review']
+	assert default_tabs.items.map(it.id) == $if macos {['outline','review','styles','properties']} $else {['outline','review']}
 	assert default_tabs.state.selected == 'outline'
 	assert first.sidebar(720, 250, 580, theme).children[0].children[0].id == outline_scroll_id
 	first.sidebar_tab = .review
@@ -52,14 +52,14 @@ fn test_right_sidebar_switches_content_independently_of_document_tabs() {
 	assert first.sidebar_config(250, theme).state.selected == 'review'
 }
 
-fn test_sidebar_keeps_both_tabs_visible_at_minimum_width() {
+fn test_sidebar_keeps_all_tabs_visible_at_minimum_width() {
 	app := Desktop{}
 	theme := desktop_theme()
 	for width in int(outline_min_width) .. 281 {
 		config := app.sidebar_config(width, theme)
 		layout := ui.tab_bar_layout(config) or { panic(err) }
 		assert !layout.scrolls
-		assert config.items.map(it.accessibility_label) == [tr(.outline), tr(.review_title)]
+		assert config.items.map(it.accessibility_label) == $if macos {[tr(.outline),tr(.review_title),style_tab_title(),property_title()]} $else {[tr(.outline),tr(.review_title)]}
 	}
 }
 
@@ -78,7 +78,7 @@ fn test_document_shortcuts_use_the_platform_modifier_and_enabled_menu_actions() 
 	assert document_menu_key(menus, ui.KeyEvent{ ...primary, code: .o })? == 'open'
 	assert document_menu_key(menus, ui.KeyEvent{ ...primary, code: .o, shift: true })? == 'open-directory'
 	assert document_menu_key(menus, ui.KeyEvent{ ...primary, code: .s })? == 'save'
-	assert document_menu_key(menus, ui.KeyEvent{ ...primary, code: ._2 })? == 'preview'
+	assert document_menu_key(menus, ui.KeyEvent{ ...primary, code: ._2 })? == 'read-only'
 	assert document_menu_key(menus, ui.KeyEvent{ ...primary, code: ._3 })? == 'source'
 	assert document_menu_key(menus, ui.KeyEvent{ code: .tab, ctrl: true })? == 'tab-next'
 	assert document_menu_key(menus, ui.KeyEvent{ code: .tab, ctrl: true, shift: true })? == 'tab-previous'
@@ -124,5 +124,31 @@ $if windows {
 		assert new_tab.frame.y == search.frame.y
 		assert new_tab.frame.y + new_tab.frame.height <= header_height
 		assert new_tab.frame.x + new_tab.frame.width < search.frame.x
+	}
+}
+
+fn test_macos_defaults_do_not_open_as_documents() {
+	$if macos {
+		assert macos_document_paths(['-DesktopAppearance', 'dark', 'one.md', '-DesktopLanguage',
+			'chinese', 'light', 'two.md']) == ['one.md', 'light', 'two.md']
+		assert macos_document_paths(['-DesktopAppearance', 'light']) == []
+	}
+}
+
+fn test_mac_primary_actions_use_template_blue_in_both_appearances() {
+	$if macos {
+		for dark in [false, true] {
+			theme := ui.component_theme_default_set().theme(dark)
+			frame := ui.rect(0, 0, 100, 30)
+			for id in ['plugin-studio:run', 'plugin-studio:apply', 'settings-close'] {
+				button := semantic_settings_button(id, 'Run', frame, true, true, theme)
+				assert button.box.bg == 0x007aff && button.text_style.color == 0xffffff
+				assert button.enabled && button.id == id && button.frame == frame
+			}
+			secondary := semantic_settings_button('cancel', 'Cancel', frame, false, true, theme)
+			assert secondary.box.bg == theme.background && secondary.text_style.color == theme.foreground
+			busy := semantic_settings_button('plugin-studio:run', 'Running', frame, true, false, theme)
+			assert !busy.enabled && busy.box.bg == theme.border
+		}
 	}
 }

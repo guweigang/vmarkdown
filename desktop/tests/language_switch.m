@@ -59,12 +59,14 @@ static bool vmd_test_about_contents(void *handle, const char *version, const cha
         return false;
     }
     NSImageView *logo = (NSImageView *)vmd_test_view(page, @"about-logo");
+    NSButton *back = (NSButton *)vmd_test_view(page, @"about-back");
     NSTextField *product = (NSTextField *)vmd_test_view(page, @"about-wordmark");
     NSTextField *build = (NSTextField *)vmd_test_view(page, @"about-version");
     NSTextField *release = (NSTextField *)vmd_test_view(page, @"about-release");
     NSTextField *powered = (NSTextField *)vmd_test_view(page, @"about-powered");
     NSTextField *copyright = (NSTextField *)vmd_test_view(page, @"about-copyright");
     BOOL valid = [logo isKindOfClass:NSImageView.class] && logo.image.isValid
+        && [back isKindOfClass:NSButton.class] && back.image.isValid && back.imagePosition == NSImageLeft
         && [product.stringValue isEqualToString:@"VMarkdown"]
         && [build.stringValue isEqualToString:[NSString stringWithUTF8String:version]]
         && (*date ? [release.stringValue isEqualToString:[NSString stringWithUTF8String:date]] : release == nil)
@@ -124,50 +126,58 @@ static bool vmd_test_mode_labels(void *handle, bool english) {
     NSWindow *window = handle;
     NSView *modes = vmd_test_view(window.contentView, @"modes");
     NSMenu *menu = vmd_test_menu(english ? @"View" : @"视图");
-    NSArray<NSString *> *labels = english ? @[@"Edit", @"Read", @"Source"] : @[@"编辑", @"浏览", @"源码"];
-    NSArray<NSString *> *actions = @[@"edit", @"preview", @"source"];
-    // AppKit can insert system items in the View menu. Check the relative
-    // order of VMD's three commands among those items.
-    NSInteger previous = -1;
-    for (NSUInteger i = 0; i < labels.count; i++) {
-        NSView *view = vmd_test_view(modes, actions[i]);
-        NSString *footerTitle = [view isKindOfClass:[NSButton class]]
-            ? [(NSButton *)view attributedTitle].string : nil;
-        NSInteger position = [menu indexOfItemWithTitle:labels[i]];
-        if (![footerTitle isEqualToString:labels[i]] || !menu || position <= previous) {
-            fprintf(stderr, "Expected %s in the footer and View menu (footer: %s, menu index: %ld).\n",
-                    labels[i].UTF8String, footerTitle ? footerTitle.UTF8String : "<missing>", (long)position);
-            return false;
-        }
-        previous = position;
-    }
-    NSMenuItem *read = [menu itemWithTitle:labels[1]];
-    return [read.keyEquivalent isEqualToString:@"2"] &&
-        read.keyEquivalentModifierMask == NSEventModifierFlagCommand;
+    NSString *readTitle = english ? @"Read Only" : @"只读";
+    NSString *sourceTitle = english ? @"Source" : @"源码";
+    NSView *control = vmd_test_view(modes, @"read-only");
+    NSMenuItem *read = [menu itemWithTitle:readTitle];
+    NSMenuItem *source = [menu itemWithTitle:sourceTitle];
+    return [control.accessibilityLabel isEqualToString:readTitle]
+        && !vmd_test_view(modes, @"source") && !vmd_test_view(modes, @"preview")
+        && ![menu itemWithTitle:english ? @"Read" : @"浏览"]
+        && [read.keyEquivalent isEqualToString:@"2"]
+        && [source.keyEquivalent isEqualToString:@"3"]
+        && read.keyEquivalentModifierMask == NSEventModifierFlagCommand;
 }
 
 static bool vmd_test_click_studio_button(void *handle, const char *action) {
     NSWindow *window = handle;
     NSView *view = vmd_test_view(window.contentView, [NSString stringWithUTF8String:action]);
-    if (![view isKindOfClass:NSButton.class] || ![(NSButton *)view isEnabled]) return false;
-    [(NSButton *)view performClick:nil];
-    return true;
+    if ([view isKindOfClass:NSButton.class]) {
+        if (![(NSButton *)view isEnabled]) return false;
+        [(NSButton *)view performClick:nil];
+        return true;
+    }
+    return view && [view accessibilityPerformPress];
 }
 
 static bool vmd_test_click_mode(void *handle, const char *mode) {
     NSWindow *window = handle;
     [window makeKeyAndOrderFront:nil];
-    NSView *modes = vmd_test_view(window.contentView, @"modes");
-    NSView *view = vmd_test_view(modes, [NSString stringWithUTF8String:mode]);
-    if (![view isKindOfClass:[NSButton class]]) {
-        return false;
+    NSMenu *menu = vmd_test_menu(@"View") ?: vmd_test_menu(@"视图");
+    NSString *shortcut = strcmp(mode, "source") == 0 ? @"3" :
+        strcmp(mode, "preview") == 0 ? @"2" : @"1";
+    for (NSMenuItem *item in menu.itemArray) {
+        if (![item.keyEquivalent isEqualToString:shortcut] || !item.enabled) continue;
+        if (item.state != NSControlStateValueOn || [shortcut isEqualToString:@"1"]) {
+            [menu performActionForItemAtIndex:[menu indexOfItem:item]];
+        }
+        if ([shortcut isEqualToString:@"1"]) {
+            NSMenu *updated = vmd_test_menu(@"View") ?: vmd_test_menu(@"视图");
+            for (NSMenuItem *entry in updated.itemArray) {
+                if ([entry.keyEquivalent isEqualToString:@"2"] && entry.state == NSControlStateValueOn) {
+                    [updated performActionForItemAtIndex:[updated indexOfItem:entry]];
+                    break;
+                }
+            }
+        }
+        return true;
     }
-    [(NSButton *)view performClick:nil];
-    return true;
+    return false;
 }
 
 static void vmd_test_press_command_key(void *handle, const char *keyText, unsigned short keyCode, bool shift) {
     NSWindow *window = handle;
+    if (!NSApp.isActive) [NSApp activateIgnoringOtherApps:YES];
     [window makeKeyAndOrderFront:nil];
     NSString *characters = [NSString stringWithUTF8String:keyText];
     NSEvent *key = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
@@ -180,4 +190,180 @@ static void vmd_test_press_command_key(void *handle, const char *keyText, unsign
 
 static void vmd_test_press_command(void *handle, const char *keyText, unsigned short keyCode) {
     vmd_test_press_command_key(handle, keyText, keyCode, false);
+}
+
+static bool vmd_test_macro_shortcut(int digit) {
+    NSString *key = @(digit).stringValue;
+    NSWindow *window = NSApp.keyWindow;
+    NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption
+        timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
+        context:nil characters:key charactersIgnoringModifiers:key isARepeat:NO keyCode:digit == 3 ? 20 : 21];
+    return [NSApp.mainMenu performKeyEquivalent:event];
+}
+
+static void vmd_test_review_proof(void) {
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.15 repeats:NO block:^(NSTimer *unused) {
+        NSView *view = NSApp.modalWindow.contentView;
+        NSTextView *text = (NSTextView *)vmd_test_view(view,@"proof-text");
+        NSSegmentedControl *mode = (NSSegmentedControl *)vmd_test_view(view,@"proof-mode");
+        NSCAssert(text && !text.editable && mode.selectedSegment==1,@"Missing final preview");
+        [(NSButton *)vmd_test_view(view,@"proof-markdown") performClick:nil];
+        NSCAssert([text.string isEqual:@"Keep . New\n"],@"Final text");
+        mode.selectedSegment = 0;
+        [mode sendAction:mode.action to:mode.target];
+        NSCAssert([text.string isEqual:@"Keep .\n"],@"Original text");
+        [(NSButton *)vmd_test_view(view,@"proof-close") performClick:nil];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+}
+
+static void vmd_test_card_press(void *handle) {
+    NSWindow *window = handle;
+    NSView *card = vmd_test_view(window.contentView,@"review-card:talk");
+    NSCAssert(card,@"Missing discussion card");
+    NSPoint point = [card convertPoint:NSMakePoint(36,NSMidY(card.bounds)) toView:nil];
+    for (NSInteger up = 0; up<2; up++) {
+        NSEvent *event = [NSEvent mouseEventWithType:up ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown
+            location:point modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime + up*0.01
+            windowNumber:window.windowNumber context:nil eventNumber:up+1 clickCount:1 pressure:up ? 0 : 1];
+        [NSApp sendEvent:event];
+    }
+}
+
+static void vmd_test_decisions(int mode) {
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.12 repeats:NO block:^(NSTimer *unused) {
+        NSView *root = NSApp.modalWindow.contentView;
+        if (mode==3) {
+            NSTextView *text = (NSTextView *)vmd_test_view(root,@"relocate-details");
+            NSCAssert([text.string containsString:@"Gone"] && [text.string containsString:@"Keep"],@"Missing quote or target");
+            [NSApp stopModalWithCode:NSAlertFirstButtonReturn];
+            return;
+        }
+        NSTableView *rows = (NSTableView *)vmd_test_view(root,@"macro-rows");
+        NSCAssert(rows.numberOfRows==3,@"Filter should list three pending changes");
+        NSButton *apply = (NSButton *)vmd_test_view(root,@"decision-commit");
+        NSButton *toggle = (NSButton *)vmd_test_view(root,@"decision-toggle");
+        NSTextView *before = (NSTextView *)vmd_test_view(root,@"decision-before");
+        NSCAssert(before.string.length && [apply.title containsString:@"2"],@"Conflict should be excluded");
+        if (mode==0) {
+            [toggle performClick:nil];
+            NSCAssert([apply.title containsString:@"1"],@"Expected one remaining change");
+            [(NSButton *)vmd_test_view(root,@"decision-none") performClick:nil];
+            NSCAssert(!apply.enabled,@"No selection must disable commit");
+            [(NSButton *)vmd_test_view(root,@"decision-all") performClick:nil];
+            NSCAssert(apply.enabled && [apply.title containsString:@"2"],@"Select all cannot include conflicts");
+            [(NSButton *)vmd_test_view(root,@"decision-cancel") performClick:nil];
+            return;
+        }
+        if (mode==2) {
+            NSSegmentedControl *filter = (NSSegmentedControl *)vmd_test_view(root,@"decision-mode");
+            filter.selectedSegment=1;
+            [filter sendAction:filter.action to:filter.target];
+            NSCAssert([apply.title containsString:@"3"],@"Reject should include missing targets");
+        }
+        [apply performClick:nil];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+}
+
+#import "../formula_preview_darwin.h"
+#import "../paste_darwin.h"
+
+static void vmd_test_edit_object(int mode) {
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.12 repeats:NO block:^(NSTimer *unused) {
+        NSView *root = NSApp.modalWindow.contentView;
+        NSPopUpButton *picker = (NSPopUpButton *)vmd_test_view(root,@"object-picker");
+        if (mode==0) {
+            VMDMathReader *reader = [[[VMDMathReader alloc] init] autorelease];
+            NSString *valid = [reader parse:@"\\frac{x_1^2}{\\sqrt{y}}"];
+            NSCAssert([valid containsString:@"<mfrac>"] && [valid containsString:@"<msqrt>"] &&
+                [valid containsString:@"<msubsup>"],@"Missing math structure");
+            NSCAssert(![reader parse:@"\\frac{x}{"] && ![reader parse:@"\\unknown"],@"Invalid formula accepted");
+            NSCAssert([[reader parse:@"<"] containsString:@"&lt;"],@"Unescaped markup");
+        }
+        NSCAssert(picker.numberOfItems==3,@"Missing object");
+        [picker selectItemAtIndex:mode%3];
+        [picker sendAction:picker.action to:picker.target];
+        if (mode==1) {
+            NSSlider *width = (NSSlider *)vmd_test_view(root,@"object-width");
+            width.intValue = 280;
+            [width sendAction:width.action to:width.target];
+            [(NSButton *)vmd_test_view(root,@"object-center") performClick:nil];
+        } else {
+            NSTextView *body = (NSTextView *)vmd_test_view(root,@"object-body");
+            NSCAssert([body isKindOfClass:NSTextView.class],@"Missing local editor");
+            if (mode==0) NSCAssert(!vmd_test_view(root,@"formula-preview").hidden && vmd_test_view(root,@"formula-preview"),@"Missing preview");
+            body.string = mode==2 ? @"println(42)" : @"y+1";
+        }
+        [(NSButton *)vmd_test_view(root,mode==3 ? @"object-cancel" : @"object-save") performClick:nil];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+}
+
+static bool vmd_test_grip_motion_from(void *handle, const char *identifier, int delta, int dy, bool edge) {
+    NSWindow *window = handle;
+    NSView *content = window.contentView;
+    NSView *grip = vmd_test_view(content,@(identifier));
+    if (!grip) return false;
+    NSRect bounds = grip.bounds;
+    NSPoint start = NSMakePoint(7,8);
+    if (edge) {
+        if (NSWidth(bounds) < 22) return false;
+        start = NSMakePoint(NSMinX(bounds)+2,NSMidY(bounds));
+        NSView *hit = [content hitTest:[grip convertPoint:start toView:content.superview]];
+        if (hit != grip && ![hit isDescendantOf:grip]) return false;
+        // The expanded area must stop before the nearby cell content.
+        NSPoint outside = dy != 0 ? NSMakePoint(NSMaxX(bounds)+4,NSMidY(bounds)) :
+            NSMakePoint(NSMidX(bounds),grip.isFlipped ? NSMaxY(bounds)+4 : NSMinY(bounds)-4);
+        hit = [content hitTest:[grip convertPoint:outside toView:content.superview]];
+        if (hit == grip || [hit isDescendantOf:grip]) return false;
+    }
+    NSPoint point = [grip convertPoint:start toView:nil];
+    NSEventType types[] = {NSEventTypeLeftMouseDown,NSEventTypeLeftMouseDragged,NSEventTypeLeftMouseUp};
+    for (int i=0;i<3;i++) {
+        grip = vmd_test_view(window.contentView,@(identifier));
+        if (!grip) return false;
+        NSEvent *event = [NSEvent mouseEventWithType:types[i] location:NSMakePoint(point.x+(i?delta:0),point.y-(i?dy:0))
+            modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
+            context:nil eventNumber:i clickCount:1 pressure:1];
+        if (i==0) [grip mouseDown:event];
+        else if (i==1) [grip mouseDragged:event];
+        else [grip mouseUp:event];
+    }
+    return true;
+}
+
+static bool vmd_test_grip_motion(void *handle, const char *identifier, int delta, int dy) {
+    return vmd_test_grip_motion_from(handle, identifier, delta, dy, false);
+}
+
+static bool vmd_test_grip_edge_motion(void *handle, const char *identifier, int delta, int dy) {
+    return vmd_test_grip_motion_from(handle, identifier, delta, dy, true);
+}
+
+static bool vmd_test_drag_grip(void *handle, const char *identifier, int delta) {
+    return vmd_test_grip_motion(handle,identifier,delta,0);
+}
+
+static void vmd_test_structure_sheet(bool reference) {
+    NSTimer *timer=[NSTimer timerWithTimeInterval:0.15 repeats:NO block:^(NSTimer *unused) {
+        NSView *root=NSApp.modalWindow.contentView;
+        if (reference) {
+            NSPopUpButton *picker=(NSPopUpButton *)vmd_test_view(root,@"structure-target");
+            NSCAssert(picker.numberOfItems>=3,@"Missing references");
+            [picker selectItemAtIndex:0];
+        } else {
+            NSTextField *input=(NSTextField *)vmd_test_view(root,@"structure-text");
+            NSCAssert(input,@"Missing text input");
+            input.stringValue=@"示例内容";
+        }
+        [NSApp stopModalWithCode:NSAlertFirstButtonReturn];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+}
+
+static const char *vmd_test_rtf_content(void) {
+    NSData *rtf = [@"{\\rtf1\\ansi Plain {\\b Bold} text}" dataUsingEncoding:NSASCIIStringEncoding];
+    return vmdRTFContent(rtf).UTF8String;
 }

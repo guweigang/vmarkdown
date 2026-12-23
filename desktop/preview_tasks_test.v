@@ -50,6 +50,7 @@ fn test_preview_task_tracks_and_undoes_before_accepting_through_review_store() {
 	mut window := DesktopWindow{ review_store: store, review_author: 'Alice' }
 	window.open_tab(path)!
 	mut app := window.current()
+	app.mode = .preview
 	app.review.tracking = true
 	app.review.author = window.author_name()
 	first := (source.index('[ ]') or { panic('missing task fixture marker') }) + 1
@@ -85,4 +86,19 @@ fn test_preview_task_tracks_and_undoes_before_accepting_through_review_store() {
 	assert os.read_file(path)! == app.source
 	assert !app.dirty()
 	assert !app.can_undo_preview_task(false)
+}
+
+fn test_shared_editor_task_uses_the_document_undo_history_and_respects_read_only() {
+	source := '- [ ] 待完成\n'
+	mut app := Desktop{ source: source, preview: build_preview(source)!, mode: .edit }
+	window := DesktopWindow{}
+	offset := app.preview.task_marks[0]
+	window.toggle_preview_task(mut app, offset)!
+	assert app.source == '- [x] 待完成\n'
+	app.read_only = true
+	window.toggle_preview_task(mut app, offset)!
+	assert app.source == '- [x] 待完成\n'
+	app.read_only = false
+	app.undo_visual_edit(false)!
+	assert app.source == source
 }

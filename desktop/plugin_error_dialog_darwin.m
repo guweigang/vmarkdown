@@ -24,16 +24,22 @@ static bool vmd_show_plugin_error(void *parentObject, const char *title, const c
     NSScreen *screen = parent.screen ?: NSScreen.mainScreen;
     CGFloat width = screen ? MIN(570, MAX(270, NSWidth(screen.visibleFrame) - 100)) : 570;
     NSScrollView *scroll = [NSTextView scrollableTextView];
-    scroll.frame = NSMakeRect(0, 0, width, 205);
-    scroll.borderType = NSBezelBorder;
+    scroll.frame = NSMakeRect(0, 0, width, 250);
+    scroll.borderType = NSLineBorder;
+    scroll.hasHorizontalScroller = NO;
     NSTextView *text = (NSTextView *)scroll.documentView;
     text.identifier = @"plugin-error-detail";
     text.editable = NO;
     text.selectable = YES;
-    text.textContainerInset = NSMakeSize(9, 8);
+    text.textContainerInset = NSMakeSize(14, 12);
+    text.horizontallyResizable = NO;
+    text.textContainer.widthTracksTextView = YES;
     text.font = [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular];
     NSString *source = [NSString stringWithUTF8String:location];
     text.string = [NSString stringWithFormat:@"%@\n\n%@", source, [NSString stringWithUTF8String:detail]];
+    [text.textStorage addAttribute:NSFontAttributeName
+                             value:[NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightSemibold]
+                             range:NSMakeRange(0, source.length)];
     VMDPluginErrorLinkHandler *handler = nil;
     if (sourceLink && source.length) {
         handler = [[VMDPluginErrorLinkHandler alloc] init];

@@ -130,6 +130,12 @@ fn (mut window DesktopWindow) navigate_url(href string) {
 	if window.open_markdown_link(href) {
 		return
 	}
+	if url := urllib.parse(href) {
+		if url.scheme.to_lower() in ['http', 'https', 'mailto'] {
+			ui.open_url(href)
+			return
+		}
+	}
 	mut app := window.current()
 	app.navigate_anchor(href)
 }

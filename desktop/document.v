@@ -59,7 +59,7 @@ fn build_preview_document(source string) !DesktopPreview {
 		it.source_offset, preview.source_blocks))
 	// TextView consumes the initial newline in <pre>. Supply that newline
 	// outside <code> so a real empty first code line survives.
-	mut html := normalize_task_offsets(preview.html).replace('<pre><code', '<pre>\n<code')
+	mut html := preserve_design_tabs(normalize_task_offsets(preview.html)).replace('<pre><code', '<pre>\n<code')
 	mut doc := ui.text_view_html(html)
 	markdown := ui.text_view_parse_markdown(preview.markdown, html: false)
 	markdown_root := without_preview_html_blocks(markdown.root, preview.source_blocks)
@@ -139,8 +139,11 @@ fn build_preview_document(source string) !DesktopPreview {
 		root := style_block_citations(doc.root, blocks, preview.citation_spans)
 		doc = ui.TextViewDocument{ ...doc, root: root }
 	}
+	doc = ui.TextViewDocument{ ...doc, root: hinted_table_widths(source, markdown_root, doc.root) }
 	code_layout := project_code_layout(doc)
 	empty_layout := project_empty_edit_layout(code_layout, doc.text.len, empty_items)
+	mut positions:=footnote_positions(ast)
+	field_anchors(source,doc,mut anchors,mut positions)
 	return DesktopPreview{
 		center_images:  centered
 		mermaid:        mermaid_blocks(doc)
@@ -156,7 +159,7 @@ fn build_preview_document(source string) !DesktopPreview {
 		headings:       headings
 		underlines:     underlines
 		anchors:        anchors
-		anchor_source:  footnote_positions(ast)
+		anchor_source:  positions
 		image_urls:     document_image_urls(doc.root)
 	}
 }
@@ -238,6 +241,9 @@ enum DesktopMode {
 @[heap]
 struct Desktop {
 mut:
+	grid_failure ?GridFormulaFailure
+	grid_generation u64
+	grid_applying bool
 	mode_focus_pending      ?ui.TextSelection
 	id                      string
 	untitled_number         int
@@ -258,15 +264,38 @@ mut:
 	reader_pages            ReaderPages
 	reader_scroll           ?f64
 	mode                    DesktopMode
+	read_only               bool
 	visual                  VisualEditor
 	table_menu              ?VisualTableMenu
+	paper_options           string
+	paged                   bool
+	sheets                  SheetLayout
+	show_ruler bool
+	ruler_offset f64
+	ruler_drag ?RulerDrag
+	chapter_drag ?ChapterDrag
+	paper_zoom int
+	two_pages bool
+	allow_orphans bool
+	margin_click            string
+	margin_time             i64
+	object_drag             ?ObjectDrag
 	table_regions           []TableMenuRegion
+	table_insertions        []TableInsertionTarget
+	table_insert_hover      string
+	table_insert_symbol     ?TableInsertionSymbol
+	table_axis_selection    ?TableAxisSelection
+	table_range_drag        ?TableRangeDrag
+	table_axis_drag         ?TableAxisDrag
+	table_block_drag        ?TableBlockDrag
+	table_fill_edit         ?TableFillEdit
 	table_hover             int = -1
 	slash_menu              ?SlashMenu
 	snippet                 ?MarkdownSnippet
 	sidebar_visible         bool = true
 	sidebar_tab             SidebarTab
-	sidebar_offsets         [2]f64
+	sidebar_offsets         [4]f64
+	paint_design ?ParagraphDesign
 	outline_resize          SidebarResize
 	status                  UiText
 	status_detail           string
@@ -274,6 +303,7 @@ mut:
 	selected                int = -1
 	preview_y               f64
 	preview_mount_y         f64
+	preview_mount_x         f64
 	reader_mount_top        f64
 	reader_mount_bottom     f64
 	preview_source          string
@@ -338,7 +368,7 @@ fn (mut app Desktop) load_document(absolute string, original vmarkdown.MarkdownF
 	app.visual.history = VisualEditHistory{}
 	app.source = original.text
 	app.replace_preview(preview)
-	app.mode = .preview
+	app.mode = .edit
 	app.preview_y = 0
 	app.returns.clear()
 	app.set_status(.none, '')
@@ -373,7 +403,9 @@ fn (mut app Desktop) update_preview() ! {
 }
 
 fn (mut app Desktop) replace_preview(preview DesktopPreview) {
-	cached := if old := app.reader_layout {
+	cached := if app.paged {
+		?ReaderLayout(none)
+	} else if old := app.reader_layout {
 		if patch := preview.layout_patch {
 			if layout := patch.apply(old.layout, preview.doc) {
 				?ReaderLayout(ReaderLayout{ ...old, layout: layout })
@@ -405,6 +437,11 @@ fn (mut app Desktop) install_preview(preview DesktopPreview) {
 	app.suspended_read_position = none
 	app.copied_code_block = none
 	app.table_menu = none
+	app.table_axis_selection = none
+	app.table_range_drag = none
+	app.table_axis_drag = none
+	app.table_block_drag = none
+	app.table_fill_edit = none
 	app.visual.vertical_goal = none
 	app.source_vertical = none
 	app.visual.selection = VisualSelection{}

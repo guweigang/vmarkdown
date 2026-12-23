@@ -126,6 +126,30 @@ fn test_review_sections_fit_localized_titles_or_use_icons_for_every_tab() {
 	}
 }
 
+fn test_review_toolbar_stays_aligned_in_a_narrow_sidebar() {
+	$if macos {
+		mut app := Desktop{ path: 'review.md' }
+		app.review.author_filter = 'A long author name'
+		for zh in [false, true] {
+			for width in [outline_min_width - 1, 265.0, 360.0] {
+				theme := desktop_theme()
+				tools := app.review_tools([], width, 0, theme, zh)
+				filter := tools[3]
+				display := tools[4]
+				assert filter.frame.y == display.frame.y && filter.frame.width == display.frame.width
+				assert filter.accessibility_label.contains('A long author name')
+				assert tools.all(it.frame.x >= 0 && it.frame.x + it.frame.width <= width)
+				assert ui.measure_text_width(filter.text, filter.text_style) <= filter.frame.width
+				assert ui.measure_text_width(display.text, display.text_style) <= display.frame.width
+				decisions := app.decision_tools(width, review_tools_height, theme)
+				assert !decisions[2].enabled && !decisions[3].enabled
+				assert decisions[2].frame.x == tools[1].frame.x && decisions[3].frame.x == tools[2].frame.x
+				assert decisions[1].frame.x + decisions[1].frame.width < decisions[2].frame.x
+			}
+		}
+	}
+}
+
 fn test_review_cards_show_distinct_icons_and_fit_actions_in_a_narrow_sidebar() {
 	source := 'Review this sentence.'
 	mut app := Desktop{ source: source, path: 'review.md' }
@@ -203,38 +227,71 @@ fn test_replacement_card_shows_whole_words_for_a_partial_patch() {
 fn test_track_changes_lives_next_to_document_modes_with_room_for_reference_return() {
 	mut app := Desktop{ path: 'example.md', mode: .preview, returns: [ReferencePosition{}] }
 	theme := desktop_theme()
-	for width in [reader_min_width, 470.0, 495.0, 600.0, 820.0] {
+	for width in [reader_min_width, 448.0, 449.0, 470.0, 495.0, 600.0, 820.0] {
 		controls := app.footer(0, 0, width, theme).children
 		modes := controls.filter(it.id == 'modes')[0]
-		track := controls.filter(it.id == 'review:track')[0]
+		track := modes.children.last()
 		$if windows {
 			assert controls.all(!it.id.starts_with('toolbar-glass-'))
 		} $else {
-			glass := controls.filter(it.id == 'toolbar-glass-editor-controls')[0]
-			assert controls.filter(it.id.starts_with('toolbar-glass-')).len == 2
-			assert glass.frame.x == modes.frame.x
-			assert glass.frame.y == modes.frame.y
-			assert glass.frame.height == modes.frame.height
-			assert glass.frame.x + glass.frame.width == track.frame.x + track.frame.width
+			background_id := $if macos { 'footer-background-editor-controls' } $else { 'toolbar-glass-editor-controls' }
+			background := controls.filter(it.id == background_id)[0]
+			$if macos {
+				assert controls.all(it.id != 'toolbar-glass-editor-controls')
+				assert background.key == background_id && !background.box.transparent
+				assert controls[0].id == background_id
+				assert controls.filter(it.id.starts_with('toolbar-glass-')).map(it.id) == ['toolbar-glass-document-actions']
+			} $else {
+				assert controls.filter(it.id.starts_with('toolbar-glass-')).len == 2
+			}
+			assert background.frame.x == modes.frame.x
+			assert background.frame.y == modes.frame.y
+			assert background.frame.height == modes.frame.height
+			assert background.frame.width == modes.frame.width
 		}
-		assert modes.children.filter(!it.box.transparent).len == 1
-		assert !modes.children.filter(it.id == 'preview')[0].box.transparent
+		$if macos {
+			assert modes.children.map(it.id) == ['paper:toggle', 'read-only', 'review:track']
+			assert modes.children[0].box.transparent
+			assert modes.children[0].text_style.size == footer_mode_label_size
+		} $else {
+			assert modes.children.map(it.id) == ['read-only', 'review:track']
+		}
+		mut edge := 0.0
+		for button in modes.children {
+			assert button.frame.x - edge == footer_mode_gap && button.frame.width >= 31
+			assert button.frame.height == footer_mode_height && button.frame.y == track.frame.y
+			edge = button.frame.x + button.frame.width
+		}
+		assert edge <= modes.frame.width
 		assert track.accessibility_role == 'switch'
-		assert track.frame.y == modes.frame.y
 		assert track.children.all(it.frame.x >= 0 && it.frame.x + it.frame.width <= track.frame.width)
-		assert track.frame.x > modes.frame.x + modes.frame.width
 		back := controls.filter(it.id == 'back')[0]
-		assert track.frame.x + track.frame.width <= back.frame.x
+		assert modes.frame.x + modes.frame.width <= back.frame.x
 	}
-	before := app.footer(0, 0, 820, theme).children.filter(it.id == 'review:track')[0]
+	before := app.footer_modes(12, 610, theme).children.last()
 	assert before.children[2].text == tr(.review_tracking_label)
 	assert before.enabled && before.accessibility_value == 'off'
+	app.read_only = true
+	locked_off := app.footer_modes(12, 610, theme).children.last()
+	assert !locked_off.enabled && locked_off.accessibility_value == 'off'
+	assert locked_off.children[1].frame == before.children[1].frame
 	app.review.tracking = true
-	after := app.footer(0, 0, 820, theme).children.filter(it.id == 'review:track')[0]
-	assert after.children[2].text == before.children[2].text
-	assert after.accessibility_value == 'on'
-	assert after.children[1].frame.x > before.children[1].frame.x
-	untitled := Desktop{}.footer(0, 0, 820, theme).children.filter(it.id == 'review:track')[0]
+	app.paged = true
+	toggles := app.footer_modes(12, 610, theme).children
+	locked_on := toggles.last()
+	read_only := toggles[toggles.len - 2]
+	assert !locked_on.enabled && locked_on.accessibility_value == 'on'
+	assert locked_on.children[0].box.bg == locked_off.children[0].box.bg
+	assert locked_on.children[0].box.opacity > locked_off.children[0].box.opacity
+	assert locked_on.children[1].frame.x > locked_off.children[1].frame.x
+	assert read_only.accessibility_role == 'switch' && read_only.accessibility_value == 'on'
+	assert read_only.children[1].frame.width == locked_on.children[1].frame.width
+	assert read_only.children[2].text_style.size == locked_on.children[2].text_style.size
+	$if macos {
+		assert toggles[0].kind == .button && !toggles[0].box.transparent
+		assert toggles[0].frame.height == read_only.frame.height
+	}
+	untitled := Desktop{}.footer_modes(12, 610, theme).children.last()
 	assert !untitled.enabled
 }
 

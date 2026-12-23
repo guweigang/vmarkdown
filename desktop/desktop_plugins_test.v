@@ -38,7 +38,7 @@ fn test_plugin_ast_queries_use_kind_and_document_or_selection_byte_ranges() ! {
 	assert ast.queries['selected'].map(it.start) == [second]
 	assert ast.queries['headings'].len == 1
 	command := DesktopPluginCommand{ id: 'test', name: 'Test', reads: ['markdown.ast'], queries: queries }
-	context := json2.decode[map[string]json2.Any](desktop_plugin_context(command, source, selection, 'token')!)!
+	context := json2.decode[map[string]json2.Any](desktop_plugin_context(command, source, selection, 'token', map[string]string{})!)!
 	assert 'ast' in context && 'snapshot' in context && 'source' !in context && 'selection' !in context
 	assert desktop_plugin_ast(source, queries, none)!.queries['selected'].len == 0
 	if _ := desktop_plugin_ast(source, {

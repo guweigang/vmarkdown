@@ -238,3 +238,18 @@ fn test_inline_paragraph_defers_changes_that_can_affect_markdown() {
 	}
 	assert !inline_edit_stays_text(' has www.example.com here.')
 }
+
+fn test_redo_retains_unicode_caret_and_current_paragraph() ! {
+	before := '中文🙂\n\n正文内容\n\n下一段'
+	mut app := Desktop{ source: before, mode: .edit }
+	app.update_preview()!
+	at := before.index('内容') or { panic('missing fixture') }
+	app.set_source_caret(at)
+	next := before[..at] + '新🙂' + before[at..]
+	app.accept_visual_source(next, build_preview(next)!, at + '新🙂'.len)
+	app.undo_visual_edit(false)!
+	assert app.source_caret() == at
+	app.undo_visual_edit(true)!
+	assert app.source_caret() == at + '新🙂'.len
+	assert app.visual_text() == '正文新🙂内容'
+}

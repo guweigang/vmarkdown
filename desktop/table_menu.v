@@ -31,6 +31,14 @@ fn (cell VisualTableCell) menu_items() []ui.DropdownMenuItem {
 			enabled: cell.permits(operation)
 		}
 	}
+	$if macos {
+		items << ui.DropdownMenuItem{ id: 'grid-formula', label: tr(.table_set_formula), enabled: true }
+		items << ui.DropdownMenuItem{ id: 'grid-dependencies', label: tr(.formula_dependencies), enabled: true }
+		if (unsafe { desktop }).current().active_grid_failure() != none {
+			items << ui.DropdownMenuItem{ id: 'grid-diagnostics', label: tr(.formula_diagnostics), enabled: true }
+		}
+		items<<ui.DropdownMenuItem{id:'grid',label:if (unsafe{desktop}).preferences.chinese(){'表格属性与数据…'}else{'Table & Data…'},enabled:true}
+	}
 	return items
 }
 
@@ -129,9 +137,10 @@ fn table_menu_contains(frame ui.Rect, point TableMenuPointer) bool {
 		&& point.y < frame.y + frame.height
 }
 
-fn table_menu_anchor(table ui.Rect, viewport ui.Rect, width f64) ui.Rect {
+fn table_menu_anchor(table ui.Rect, viewport ui.Rect, width f64, axis_labels ...bool) ui.Rect {
+	clearance := if axis_labels[0] or { false } { table_column_label_height + 2 } else { 0.0 }
 	return ui.rect(math.max(viewport.x + 4, table.x + table.width - width),
-		math.max(viewport.y, table.y - 26), width, 28)
+		math.max(viewport.y, table.y - 26 - clearance), width, 28)
 }
 
 fn (app &Desktop) visible_table_menu(frame ui.Rect, pointer ?TableMenuPointer, width f64) ?TableMenuRegion {
@@ -139,7 +148,7 @@ fn (app &Desktop) visible_table_menu(frame ui.Rect, pointer ?TableMenuPointer, w
 		return none
 	}
 	scroll := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
-	inset := reader_inset(frame.width)
+	inset := reader_inset(frame.width) - app.horizontal_offset()
 	for table in app.table_regions {
 		native := ui.rect(frame.x + inset + table.frame.x, frame.y + table.frame.y - scroll,
 			math.min(table.frame.width, frame.width - inset - table.frame.x), table.frame.height)
@@ -153,9 +162,12 @@ fn (app &Desktop) visible_table_menu(frame ui.Rect, pointer ?TableMenuPointer, w
 			continue
 		}
 		if point := pointer {
+			anchor := table_menu_anchor(native, frame, width, app.editing_table_cell())
+			// Keep the menu reachable across the column labels.
+			corridor := ui.rect(anchor.x, anchor.y, anchor.width,
+				math.max(anchor.height, native.y - anchor.y + 1))
 			if table_menu_contains(frame, point) && (table_menu_contains(native, point)
-				|| (app.table_hover == table.position && table_menu_contains(table_menu_anchor(native,
-					frame, width), point))) {
+				|| (app.table_hover == table.position && table_menu_contains(corridor, point))) {
 				return TableMenuRegion{ ...table, frame: native }
 			}
 		}
@@ -171,7 +183,7 @@ fn update_table_pointer(x f64, y f64) {
 	mut window := unsafe { desktop }
 	window.table_pointer = TableMenuPointer{ x: x, y: y }
 	mut app := window.current()
-	if app.mode != .edit || app.table_regions.len == 0 || app.table_menu != none {
+	if app.mode != .edit || (app.table_regions.len == 0 && app.table_insertions.len == 0) || app.table_menu != none {
 		return
 	}
 	app.update_table_hover(app.content_frame(ui.bounds()), window.table_pointer)
@@ -180,14 +192,19 @@ fn update_table_pointer(x f64, y f64) {
 fn (mut app Desktop) update_table_hover(frame ui.Rect, pointer ?TableMenuPointer) {
 	width := table_menu_width(tr(.table_actions) + ' ▾')
 	region := app.visible_table_menu(frame, pointer, width) or { TableMenuRegion{ position: -1 } }
-	if region.position != app.table_hover {
+	mut insertion := app.table_insertion_at(frame, pointer)
+	if insertion == '' {
+		if point := pointer { insertion = app.table_insertion_symbol_at(frame, point) }
+	}
+	if region.position != app.table_hover || insertion != app.table_insert_hover {
 		app.table_hover = region.position
+		app.table_insert_hover = insertion
 		ui.request_refresh()
 	}
 }
 
 fn (mut app Desktop) table_menu_elements(frame ui.Rect, bounds ui.Rect, theme ui.ComponentTheme, pointer ?TableMenuPointer) []ui.Element {
-	if app.mode != .edit || app.visual.selection.pressed || app.rendered_selection() != none {
+	if !app.editing_surface() || app.table_block_drag != none || app.table_insert_hover != '' || app.visual.selection.pressed || app.rendered_selection() != none {
 		return []
 	}
 	label := tr(.table_actions) + ' ▾'
@@ -197,7 +214,7 @@ fn (mut app Desktop) table_menu_elements(frame ui.Rect, bounds ui.Rect, theme ui
 		return []
 	}
 	app.table_hover = table.position
-	anchor := table_menu_anchor(table.frame, frame, width)
+	anchor := table_menu_anchor(table.frame, frame, width, app.editing_table_cell())
 	size := ui.TextStyle{ color: theme.foreground, size: 12, align: .center }
 	local := ui.rect(0, 0, anchor.width, anchor.height)
 	mut elements := [ui.Element{
@@ -251,6 +268,8 @@ fn table_menu_popup(menu VisualTableMenu, anchor ui.Rect, bounds ui.Rect, theme 
 
 fn (mut window DesktopWindow) handle_table_menu(action string) bool {
 	mut app := window.current()
+	if app.handle_table_axis_selection(action) { return true }
+	if app.handle_table_insertion(action) { return true }
 	if app.mode != .edit {
 		return false
 	}
@@ -299,6 +318,22 @@ fn (mut window DesktopWindow) update_table_menu(menu VisualTableMenu, step ui.Dr
 		none
 	}
 	if step.chosen {
+		$if macos {
+			if step.item.id in ['grid-dependencies', 'grid-diagnostics'] {
+				ui.refresh()
+				if step.item.id == 'grid-dependencies' {
+					window.show_grid_dependencies(menu.position, menu.cell) or { ui.alert(tr(.formula_dependencies), err.msg()) }
+				} else {
+					window.show_grid_diagnostics() or { ui.alert(tr(.formula_diagnostics), err.msg()) }
+				}
+				return
+			}
+			if step.item.id in ['grid', 'grid-formula'] {
+				ui.refresh()
+				window.edit_grid(menu.position, menu.cell, step.item.id == 'grid-formula') or {ui.alert(if window.preferences.chinese(){'表格'}else{'Table'},err.msg())}
+				return
+			}
+		}
 		operation := TableEditAction.from_string(step.item.id) or { return }
 		if app.apply_table_edit(menu.position, menu.cell, operation) {
 			window.record_revision_or_restore(mut app)

@@ -1,0 +1,118 @@
+module main
+
+import ui
+import json2
+import math
+
+fn C.vmd_edit_object(&char, int, bool) &char
+
+fn image_control_id(item ui.TextViewItem) string {
+	return 'object:image:' + item.frame.y.str() + ':' + review_digest(item.path)
+}
+
+fn image_control(item ui.TextViewItem, inset f64, theme ui.ComponentTheme) ui.Element {
+	frame := ui.rect(inset + item.frame.x + math.max(0, item.frame.width - 31), item.frame.y + 3, 28, 25)
+	return ui.Element{
+		...ui.button(image_control_id(item), '', frame, ui.BoxStyle{ bg: theme.background, radius: 6 }, ui.TextStyle{ color: theme.foreground })
+		image_path:          'symbol:slider.horizontal.3'
+		button_image_size:   14
+		tooltip:             tr(.local_objects)
+		accessibility_label: tr(.local_objects)
+	}
+}
+
+fn (mut app Desktop) image_object_index(objects []LocalObject, action string) !int {
+	layout := app.reader_display_layout(app.content_frame(ui.bounds()))
+	mut ordinal := 0
+	mut count := 0
+	mut path := ''
+	for item in layout.items {
+		if item.kind == .image && image_control_id(item) == action {
+			path = item.path
+			break
+		}
+	}
+	if path == '' { return error(tr(.object_missing)) }
+	for item in layout.items {
+		if item.kind == .image && item.path == path {
+			if image_control_id(item) == action { ordinal = count }
+			count++
+		}
+	}
+	// Do not guess which occurrence was clicked when some are inside links.
+	mut matches := []int{}
+	for i, obj in objects {
+		if obj.kind == 'image' && obj.path == path { matches << i }
+	}
+	if matches.len != count { return error(tr(.object_missing)) }
+	return matches[ordinal]
+}
+
+fn (mut window DesktopWindow) edit_local_object(action string) ! {
+	mut app := window.current()
+	if app.id == '' || window.about_open || window.settings_open || studio_is_key() { return }
+	if app.review.tracking || visual_has_marked_text() || app.visual.pending_lines > 0 {
+		return error(tr(.visual_edit_source))
+	}
+	app.capture_view()
+	before := app.source
+	path := app.path
+	objects := app.editable_objects()!
+	if objects.len == 0 { return error(tr(.object_missing)) }
+	at := app.source_caret()
+	mut index := 0
+	mut distance := max_int
+	for i, obj in objects {
+		d := if at < obj.start {
+			obj.start - at
+		} else if at > obj.end {
+			at - obj.end
+		} else {
+			0
+		}
+		if d < distance {
+			distance = d
+			index = i
+		}
+	}
+	if action.starts_with('object:image:') { index = app.image_object_index(objects, action)! }
+	data := json2.encode(objects)
+	raw := C.vmd_edit_object(data.str, index, window.preferences.chinese())
+	if isnil(raw) { return }
+	change := json2.decode[ObjectChange](unsafe { cstring_to_vstring(raw) }, strict: true)!
+	obj := objects[change.index] or { return error(tr(.object_missing)) }
+	if window.current().id != app.id || app.path != path || app.source != before || app.review.tracking || app.visual.pending_lines > 0 || visual_has_marked_text() {
+		return error(tr(.review_changed))
+	}
+	result := obj.replace_in(before, change)!
+	app.switch_mode(.edit)
+	if app.mode != .edit || app.source != before { return error(tr(.review_changed)) }
+	app.install_object_source(result, obj.start)!
+}
+
+fn (mut app Desktop) install_object_source(source string, caret int) ! {
+	if app.read_only { return error(tr(.read_only_mode)) }
+	if source == app.source { return }
+	preview := build_preview(source)!
+	app.accept_visual_source(source, preview, caret)
+	app.visual.blank = none
+	app.visual.selection = VisualSelection{}
+	app.table_menu = none
+	app.slash_menu = none
+	app.snippet = none
+	app.prepare_visual_editor()
+	app.refresh_visual_at_scroll()
+	app.sync_visual_editor_text()
+	app.restore_visual_selection()
+}
+
+fn (app &Desktop) editable_objects() ![]LocalObject {
+	mut objects := local_objects(app.source)!
+	for mut obj in objects {
+		if obj.kind == 'image' {
+			image := app.images[obj.url] or { ui.TextViewImage{} }
+			obj = LocalObject{ ...obj, path: image.path }
+		}
+	}
+	return objects
+}

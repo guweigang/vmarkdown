@@ -43,6 +43,12 @@ try {
             & git apply --unidiff-zero $htmlScanPatch
             if ($LASTEXITCODE -ne 0) { throw 'Could not apply the HTML parser performance fix.' }
         }
+        & git apply --unidiff-zero (Join-Path $PSScriptRoot 'ui-table-width.patch')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not apply the table width layout patch.' }
+        & git apply --unidiff-zero (Join-Path $PSScriptRoot 'ui-paragraph.patch')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not apply the paragraph layout patch.' }
+        & git apply --unidiff-zero (Join-Path $PSScriptRoot 'ui-table-gap.patch')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not apply the table spacing layout patch.' }
         & git apply --unidiff-zero $renderPatch
         if ($LASTEXITCODE -ne 0) { throw 'Could not apply the Windows rendering fixes.' }
         if ($NativeDocument) {

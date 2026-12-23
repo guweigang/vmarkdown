@@ -1,0 +1,161 @@
+--- a/core/component_textview.v
++++ b/core/component_textview.v
+@@ -514,8 +514,9 @@
+ 		item := b.lay.items[i]
+ 		match item.kind {
+ 			.fill {
++				if item.grid_hidden {continue}
+ 				fills << view('', tv_local(item.frame, ox, oy), BoxStyle{
+-					bg:     b.colors.role_color(item.role)
++					bg: if item.grid_color!=0 {item.grid_color}else{b.colors.role_color(item.role)}
+ 					radius: item.radius
+ 				}, []Element{})
+ 			}
+--- a/core/component_textview_node.v
++++ b/core/component_textview_node.v
+@@ -90,6 +90,12 @@
+ 	slot int = -1
+ 	tag  string
+ pub:
++	grid_across int = 1
++	grid_down int = 1
++	grid_covered bool
++	grid_border int
++	grid_shade int
++	grid_repeat bool
+ 	kind     TextViewNodeKind
+ 	children []TextViewNode
+ 	// text is the content of a text, code span or code block, an image's alt
+--- a/core/component_textview_layout.v
++++ b/core/component_textview_layout.v
+@@ -130,6 +130,13 @@
+ 
+ pub struct TextViewItem {
+ pub:
++	grid_color u32
++	grid_hidden bool
++	grid_repeat bool
++	grid_height f64
++	grid_row int = -1
++	grid_col int = -1
++	grid_band bool
+ 	kind  TextViewItemKind
+ 	frame Rect // in document coordinates, containers included
+ 	// text items: the run's rendered text (edge spaces included; the label
+@@ -1346,11 +1353,11 @@
+ 		mut row_frags := [][]TvFrag{}
+ 		for c, cell in row.children {
+ 			mut frags := []TvFrag{}
+-			e.flatten(cell.children, e.cell_style(row, ctx), 1e9, mut frags)
++			if !cell.grid_covered { e.flatten(cell.children, e.cell_style(row, ctx), 1e9, mut frags) }
+ 			e.measure(mut frags)
+ 			line_w, word_w := tv_extent(frags)
+-			natural[c] = math.max(natural[c], math.ceil(line_w) + 2 * padx)
+-			least[c] = math.max(least[c], math.ceil(math.min(word_w, e.em * 12)) + 2 * padx)
++			natural[c] = math.max(natural[c], math.ceil(line_w / cell.grid_across) + 2 * padx)
++			least[c] = math.max(least[c], math.ceil(math.min(word_w / cell.grid_across, e.em * 12)) + 2 * padx)
+ 			row_frags << frags
+ 		}
+ 		cell_frags << row_frags
+@@ -1392,8 +1399,10 @@
+ 	for r, row in rows {
+ 		mut row_lines := [][][]TvPlaced{}
+ 		mut h := e.lh
+-		for c, _ in row.children {
+-			lines := e.break_lines(cell_frags[r][c], widths[c] - 2 * padx)
++		for c, cell in row.children {
++			mut cell_width:=widths[c]
++			for j in 1..cell.grid_across {cell_width+=widths[c+j]}
++			lines := e.break_lines(cell_frags[r][c], cell_width - 2 * padx)
+ 			mut cell_h := 0.0
+ 			for line in lines {
+ 				asc, desc := e.line_extent(e.runs_of(line), e.cell_style(row, ctx))
+@@ -1403,7 +1412,7 @@
+ 			row_lines << lines
+ 		}
+ 		broken << row_lines
+-		row_heights << math.ceil(h + 2 * pady)
++		row_heights << math.max(row.height,math.ceil(h + 2 * pady))
+ 	}
+ 	mut table_h := 1.0
+ 	for h in row_heights {
+@@ -1424,42 +1433,54 @@
+ 		}
+ 	}
+ 	x := ctx.x
+-	// Row backgrounds, then the grid over them.
+-	mut ry := y + 1
+-	mut body_row := 0
+-	for r, row in rows {
+-		if row.header {
+-			e.fill(rect(x + 1, ry, table_w - 2, row_heights[r]), .table_header, 0, container)
+-		} else {
+-			if body_row % 2 == 1 {
+-				e.fill(rect(x + 1, ry, table_w - 2, row_heights[r]), .table_stripe, 0, container)
+-			}
+-			body_row++
+-		}
+-		ry += row_heights[r]
+-	}
+-	e.fill(rect(x, y, table_w, 1), .border, 0, container)
+-	ry = y + 1
+-	for h in row_heights {
+-		ry += h
+-		e.fill(rect(x, ry - 1, table_w, 1), .border, 0, container)
++	// Keep logical borders for sizing and pagination even when the style hides them.
++	mut ry:=y+1
++	mut xs:=[x]
++	mut ys:=[y]
++	for w in widths {xs<<xs.last()+w}
++	for h in row_heights {ys<<ys.last()+h}
++	for r,row in rows {
++		if row.header || (r%2==0 && n.grid_shade!=1) {
++			palette:=if row.header {[u32(0),0,0xc9dff8,0xc2e6d9]}else{[u32(0),0,0xeef5ff,0xe9f6f0]}
++			e.items<<TextViewItem{kind:.fill,frame:rect(x+1,ry,table_w-2,row_heights[r]),role:if row.header {TextViewRole.table_header}else{TextViewRole.table_stripe},container:container,grid_hidden:n.grid_shade==1,grid_color:palette[n.grid_shade],grid_repeat:row.header&&n.grid_repeat,grid_height:table_h}
++		}
++		ry+=row_heights[r]
+ 	}
+-	mut cx := x
+-	for c in 0 .. columns + 1 {
+-		e.fill(rect(cx, y, 1, table_h), .border, 0, container)
+-		if c < columns {
+-			cx += widths[c]
++	for i,yy in ys {
++		mut cuts:=[]int{}
++		if i>0 && i<rows.len {
++			for c,cell in rows[i].children {
++				if cell.grid_covered && c<rows[i-1].children.len && rows[i-1].children[c].grid_down>1 { cuts<<c }
++			}
+ 		}
++		e.items<<TextViewItem{kind:.fill,frame:rect(x,yy,table_w,1),role:.border,container:container,grid_row:i,grid_hidden:n.grid_border==2||cuts.len>0}
++		if cuts.len>0 && n.grid_border!=2 {
++			for c in 0..columns {if c !in cuts {e.fill(rect(xs[c],yy,widths[c],1),.border,0,container)}}
++		}
++	}
++	for c,xx in xs {
++		mut cuts:=[]int{}
++		if c>0 && c<columns {
++			for i,row in rows {if c<row.children.len && row.children[c-1].grid_across>1 {cuts<<i}}
++		}
++		e.items<<TextViewItem{kind:.fill,frame:rect(xx,y,1,table_h),role:.border,container:container,grid_col:c,grid_hidden:n.grid_border!=0||cuts.len>0}
++		if cuts.len>0 && n.grid_border==0 {
++			for i in 0..rows.len {if i !in cuts {e.fill(rect(xx,ys[i],1,row_heights[i]),.border,0,container)}}
++		}
+ 	}
+ 	ry = y + 1
+ 	for r, row in rows {
+ 		mut cell_x := x + 1
+ 		for c, cell in row.children {
+ 			mut cy := ry + pady
++			if cell.grid_covered {cell_x+=widths[c] continue}
++			if cell.grid_down>1 {
++				e.items<<TextViewItem{kind:.fill,frame:rect(xs[c],ys[r],xs[c+cell.grid_across]-xs[c],ys[r+cell.grid_down]-ys[r]),grid_hidden:true,grid_band:true,container:container}
++			}
+ 			for line in broken[r][c] {
+ 				cy = e.emit_line(line, cy, TvCtx{
+ 					x:         cell_x + padx - 1
+-					width:     widths[c] - 2 * padx
++					width:     xs[c+cell.grid_across]-xs[c] - 2 * padx
+ 					container: container
+ 				}, cell.align, e.cell_style(row, ctx))
+ 			}

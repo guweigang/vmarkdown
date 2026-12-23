@@ -20,7 +20,7 @@ fn test_edit_hides_the_replaced_glyphs_and_preserves_inline_code_backgrounds() {
 		layout: layout
 		colors: colors
 	)!
-	masked := hide_visual_glyphs(content, layout, block.range)
+	masked := hide_visual_glyphs(content, layout, block.range, false)
 	assert !masked.children.any(it.kind == .label && it.text == 'php' && !it.hidden)
 	assert !masked.children.any(it.kind == .label && it.text == 'runtime' && !it.hidden)
 	assert masked.children.any(it.kind == .label && it.text == 'vjsx' && !it.hidden)

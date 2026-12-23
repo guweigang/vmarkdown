@@ -1,0 +1,70 @@
+--- a/appkit/ui_macos_darwin.v
++++ b/appkit/ui_macos_darwin.v
+@@ -712,7 +712,7 @@
+ 	if native_is_nil(st.window) {
+ 		return ''
+ 	}
+-	responder := macos.msg_id(st.window, 'firstResponder')
++	responder := macos.msg_id(key_window_or_main(), 'firstResponder')
+ 	if native_is_nil(NativeView(responder)) {
+ 		return ''
+ 	}
+@@ -741,7 +741,7 @@
+ 	if native_is_nil(st.window) {
+ 		return ''
+ 	}
+-	responder := macos.msg_id(st.window, 'firstResponder')
++	responder := macos.msg_id(key_window_or_main(), 'firstResponder')
+ 	if native_is_nil(NativeView(responder)) {
+ 		return ''
+ 	}
+@@ -1127,6 +1127,31 @@
+ 
+ fn element_rect(r Rect) NativeRect {
+ 	return native_rect(r.x, r.y, r.width, r.height)
++}
++
++// Auxiliary windows share the action registry with the application. Keep
++// parked tab subtrees alive without registering their controls as active.
++struct AuxiliaryContent {
++mut:
++	root NativeView
++	key string
++	parked map[string]bool
++	content Element
++}
++
++const auxiliary_content = &AuxiliaryContent{}
++
++pub fn set_auxiliary_content(root voidptr, key string, parked map[string]bool, content Element) {
++	mut aux := unsafe { auxiliary_content }
++	aux.root = NativeView(root)
++	aux.key = key
++	aux.parked = parked.clone()
++	aux.content = content
++}
++
++fn key_window_or_main() NativeView {
++	window := if native_is_nil(auxiliary_content.root) { state().window } else { macos.msg_id(auxiliary_content.root, 'window') }
++	return if !native_is_nil(window) && macos.msg_bool(window, 'isKeyWindow') { window } else { state().window }
+ }
+ 
+ fn render_root(declared Element) {
+@@ -1161,6 +1186,17 @@
+ 	native_set_box_background(st.root_view, root.box)
+ 	mut active := map[string]bool{}
+ 	render_children(st.root_view, root.children, '', mut active)
++	aux := auxiliary_content
++	if aux.parked.len > 0 {
++		for key, _ in st.nodes {
++			if key.starts_with('aux-') && key.all_before('/') in aux.parked {
++				active[key] = true
++			}
++		}
++	}
++	if !native_is_nil(aux.root) {
++		render_element(aux.root, aux.content, aux.key, mut active)
++	}
+ 	remove_stale_nodes(active)
+ 	// Content can move under a pointer that stays put.
+ 	native_update_hover()

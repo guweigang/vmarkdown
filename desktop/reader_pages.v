@@ -57,7 +57,7 @@ struct ReaderAnchor {
 }
 
 fn (app &Desktop) uses_reader_pages() bool {
-	return app.mode == .preview && app.preview.doc.root.children.len > reader_page_blocks
+	return !app.paged && app.mode == .preview && app.preview.doc.root.children.len > reader_page_blocks && !app.preview.doc.source.contains(format_prefix) && !app.preview.doc.source.contains(grid_prefix) && !app.preview.doc.source.contains(book_prefix)
 }
 
 fn (mut app Desktop) prepare_reader_pages(width f64) {

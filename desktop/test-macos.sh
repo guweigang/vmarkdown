@@ -72,6 +72,7 @@ done
 
 run_native_test() {
   local timeout="$1"
+  local result=0
   shift
   perl -e '
     my ($limit, $report, @command) = @ARGV;
@@ -92,7 +93,12 @@ run_native_test() {
     waitpid($pid, 0);
     alarm 0;
     exit(($? & 127) ? 128 + ($? & 127) : $? >> 8);
-  ' "$timeout" "$scratch/native-timeout.txt" "$binary" "$@"
+  ' "$timeout" "$scratch/native-timeout.txt" "$binary" "$@" 2>&1 | tee "$scratch/native-render.log" || result=$?
+  if grep -Eq '^ui: duplicate (element id|sibling key)' "$scratch/native-render.log"; then
+    echo "Rejected native view update in ${VMD_TEST_CASE:-default}" >&2
+    return 1
+  fi
+  return "$result"
 }
 
 VMD_TEST_CASE=edit-save run_native_test 60 "$mixed_fixture"
@@ -104,7 +110,242 @@ printf '# Heading\n\nBody.\n' > "$chrome_fixture"
 VMD_TEST_CASE=edit-chrome run_native_test 45 "$chrome_fixture"
 review_fixture="$scratch/documents/Tracked Deletion.md"
 printf 'Keep x.\n' > "$review_fixture"
+paged_fixture="$scratch/documents/Paged Edit.md"
+printf "Keep x.\n" > "$paged_fixture"
+long_fixture="$scratch/documents/LongEdit.md"
+for ((section = 0; section < 1200; section++)); do
+  printf '第 %d 段。项目组已核对本月预算、发票和合同，待财务复核后归档。\n\n' "$section"
+done > "$long_fixture"
+printf '终稿核对\n\n保留结尾。\n' >> "$long_fixture"
+VMD_TEST_CASE=long-edit run_native_test 100 "$long_fixture"
+stability_fixture="$scratch/documents/Stability.md"
+printf '稳定性回归。\n\n第二段正文。\n' > "$stability_fixture"
+VMD_TEST_CASE=stability run_native_test 75 "$stability_fixture"
+delivery_fixture="$scratch/documents/Bookshop.md"
+cp desktop/tests/bookshop.md "$delivery_fixture"
+VMD_TEST_CASE=delivery run_native_test 75 "$delivery_fixture"
+inline_fixture="$scratch/documents/Inline Format.md"
+printf '采购报价\n\n甲(乙)丙。\n' > "$inline_fixture"
+for paged in 0 1; do
+  VMD_TEST_FORMAT_PAGED="$paged" VMD_TEST_CASE=inline-format run_native_test 55 "$inline_fixture"
+done
+quote_fixture="$scratch/documents/采购报价单.md"
+cp desktop/tests/quote-selection.md "$quote_fixture"
+VMD_TEST_CASE=quote-selection run_native_test 55 "$quote_fixture"
+VMD_TEST_CASE=table-insert-press run_native_test 75 "$quote_fixture"
+VMD_TEST_INSERT_ZOOM=50 VMD_TEST_CASE=table-insert-press run_native_test 75 "$quote_fixture"
+VMD_TEST_INSERT_MOMENTUM=1 VMD_TEST_CASE=table-insert-press run_native_test 75 "$quote_fixture"
+for zoom in 0 50; do
+  VMD_TEST_CASE=table-plus-edges VMD_TEST_PLUS_ZOOM="$zoom" run_native_test 55 "$quote_fixture"
+done
+for paged in 0 1; do
+  VMD_TEST_PLUGINS="$scratch/table-edge-plugins-$paged" VMD_TEST_TABLE_EDGES_PAGED="$paged" VMD_TEST_CASE=table-edges run_native_test 55 "$quote_fixture"
+  for width in 1100 620; do
+    VMD_TEST_TABLE_AXIS_PAGED="$paged" VMD_TEST_TABLE_AXIS_WIDTH="$width" VMD_TEST_CASE=table-axis run_native_test 55 "$quote_fixture"
+  done
+done
+for viewport in 620:0 620:50 620:125 620:200 1100:100 1100:150; do
+  VMD_TEST_RAIL_WIDTH="${viewport%:*}" VMD_TEST_RAIL_ZOOM="${viewport#*:}" VMD_TEST_CASE=table-rails run_native_test 65 "$quote_fixture"
+done
+for paged in 0 1; do
+  VMD_TEST_PLUGINS="$scratch/table-range-plugins-$paged" VMD_TEST_TABLE_RANGE_PAGED="$paged" VMD_TEST_CASE=table-range run_native_test 65 "$quote_fixture"
+done
+for paged in 0 1; do
+  VMD_TEST_TABLE_CONTEXT_PAGED="$paged" VMD_TEST_CASE=table-context run_native_test 65 "$quote_fixture"
+done
+for paged in 0 1; do
+  VMD_TEST_TABLE_AXIS_DRAG_PAGED="$paged" VMD_TEST_CASE=table-axis-drag run_native_test 75 "$quote_fixture"
+done
+for paged in 0 1; do
+  VMD_TEST_TABLE_BLOCK_PAGED="$paged" VMD_TEST_PLUGINS="$scratch/table-block-plugins-$paged" VMD_TEST_CASE=table-block-drag run_native_test 75 "$quote_fixture"
+done
+for paged in 0 1; do
+  VMD_TEST_TABLE_FILL_PAGED="$paged" VMD_TEST_PLUGINS="$scratch/table-fill-plugins-$paged" VMD_TEST_CASE=table-fill run_native_test 75 "$quote_fixture"
+done
+for paged in 0 1; do
+  VMD_TEST_TABLE_FILL_PAGED="$paged" VMD_TEST_PLUGINS="$scratch/table-auto-fill-plugins-$paged" VMD_TEST_CASE=table-auto-fill run_native_test 75 "$quote_fixture"
+done
+drag_fixture="$scratch/documents/Edit Drag Selection.md"
+cp desktop/tests/edit-drag-selection.md "$drag_fixture"
+VMD_TEST_CASE=edit-drag-selection run_native_test 75 "$drag_fixture"
+long_drag_fixture="$scratch/documents/Long Drag Selection.md"
+for ((section = 0; section < 240; section++)); do
+  if ((section > 0 && section % 12 == 0)); then
+    printf '%s\n\n' '<!-- pagebreak -->'
+  fi
+  printf '核验记录 %03d。采购组已核对合同、发票和付款凭证，引用 `SUM(B2:B3)`，并确认本段所有中文和数字都保留。\n\n' "$section"
+done > "$long_drag_fixture"
+for appearance in light dark; do
+  VMD_TEST_CASE=long-drag-selection run_native_test 85 -DesktopAppearance "$appearance" "$long_drag_fixture"
+  VMD_TEST_CASE=long-drag-edit run_native_test 85 -DesktopAppearance "$appearance" "$long_drag_fixture"
+done
+command_fixture="$scratch/documents/Commands.md"
+printf '# 体验指南\n\n选择一段正文。\n' > "$command_fixture"
+VMD_TEST_CASE=commands run_native_test 60 "$command_fixture"
+VMD_TEST_CASE=header-toolbar run_native_test 30 "$command_fixture"
+VMD_TEST_CASE=document-tabs run_native_test 30 "$command_fixture"
+dirty_tab_dir="$scratch/documents/Dirty Tab"
+mkdir -p "$dirty_tab_dir"
+printf '# 保留的标签页\n' > "$dirty_tab_dir/Keep.md"
+for appearance in light dark; do
+  VMD_TEST_CASE=dirty-document-tab run_native_test 30 -DesktopAppearance "$appearance" "$dirty_tab_dir/Keep.md"
+  VMD_TEST_CASE=crowded-dirty-tabs run_native_test 40 -DesktopAppearance "$appearance" "$dirty_tab_dir/Keep.md"
+  printf '原始采购说明。\n' > "$dirty_tab_dir/采购说明.md"
+  VMD_TEST_CASE=dirty-tab-lifecycle run_native_test 35 -DesktopAppearance "$appearance" "$dirty_tab_dir/采购说明.md"
+  VMD_TEST_CASE=rapid-dirty-tab-history run_native_test 40 -DesktopAppearance "$appearance" "$dirty_tab_dir/采购说明.md"
+done
+read_only_fixture="$scratch/documents/Read Only.md"
+for ((section = 1; section <= 45; section++)); do
+  printf '采购记录 %02d。验收中文、链接和原有草稿。\n\n' "$section"
+done > "$read_only_fixture"
+printf '[跳转](#acceptance)\n\n## Acceptance\n\n保留正文。\n' >> "$read_only_fixture"
+for appearance in light dark; do
+  VMD_TEST_CASE=footer-modes run_native_test 45 -DesktopAppearance "$appearance" "$read_only_fixture"
+done
+VMD_TEST_CASE=read-only-editor run_native_test 45 -DesktopAppearance light "$read_only_fixture"
+VMD_TEST_READ_ONLY_PAGED=1 VMD_TEST_CASE=read-only-editor run_native_test 45 -DesktopAppearance dark "$read_only_fixture"
+if [[ "${VMD_TEST_SYSTEM_PINYIN:-}" == 1 ]]; then
+  printf '拼音候选测试。\n' > "$dirty_tab_dir/拼音测试.md"
+  VMD_TEST_CASE=system-pinyin run_native_test 40 "$dirty_tab_dir/拼音测试.md"
+  VMD_TEST_CASE=system-pinyin-escape run_native_test 75 "$dirty_tab_dir/拼音测试.md"
+  VMD_TEST_CASE=system-pinyin-app-switch run_native_test 45 "$dirty_tab_dir/拼音测试.md"
+  VMD_TEST_CASE=system-pinyin-commands run_native_test 40 "$dirty_tab_dir/拼音测试.md"
+  printf '跨应用拼音测试。\n' > "$dirty_tab_dir/拼音续输.md"
+  VMD_TEST_CASE=system-pinyin-resume run_native_test 45 "$dirty_tab_dir/拼音续输.md"
+  printf '核对🙂旧版报价与交付日期，保留其他正文。\n' > "$dirty_tab_dir/拼音替换.md"
+  VMD_TEST_CASE=system-pinyin-replace run_native_test 50 "$dirty_tab_dir/拼音替换.md"
+  printf '拼音段落测试。\n' > "$dirty_tab_dir/拼音选区.md"
+  VMD_TEST_CASE=system-pinyin-passage run_native_test 55 "$dirty_tab_dir/拼音选区.md"
+fi
+tab_close_dir="$scratch/documents/Tab Close"
+mkdir -p "$tab_close_dir"
+printf '# 多标签关闭回归\n' > "$tab_close_dir/Start.md"
+VMD_TEST_CASE=tab-close run_native_test 40 "$tab_close_dir/Start.md"
+tab_save_close_dir="$scratch/documents/Save and Close"
+mkdir -p "$tab_save_close_dir"
+printf '# 保留的标签页\n' > "$tab_save_close_dir/Keep.md"
+VMD_TEST_CASE=tab-save-close run_native_test 65 "$tab_save_close_dir/Keep.md"
+read_only_close_dir="$scratch/documents/Read Only Close"
+mkdir -p "$read_only_close_dir"
+printf '# 保留的标签页\n' > "$read_only_close_dir/Keep.md"
+VMD_TEST_READ_ONLY_BATCH_CLOSE=1 VMD_TEST_CASE=tab-save-close run_native_test 65 "$read_only_close_dir/Keep.md"
+for source in 0 1; do
+  VMD_TEST_READ_ONLY_SOURCE="$source" VMD_TEST_CASE=read-only-save-close run_native_test 45 "$read_only_close_dir/Keep.md"
+done
+for scenario in prose source background; do
+  retry_dir="$scratch/documents/Save Retry $scenario"
+  mkdir -p "$retry_dir"
+  printf '# 保留的标签页\n' > "$retry_dir/Keep.md"
+  source=0
+  background=0
+  if [[ "$scenario" != prose ]]; then source=1; fi
+  if [[ "$scenario" == background ]]; then background=1; fi
+  VMD_TEST_READ_ONLY_SOURCE="$source" VMD_TEST_RETRY_BACKGROUND="$background" VMD_TEST_CASE=tab-save-retry run_native_test 45 "$retry_dir/Keep.md"
+done
+for closing in window quit; do
+  for scenario in prose source background; do
+    retry_dir="$scratch/documents/Save Retry $closing $scenario"
+    mkdir -p "$retry_dir"
+    printf '# 保留的标签页\n' > "$retry_dir/Keep.md"
+    source=0
+    background=0
+    if [[ "$scenario" != prose ]]; then source=1; fi
+    if [[ "$scenario" == background ]]; then background=1; fi
+    VMD_TEST_WORKSPACE_CLOSE="$closing" VMD_TEST_READ_ONLY_SOURCE="$source" VMD_TEST_RETRY_BACKGROUND="$background" VMD_TEST_CASE=tab-save-retry run_native_test 45 "$retry_dir/Keep.md"
+    [[ -f "$retry_dir/exit-verified" ]]
+  done
+done
+for scenario in idle batch paged publish rename conflict; do
+  recovery_dir="$scratch/documents/Draft Recovery $scenario"
+  mkdir -p "$recovery_dir"
+  printf '# 保留的标签页\n' > "$recovery_dir/Keep.md"
+  moment="$scenario"
+  source_mode=0
+  expected_signal=137
+  conflict=0
+  paged=0
+  if [[ "$scenario" == paged ]]; then moment=batch; paged=1; fi
+  if [[ "$scenario" == conflict ]]; then moment=rename; conflict=1; fi
+  if [[ "$moment" == publish || "$moment" == rename ]]; then expected_signal=134; source_mode=1; fi
+  result=0
+  VMD_TEST_DRAFT_RECOVERY_DIR="$recovery_dir/session" VMD_TEST_DRAFT_RECOVERY_INTERRUPT="$moment" VMD_TEST_DRAFT_RECOVERY_PAGED="$paged" VMD_TEST_READ_ONLY_SOURCE="$source_mode" VMD_TEST_CASE=tab-save-retry run_native_test 45 "$recovery_dir/Keep.md" || result=$?
+  [[ "$result" == "$expected_signal" ]]
+  if [[ "$moment" != idle ]]; then
+    [[ "$(cat "$recovery_dir/第一份.md")" == '第一份草稿。' ]]
+    printf '第一份已保存后的外部更新。\n' > "$recovery_dir/第一份.md"
+  fi
+  if [[ "$moment" == rename ]]; then
+    [[ "$(cat "$recovery_dir/第二份另存.md")" == '第二份草稿。' ]]
+  fi
+  if [[ "$conflict" == 1 ]]; then
+    printf '外部进程改写后的磁盘原文。\n' > "$recovery_dir/只读报价单.md"
+  fi
+  VMD_TEST_DRAFT_RECOVERY_DIR="$recovery_dir/session" VMD_TEST_DRAFT_RECOVERY_EXPECT="$moment" VMD_TEST_DRAFT_RECOVERY_CONFLICT="$conflict" VMD_TEST_DRAFT_RECOVERY_PAGED="$paged" VMD_TEST_CASE=draft-recovery-restore run_native_test 45
+  [[ ! -e "$recovery_dir/session/session.json" ]]
+  if [[ "$conflict" == 1 ]]; then
+    [[ "$(cat "$recovery_dir/只读报价单.md")" == '外部进程改写后的磁盘原文。' ]]
+  else
+    [[ "$(head -1 "$recovery_dir/只读报价单.md")" == '待保存的采购报价单。' ]]
+    [[ "$(cat "$recovery_dir/第二份另存.md")" == '第二份草稿。' ]]
+  fi
+done
+grid_fixture="$scratch/documents/Grid.md"
+printf 'Keep x.\n' > "$grid_fixture"
+python3 desktop/tests/grid_fixture.py "$grid_fixture.xlsx"
+VMD_TEST_CASE=grid run_native_test 60 "$grid_fixture"
+table_focus_fixture="$scratch/documents/Table Focus.md"
+cat > "$table_focus_fixture" <<'MARKDOWN'
+# Cell navigation
+
+| First column | Second column | Third column |
+| --- | --- | --- |
+| Alpha |  | Charlie |
+| Delta | Echo | Foxtrot |
+MARKDOWN
+VMD_TEST_CASE=table-focus run_native_test 45 "$table_focus_fixture"
+formula_fixture="$scratch/documents/Purchase Quote.md"
+cat > "$formula_fixture" <<'MARKDOWN'
+| Item | Amount | Discount |
+| --- | --- | --- |
+| Tea | 1200 | 0 |
+MARKDOWN
+VMD_TEST_PLUGINS="$scratch/formula-plugins" VMD_TEST_CASE=grid-formula-plugin run_native_test 60 "$formula_fixture"
+style_fixture="$scratch/documents/Styles.md"
+printf 'Keep x.\n' > "$style_fixture"
+VMD_TEST_CASE=style-book run_native_test 60 "$style_fixture"
+publication_fixture="$scratch/documents/Publication.md"
+printf 'Keep x.\n' > "$publication_fixture"
+VMD_TEST_CASE=publishing run_native_test 60 "$publication_fixture"
+structure_fixture="$scratch/documents/Document Structure.md"
+printf 'Keep x.\n' > "$structure_fixture"
+VMD_TEST_CASE=structure-edit run_native_test 45 "$structure_fixture"
+professional_fixture="$scratch/documents/Professional Edit.md"
+printf 'Keep x.\n' > "$professional_fixture"
+VMD_TEST_CASE=professional-edit run_native_test 45 "$professional_fixture"
+unified_fixture="$scratch/documents/Unified Edit.md"
+printf 'Keep x.\n' > "$unified_fixture"
+VMD_TEST_CASE=unified-edit run_native_test 45 "$unified_fixture"
+VMD_TEST_CASE=paged-edit run_native_test 45 "$paged_fixture"
+VMD_TEST_CASE=paper run_native_test 45 "$review_fixture"
+VMD_TEST_CASE=wysiwyg run_native_test 45 "$review_fixture"
 VMD_TEST_CASE=tracked-deletion run_native_test 45 "$review_fixture"
+paged_review="$scratch/documents/Paged Review.md"
+printf 'Keep x.\n' > "$paged_review"
+VMD_TEST_CASE=paged-review run_native_test 45 "$paged_review"
+for tracking in 0 1; do
+  return_fixture="$scratch/documents/Review Return $tracking.md"
+  cat > "$return_fixture" <<'MARKDOWN'
+# VHTTPD
+
+`vhttpd` is a standalone application runtime built on `veb`.
+
+It is no longer a PHP app server.
+The runtime is becoming a protocol and execution host:
+
+- `php-worker` for external PHP application execution
+MARKDOWN
+  VMD_REVIEW_RETURN_TRACKING="$tracking" VMD_TEST_CASE=review-return run_native_test 45 "$return_fixture"
+done
 history_fixture="$scratch/documents/Edit History.md"
 printf '%s' '- First' > "$history_fixture"
 VMD_TEST_CASE=edit-history run_native_test 45 "$history_fixture"
@@ -243,5 +484,5 @@ for ((folder = 0; folder < 18; folder++)); do
     printf '## Section %d\n\nMeasured paragraph in document %d.\n\n- List item\n' "$section" "$folder"
   done > "$memory_workspace/folder-$folder/Long.md"
 done
-VMD_TEST_CASE=memory-budget VMD_MEMORY_ROUNDS=1 VMD_MEMORY_FIXTURES="$memory_workspace" \
-  run_native_test 60 "$memory_workspace" "$memory_workspace/Start.md"
+VMD_TEST_CASE=memory-budget VMD_MEMORY_ROUNDS="${VMD_MEMORY_ROUNDS:-4}" VMD_MEMORY_FIXTURES="$memory_workspace" \
+  run_native_test 180 "$memory_workspace" "$memory_workspace/Start.md"

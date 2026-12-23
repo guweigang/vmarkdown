@@ -2,6 +2,8 @@ module main
 
 $if desktop_ui_test ? {
 	import macos
+	import math
+	import json2
 	import os
 	import ui
 	import vmarkdown
@@ -11,8 +13,45 @@ $if desktop_ui_test ? {
 	#include "@VMODROOT/desktop/tests/welcome_open.m"
 	#include "@VMODROOT/desktop/tests/language_switch.m"
 	#include "@VMODROOT/desktop/tests/edit_save.m"
+	#include "@VMODROOT/desktop/tests/pinyin_input.m"
 	#include "@VMODROOT/desktop/tests/web_import_dialog.m"
 
+	#include "@VMODROOT/desktop/tests/print_panel.m"
+	#include "@VMODROOT/desktop/tests/command_center.m"
+	fn C.vmd_test_clear_controls(voidptr) bool
+	fn C.vmd_test_paragraph_menu(voidptr, f64, f64) bool
+	fn C.vmd_test_dark_window(voidptr) bool
+	fn C.vmd_test_choose_command(int)
+	fn C.vmd_test_interrupt_recovery(bool)
+	fn C.vmd_test_double_margin(voidptr,&char) bool
+	fn C.vmd_test_margin_events(voidptr,&char,bool) bool
+	fn C.vmd_test_paper(&char, bool)
+	fn C.vmd_test_paged_edit()
+	fn C.vmd_test_macro_shortcut(int) bool
+	fn C.vmd_test_professional_panel(int)
+	fn C.vmd_test_publication(int,&char)
+	fn C.vmd_test_grip_motion(voidptr,&char,int,int) bool
+	fn C.vmd_test_grip_edge_motion(voidptr,&char,int,int) bool
+	fn C.vmd_test_structure_sheet(bool)
+	fn C.vmd_test_drag_grip(voidptr, &char, int) bool
+	fn C.vmd_test_rtf_content() &char
+	fn C.vmd_test_edit_object(int)
+	fn C.vmd_test_decisions(int)
+	fn C.vmd_test_review_proof()
+	fn C.vmd_test_card_press(voidptr)
+	fn C.vmd_test_workbench(int)
+	fn C.vmd_test_heading_trace()
+	fn C.vmd_test_preview_only() bool
+	fn C.vmd_test_gallery(&char)
+	fn C.vmd_test_debugger(&char)
+	fn C.vmd_test_in_modal() bool
+	fn C.vmd_test_debug_navigation() bool
+	fn C.vmd_test_prompt(int, &char)
+	fn C.vmd_test_saw_form() bool
+	fn C.vmd_test_steps(int, &char)
+	fn C.vmd_test_recorder() voidptr
+	fn C.vmd_test_record_step(int) bool
+	fn C.vmd_test_macro_properties(&char)
 	fn C.vmd_test_open_welcome(voidptr, &char, &char) bool
 	fn C.vmd_test_choose_semantic_model(voidptr, &char, &char) bool
 	fn C.vmd_test_has_index_progress(voidptr) bool
@@ -23,12 +62,23 @@ $if desktop_ui_test ? {
 	fn C.vmd_test_open_about(bool) bool
 	fn C.vmd_test_about_contents(voidptr, &char, &char) bool
 	fn C.vmd_test_mode_labels(voidptr, bool) bool
-	fn C.vmd_test_schedule_web_import_input(&char)
+	fn C.vmd_test_schedule_web_import_input(voidptr, &char)
 	fn C.vmd_test_long_web_import_scrolls() bool
 	fn C.vmd_test_schedule_plugin_error_details(&char, &char)
 	fn C.vmd_test_plugin_error_details_matched() bool
-	fn C.vmd_test_schedule_plugin_source_click(&char, bool)
-	fn C.vmd_test_plugin_source_prompt_seen() bool
+	fn C.vmd_test_schedule_plugin_source_click(&char)
+	fn C.vmd_test_ruler(voidptr,bool) bool
+	fn C.vmd_test_delivery(&char)
+	fn C.vmd_test_grid_input(int, &char, &char)
+	fn C.vmd_test_grid_pick_function(&char, &char, bool)
+	fn C.vmd_test_grid_missing_function(&char)
+	fn C.vmd_test_grid_report_choice(int, &char, bool)
+	fn C.vmd_test_grid_repair_draft(&char, &char)
+	fn C.vmd_test_grid(int,&char)
+	fn C.vmd_test_app_active() bool
+	fn C.vmd_test_style_form(int)
+	fn C.vmd_test_style_pdf(&char)
+	fn C.vmd_test_window_ready(voidptr) bool
 	fn C.vmd_test_run_plugin(&char) bool
 	fn C.vmd_test_click_studio_button(voidptr, &char) bool
 	fn C.vmd_test_view_command(&char, &char) bool
@@ -44,6 +94,11 @@ $if desktop_ui_test ? {
 	fn C.vmd_test_search_shortcut(voidptr)
 	fn C.vmd_test_type_search(voidptr, &char) bool
 	fn C.vmd_test_press_search_result(voidptr, &char) bool
+	fn C.vmd_test_snapshot(voidptr, &char) bool
+	fn C.vmd_test_studio_toolbar(voidptr) bool
+	fn C.vmd_test_directory_has_no_glass(voidptr) bool
+	fn C.vmd_test_studio_message_lines(voidptr, &char) bool
+	fn C.vmd_test_studio_location_aligned(voidptr, u64, i64) bool
 	fn C.vmd_test_search_chrome(voidptr) bool
 	fn C.vmd_test_search_highlights(voidptr, u32) bool
 	fn C.vmd_test_search_result_has_no_tooltip(voidptr) bool
@@ -51,6 +106,7 @@ $if desktop_ui_test ? {
 	fn C.vmd_test_after(f64, fn ())
 	fn C.vmd_test_double_click_tree_row(voidptr, &char) bool
 	fn C.vmd_test_click_document_point(voidptr, f64, f64)
+	fn C.vmd_test_document_tool_group(voidptr) bool
 	fn C.vmd_test_activation_pixel_changes(voidptr, &char, bool, f64, f64, f64, f64) int
 	fn C.vmd_test_mixed_inline_code_alignment(voidptr) bool
 	fn C.vmd_test_click_rendered_glyph(macos.Id, f64, f64, u64) bool
@@ -59,6 +115,7 @@ $if desktop_ui_test ? {
 
 	struct NativeTestTimer {
 	mut:
+		builds int
 		callback fn () = unsafe { nil }
 	}
 
@@ -77,6 +134,26 @@ $if desktop_ui_test ? {
 	}
 
 	fn run_macos_ui_test() {
+		if os.getenv('VMD_TEST_CASE') == 'read-only-editor' {
+			after_native_test(check_native_read_only)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'footer-modes' {
+			after_native_test(check_native_footer_modes)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'read-only-save-close' {
+			after_native_test(check_read_only_save_close)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'long-edit' {
+			after_native_test(check_long_edit)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'stability' {
+			after_native_test(check_stability)
+			return
+		}
 		if os.getenv('VMD_TEST_CASE') == 'desktop-scripts' {
 			after_native_test(check_native_desktop_scripts)
 			return
@@ -106,8 +183,181 @@ $if desktop_ui_test ? {
 			after_native_test(check_native_edit_chrome)
 			return
 		}
-		if os.getenv('VMD_TEST_CASE') == 'tracked-deletion' {
+		if os.getenv('VMD_TEST_CASE')=='delivery' {
+			after_native_test(check_delivery)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE')=='commands' {
+			after_native_test(check_commands)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'header-toolbar' {
+			after_native_test(check_header_toolbar)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'document-tabs' {
+			after_native_test(check_many_document_tabs)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'dirty-document-tab' {
+			after_native_test(check_dirty_document_tab)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'dirty-tab-lifecycle' {
+			after_native_test(check_dirty_tab_lifecycle)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'rapid-dirty-tab-history' {
+			after_native_test(check_rapid_dirty_tab_history)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'system-pinyin' {
+			after_native_test(check_native_pinyin)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'system-pinyin-commands' {
+			after_native_test(check_native_pinyin_commands)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'system-pinyin-escape' {
+			after_native_test(check_native_pinyin_escape)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') in ['system-pinyin-app-switch', 'system-pinyin-resume',
+			'system-pinyin-replace', 'system-pinyin-passage'] {
+			after_native_test(check_native_pinyin_app_switch)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'crowded-dirty-tabs' {
+			after_native_test(check_crowded_dirty_tabs)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'tab-close' {
+			after_native_test(check_native_tab_close)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'tab-save-close' {
+			after_native_test(check_native_tab_save_close)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'tab-save-retry' {
+			after_native_test(check_native_tab_save_retry)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'draft-recovery-restore' {
+			after_native_test(check_restored_draft_session)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'grid-formula-plugin' {
+			after_native_test(check_formula_studio)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'table-focus' {
+			after_native_test(check_table_focus)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'table-edges' {
+			after_native_test(check_native_table_edges)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'table-auto-fill' {
+			after_native_test(check_native_table_auto_fill)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'table-fill' {
+			after_native_test(check_native_table_fill)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'table-block-drag' {
+			after_native_test(check_native_block_drag)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'table-axis-drag' {
+			after_native_test(check_native_axis_drag)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'table-context' {
+			after_native_test(check_native_table_context)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'table-range' {
+			after_native_test(check_native_table_range)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'inline-format' {
+			after_native_test(check_native_inline_format)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'table-insert-press' {
+			after_native_test(check_native_table_insert_press)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'table-plus-edges' {
+			after_native_test(check_native_table_plus)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'table-rails' {
+			after_native_test(check_native_table_rails)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'table-axis' {
+			after_native_test(check_native_table_axis)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'quote-selection' {
+			after_native_test(check_quote_selection)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'edit-drag-selection' {
+			after_native_test(check_edit_drag_selection)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') in ['long-drag-selection', 'long-drag-edit'] {
+			after_native_test(check_long_drag_selection)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'grid' {
+			after_native_test(check_grid)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'style-book' {
+			after_native_test(check_style_book)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'publishing' {
+			after_native_test(check_publishing)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'structure-edit' {
+			after_native_test(check_structure_edit)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'professional-edit' {
+			after_native_test(check_professional_edit)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'unified-edit' {
+			after_native_test(check_unified_edit)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'paged-edit' {
+			after_native_test(check_paged_edit)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'paper' {
+			after_native_test(check_native_paper)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'wysiwyg' {
+			after_native_test(check_wysiwyg)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') in ['tracked-deletion','paged-review'] {
 			after_native_test(check_native_tracked_deletion)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'review-return' {
+			after_native_test(check_review_return)
 			return
 		}
 		if os.getenv('VMD_TEST_CASE') == 'edit-history' {
@@ -122,7 +372,13 @@ $if desktop_ui_test ? {
 			return
 		}
 		if os.getenv('VMD_TEST_CASE') == 'edit-activation-paint' {
+			if os.args.len > 2 && os.args[1] == '-DesktopAppearance' {
+				window := unsafe { desktop }
+				assert window.preferences.appearance.str() == os.args[2]
+				assert window.documents.len == 1 && window.empty.status == .none
+			}
 			after_native_test(fn () {
+			on_action('read-only')
 				assert C.vmd_test_mixed_inline_code_alignment(ui.native_window_handle())
 				check_native_reader_refresh_paint()
 				assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
@@ -269,8 +525,98 @@ $if desktop_ui_test ? {
 		})
 	}
 
-	fn check_native_tracked_deletion() {
+	fn check_review_return() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_review_return)
+			return
+		}
 		mut window := unsafe { desktop }
+		mut app := window.current()
+		start := app.source.index('server') or { panic('missing review fixture') }
+		mut snapshot := window.review_store.load(app.path) or { panic(err) }
+		snapshot.entries << ReviewEntry{
+			id: 'return-deletion'
+			author: 'Reviewer'
+			kind: .replacement
+			anchor: make_review_anchor(app.source, ui.TextViewRange{start, start + 'server'.len}) or {panic(err)}
+		}
+		window.review_store.save(app.path, snapshot) or { panic(err) }
+		app.review.entries = snapshot.entries
+		if os.getenv('VMD_REVIEW_RETURN_TRACKING') == '1' {
+			assert window.review_action('review:track')
+			window.page_action('paper:toggle') or { panic(err) }
+		} else {
+			app.switch_mode(.edit)
+		}
+		delivery_focus(mut app, 'It is')
+		after_native_test(fn () {
+			mut app := (unsafe { desktop }).current()
+			assert ui.focused_text_area_id() == app.visual_id()
+			before := app.source
+			text_y, strike_y, tint_y, following_y := review_return_layout(mut app)
+			C.vmd_test_press_text_key(ui.native_window_handle(), c'\r', 36, false)
+			after_native_test(fn [before, text_y, strike_y, tint_y, following_y] () {
+				mut app := (unsafe { desktop }).current()
+				assert app.visual.pending_lines == 0, 'Return stayed inside the native text field'
+				assert app.current_blank() != none
+				at := before.index('It is') or { panic('missing fixture paragraph') }
+				assert app.source == before[..at] + '\n\n' + before[at..], app.source
+				if !app.review.tracking {
+					entry := app.review.entries.filter(it.id == 'return-deletion')[0]
+					assert entry.anchor.locate(app.source) == none
+				}
+				new_text_y, new_strike_y, new_tint_y, new_following_y := review_return_layout(mut app)
+				shift := new_text_y - text_y
+				assert shift > 10 && math.abs(new_strike_y - strike_y - shift) < 1
+				assert math.abs(new_tint_y - tint_y - shift) < 1
+				assert math.abs(new_following_y - following_y - shift) < 1
+				assert os.read_file(app.path) or { panic(err) } == before
+				println('PASS: Return moves the paragraph, deletion decoration and following list together.')
+				exit(0)
+			})
+		})
+	}
+
+	fn review_return_layout(mut app Desktop) (f64, f64, f64, f64) {
+		frame := app.content_frame(ui.bounds())
+		layout := app.reader_display_layout(frame)
+		text := layout.items.filter(it.kind == .text && it.text.contains('It is'))[0]
+		following := layout.items.filter(it.kind == .text && it.text.contains('php-worker'))[0]
+		mark := app.review_decorations().filter(it.id == 'return-deletion')
+		assert mark.len == 1
+		assert layout.document.text[mark[0].range.start..mark[0].range.end] == 'server'
+		drawn := draw_review_marks(mark, layout, reader_inset(frame.width),
+			ui.text_view_colors(desktop_theme()), desktop_is_dark())
+		assert drawn.len == 1
+		tint := review_highlights(mark, desktop_is_dark())[0].color
+		document := app.document_view(frame, desktop_theme())
+		tint_y := review_return_tint_y(document, tint, 0) or { panic('Missing review background') }
+		return text.frame.y, drawn[0].frame.y, tint_y, following.frame.y
+	}
+
+	fn review_return_tint_y(element ui.Element, color u32, parent_y f64) ?f64 {
+		y := parent_y + element.frame.y
+		if !element.box.transparent && element.box.bg == color {
+			return y
+		}
+		for child in element.children {
+			if tint_y := review_return_tint_y(child, color, y) {
+				return tint_y
+			}
+		}
+		return none
+	}
+
+	fn check_native_tracked_deletion() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_native_tracked_deletion)
+			return
+		}
+		mut window := unsafe { desktop }
+		if os.getenv('VMD_TEST_CASE') == 'paged-review' {
+			window.page_action('paper:toggle') or { panic(err) }
+			assert window.current().paged
+		}
 		assert window.review_action('review:track')
 		mut app := window.current()
 		assert app.review.tracking && app.mode == .edit
@@ -351,8 +697,910 @@ $if desktop_ui_test ? {
 			assert os.read_file(app.path) or { panic(err) } == 'Keep .\n'
 			assert app.source == 'Keep . New\n'
 			println('PASS: Native tracked deletion stays struck through across Backspace, undo and continued typing until accepted.')
+			check_review_experience(mut window,mut app)
+			check_review_decisions(mut window,mut app)
 			exit(0)
 		})
+	}
+
+	fn delivery_focus(mut app Desktop, needle string) {
+		pos := app.source.index(needle) or { panic(needle) }
+		app.set_source_caret(pos)
+		app.prepare_visual_editor()
+		app.refresh_visual_at_scroll()
+		app.restore_visual_selection()
+		app.reveal_visual_caret()
+	}
+
+	fn check_stability() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_stability)
+			return
+		}
+		mut window := unsafe { desktop }
+		mut app := window.current()
+		saved := app.source
+		id := app.id
+		on_action('new-tab')
+		assert window.current().path == ''
+		assert window.document_menus().any(it.items.any(it.id=='review:track' && !it.enabled))
+		assert !window.current().review.tracking
+		on_action('tab-previous')
+		assert window.current().id == id
+		for i in 0 .. 4 {
+			window.preferences.language = if i%2==0 { .chinese } else { .english }
+			window.preferences.appearance = if i<2 { .dark } else { .light }
+			apply_window_appearance(window.preferences.appearance)
+			window.restore_active()
+			assert C.vmd_test_dark_window(ui.native_window_handle()) == (i<2)
+			on_action('show-outline')
+			assert C.vmd_test_view_command(c'Styles Pane', c'样式窗格')
+			assert C.vmd_test_view_command(c'Horizontal Ruler', c'水平标尺')
+			assert C.vmd_test_ruler(ui.native_window_handle(), true)
+			assert C.vmd_test_clear_controls(ui.native_window_handle())
+			assert C.vmd_test_view_command(c'Properties', c'属性')
+			assert app.sidebar_tab == .properties && app.sidebar_visible
+			on_action('review:show')
+			assert app.sidebar_tab == .review
+			assert C.vmd_test_view_command(c'Horizontal Ruler', c'水平标尺')
+			assert C.vmd_test_ruler(ui.native_window_handle(), false)
+			assert C.vmd_test_view_command(c'Source',c'源码')
+			on_action('toggle-sidebar')
+			on_action('toggle-sidebar')
+			assert C.vmd_test_view_command(c'Source',c'源码')
+			assert C.vmd_test_view_command(c'Read Only',c'只读')
+			assert C.vmd_test_view_command(c'Read Only',c'只读')
+			assert app.source == saved && !app.dirty()
+		}
+		delivery_focus(mut app,'稳定性')
+		ui.text_area_set_selection(app.visual_id(),0,2)
+		assert app.rendered_selection() != none, 'Selection was not set'
+		after_native_test(fn () {
+			mut app := (unsafe { desktop }).current()
+			assert app.rendered_selection() != none, 'Selection was lost after the deferred focus callback'
+			before := (unsafe { native_test_timer }).builds
+			for _ in 0 .. 40 { app.track_preview_scroll() }
+			after_native_test(fn [before] () {
+				diff := (unsafe { native_test_timer }).builds - before
+				assert diff < 10, 'Repeated stationary scroll caused ${diff} builds'
+				mut window := unsafe { desktop }
+				app := window.current()
+				id := app.id
+				assert ui.focused_text_area_id()==app.visual_id()
+				ui.text_area_set_caret(app.visual_id(),0)
+				editor := native_text_view(app.visual_id()) or {panic('missing field')}
+				assert C.vmd_test_mark_text(editor,c'zi')
+				for action in ['tab-next','toggle-sidebar','paper:ruler','review:track','new-tab','source'] {
+					on_action(action)
+					assert window.current().id==id && app.mode==.edit && !app.review.tracking
+					assert visual_has_marked_text(),action
+				}
+				assert C.vmd_test_insert_text(ui.native_window_handle(),editor,c'字')
+				after_native_test(fn [id] () {
+					window := unsafe { desktop }
+					assert window.current().source.starts_with('字稳定性'),window.current().source
+					on_action('tab-next')
+					assert window.current().id!=id && window.current().source==''
+					on_action('tab-previous')
+					assert window.current().id==id && window.current().source.starts_with('字稳定性')
+					original:=os.read_file(window.current().path) or {panic(err)}
+					assert original.starts_with('稳定性')
+					println('PASS: Repeated menus, pane changes, ruler, mode loops, stationary scroll, IME protection and unsaved tab isolation.')
+					exit(0)
+				})
+			})
+		})
+	}
+
+	fn check_delivery() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_delivery)
+			return
+		}
+		mut window := unsafe { desktop }
+		mut app := window.current()
+		window.preferences.language = .chinese
+		window.preferences.appearance = .light
+		apply_window_appearance(.light)
+		window.restore_active()
+		assert C.vmd_test_view_command(c'Styles Pane', c'样式窗格')
+		assert C.vmd_test_view_command(c'Horizontal Ruler', c'水平标尺')
+		assert app.ruler_visible() && app.paged && app.sidebar_tab == .styles
+		ui.validate_element_tree(build()) or {panic(err)}
+		assert C.vmd_test_ruler(ui.native_window_handle(),true)
+		assert C.vmd_test_view_command(c'Horizontal Ruler', c'水平标尺')
+		assert C.vmd_test_ruler(ui.native_window_handle(),false)
+		assert C.vmd_test_view_command(c'Horizontal Ruler', c'水平标尺')
+		assert C.vmd_test_ruler(ui.native_window_handle(),true)
+		delivery_focus(mut app,'今年春天')
+		assert C.vmd_test_press_search_result(ui.native_window_handle(),c'inspector:show')
+		after_native_test(fn () {
+			mut window := unsafe { desktop }
+			mut app := window.current()
+			handle := ui.native_window_handle()
+			assert app.sidebar_tab == .properties && app.sidebar_visible
+			assert app.properties(true).detail == 'paper:paragraph',app.properties(true).title
+			assert C.vmd_test_press_search_result(handle,c'inspector:run:more')
+			assert app.effective_design().left == 12
+			assert C.vmd_test_press_search_result(handle,c'inspector:run:line1')
+			assert app.effective_design().leading == 1.5
+			assert C.vmd_test_snapshot(handle,(app.path+'.light.png').str)
+			editor := native_text_view(app.visual_id()) or {panic('paragraph')}
+			ui.text_area_set_caret(app.visual_id(),0)
+			assert C.vmd_test_insert_text(handle,editor,c'已确认。')
+			after_native_test(fn () {
+				mut window := unsafe { desktop }
+				mut app := window.current()
+				assert app.source.contains('已确认。今年春天'),app.visual_text()
+				delivery_focus(mut app,'2 | 800')
+				assert app.properties(true).detail=='grid:edit',app.properties(true).title
+				assert app.cell_properties(true)[0][1]=='B2',app.cell_properties(true).str()
+				editor := native_text_view(app.visual_id()) or {panic('table')}
+				ui.text_area_set_selection(app.visual_id(),0,1)
+				assert C.vmd_test_insert_text(ui.native_window_handle(),editor,c'3')
+				after_native_test(check_delivery_save)
+			})
+		})
+	}
+
+	fn check_delivery_save() {
+		mut window := unsafe { desktop }
+		mut app := window.current()
+		assert app.source.contains('场地 | 3 | 800 | 2400') && app.source.contains('4200'),app.source
+		assert run_desktop_edit_history(false)
+		assert app.source.contains('3400')
+		assert run_desktop_edit_history(true)
+		assert app.source.contains('4200')
+		delivery_focus(mut app,'4200')
+		assert app.cell_properties(true).any(it[1]=='=SUM(D2:D4)'),app.cell_properties(true).str()
+		window.preferences.appearance=.dark
+		apply_window_appearance(.dark)
+		on_action('save')
+		assert !app.dirty()
+		saved:=app.source
+		app.open_document(app.path) or {panic(err)}
+		assert app.source==saved && app.source.contains('已确认。')
+		window.restore_active()
+		app.switch_mode(.edit)
+		if !app.paged { window.page_action('paper:toggle') or {panic(err)} }
+		assert app.paged
+		delivery_focus(mut app,'4200')
+		after_native_test(fn () {
+			mut window := unsafe { desktop }
+			app:=window.current()
+			assert C.vmd_test_snapshot(ui.native_window_handle(),(app.path+'.dark.png').str)
+			path:=app.path+'.pdf'
+			C.vmd_test_delivery(path.str)
+			window.page_action('paper:show') or {panic(err)}
+			assert os.exists(path)
+			println('PASS: Bookshop delivery through inspector, native Chinese typing, budget recalculation, undo/redo, save, reopen and paginated PDF.')
+			exit(0)
+		})
+	}
+
+	fn check_header_toolbar() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_header_toolbar)
+			return
+		}
+		mut window := unsafe { desktop }
+		for _ in 0 .. 5 { window.new_tab() }
+		check_header_toolbar_layout(0)
+	}
+
+	fn check_header_toolbar_layout(stage int) {
+		mut window := unsafe { desktop }
+		appearance := if stage < 2 { ui.ComponentThemeMode.light } else { ui.ComponentThemeMode.dark }
+		width := if stage % 2 == 0 { 550.0 } else { 1100.0 }
+		window.preferences.appearance = appearance
+		apply_window_appearance(appearance)
+		C.vmd_test_document_width(ui.native_window_handle(), width)
+		window.restore_active()
+		after_native_test(fn [stage, appearance, width] () {
+			assert math.abs(ui.bounds().width - width) < 1
+			assert C.vmd_test_dark_window(ui.native_window_handle()) == (appearance == .dark)
+			assert C.vmd_test_document_tool_group(ui.native_window_handle()), '${appearance} header at ${width} points'
+			println('PASS: Native toolbar height, corner radius, gaps and hit areas at ${width} points in ${appearance}.')
+			if stage == 3 { exit(0) }
+			check_header_toolbar_layout(stage + 1)
+		})
+	}
+
+	fn check_commands() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_commands)
+			return
+		}
+		mut window:=unsafe{desktop}
+		mut app:=window.current()
+		window.preferences.language=.chinese
+		window.preferences.appearance=.dark
+		apply_window_appearance(.dark)
+		window.restore_active()
+		app.switch_mode(.edit)
+		assert C.vmd_test_view_command(c'Styles Pane',c'样式窗格')
+		assert app.sidebar_visible && app.sidebar_tab==.styles
+		after_native_test(fn(){
+			mut window:=unsafe{desktop}
+			mut app:=window.current()
+			main_window:=ui.native_window_handle()
+			assert C.vmd_test_document_tool_group(main_window)
+			assert C.vmd_test_clear_controls(main_window)
+			assert C.vmd_test_view_command(c'Source',c'源码')
+			assert app.mode==.source
+			assert C.vmd_test_view_command(c'Styles Pane',c'样式窗格')
+			assert !app.sidebar_visible && app.mode==.source
+			assert C.vmd_test_view_command(c'Source',c'源码')
+			assert app.mode==.edit
+			assert C.vmd_test_view_command(c'Read Only',c'只读')
+			assert app.read_only
+			C.vmd_test_choose_command(0)
+			assert C.vmd_test_press_search_result(main_window,c'commands')
+			assert app.sidebar_visible && app.sidebar_tab==.styles && app.read_only
+			on_action('show-outline')
+			on_action('review:show')
+			assert C.vmd_test_press_search_result(main_window, c'review:section:comments')
+			assert app.sidebar_tab == .review && app.review.section == .comments
+			assert C.vmd_test_press_search_result(main_window, c'review:section:marks')
+			assert app.review.section == .marks
+			assert C.vmd_test_press_search_result(main_window, c'review:section:revisions')
+			assert app.review.section == .revisions
+			assert C.vmd_test_press_search_result(main_window,c'style:show')
+			assert C.vmd_test_view_command(c'Read Only',c'只读')
+			assert !app.read_only
+			after_native_test(fn(){
+				mut window:=unsafe{desktop}
+				mut app:=window.current()
+				main_window:=ui.native_window_handle()
+				assert C.vmd_test_clear_controls(main_window)
+				assert C.vmd_test_snapshot(main_window,(app.path+'.dark.png').str)
+				frame := app.content_frame(ui.bounds())
+				layout := app.reader_display_layout(frame)
+				original := app.source
+				item := layout.items.filter(it.kind == .text && it.text.contains('选'))[0] or {
+					panic('Commands.md is missing the Chinese paragraph')
+				}
+				line := layout.lines[item.line].frame
+				assert C.vmd_test_paragraph_menu(main_window, frame.x + reader_inset(frame.width) + item.text_x + 5,
+					frame.y + line.y + line.height / 2 - ui.scroll_offset(ui.text_view_scroll_id(preview_id)))
+				assert app.source == original
+				C.vmd_test_choose_command(1)
+				on_action('plugin:workbench')
+				on_action('plugin:studio')
+				assert C.vmd_test_dark_window(C.vmd_studio_window())
+				window.preferences.appearance=.light
+				apply_window_appearance(.light)
+				assert !C.vmd_test_dark_window(C.vmd_studio_window())
+				on_action('plugin-studio:close')
+				C.vmd_test_choose_command(2)
+				on_action('plugin:workbench')
+				apply_window_appearance(.system)
+				println('PASS: Quick commands, View menu, style panel and footer hit testing, workbench and Studio themes.')
+				exit(0)
+			})
+		})
+	}
+
+	fn check_grid() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_grid)
+			return
+		}
+		mut window:=unsafe{desktop}
+		mut app:=window.current()
+		app.switch_mode(.edit)
+		mut src:='| Name | Units | Price | Total |\n| --- | --- | --- | --- |\n| Tea | 10 | 3 | 0 |'
+		for i in 0..65 {src+='\n| Item'+i.str()+' | 2 | 4 | 8 |'}
+		app.install_object_source(src,2) or {panic(err)}
+		after_native_test(fn(){
+			mut window:=unsafe{desktop}
+			mut app:=window.current()
+			frame:=app.content_frame(ui.bounds())
+			handles:=app.resize_controls(app.reader_display_layout(frame),reader_inset(frame.width))
+			grip:=handles.filter(it.id.contains(':row:'))[1]
+			assert C.vmd_test_grip_edge_motion(ui.native_window_handle(),grip.id.str,0,35)
+			assert app.source.contains(grid_prefix)
+			assert run_desktop_edit_history(false)
+			assert !app.source.contains(grid_prefix)
+			assert run_desktop_edit_history(true)
+			path:=app.path+'.pdf'
+			for step in [0,1,2,3] {
+				pos:=if step==3 {(app.source.index('3 | 0') or {panic('total')})+4}else{app.source.index('Tea') or {panic('tea')}}
+				assert app.focus_table_position(pos)
+				C.vmd_test_grid(step,path.str)
+				window.grid_action('edit') or {panic(err)}
+				if step==1 {assert app.source.contains('Tea · 10')}
+				if step==2 {assert app.source.contains('Tea | 10')}
+			}
+			assert app.source.contains('Tea | 10 | 3 | 30 |')
+			C.vmd_test_grid(-1,path.str)
+			window.page_action('paper:show') or {panic(err)}
+			assert os.exists(path)
+			before:=app.source
+			window.import_grid(app.path+'.xlsx') or {panic(err)}
+			draft:=window.current()
+			assert draft.id!=app.id && draft.dirty() && before==app.source
+			assert draft.source.contains('产品 | Qty | Total') && draft.source.contains('Tea\\|Cup |  | 42'),draft.source
+			assert os.read_file(app.path) or {panic(err)} == 'Keep x.\n'
+			println('PASS: Table row drag, undo/redo, merge, split, formulas, repeated PDF headers and XLSX import.')
+			exit(0)
+		})
+	}
+
+	fn check_style_book() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_style_book)
+			return
+		}
+		mut window:=unsafe {desktop}
+		mut app:=window.current()
+		app.switch_mode(.edit)
+		app.install_object_source('Alpha\n\nBeta',2) or {panic(err)}
+		window.style_action('show') or {panic(err)}
+		after_native_test(fn () {
+			mut window:=unsafe {desktop}
+			mut app:=window.current()
+			assert app.sidebar_visible && app.sidebar_tab==.styles
+			window.style_action('apply:7') or {panic(err)}
+			assert app.active_design().name=='引文'
+			assert C.vmd_test_press_search_result(ui.native_window_handle(), c'style:brush')
+			app.set_source_caret(app.source.len-1)
+			app.prepare_visual_editor()
+			assert app.apply_painter()
+			assert app.active_design().left==24 && app.active_design().name==''
+			assert run_desktop_edit_history(false)
+			assert app.active_design().left==0
+			before:=app.source
+			C.vmd_test_style_form(3)
+			window.style_action('cover') or {panic(err)}
+			assert app.source==before
+			C.vmd_test_style_form(0)
+			window.style_action('templates') or {panic(err)}
+			mut draft:=window.current()
+			assert draft.id!=app.id && app.source==before && draft.dirty() && draft.paged
+			assert (cover_range(draft.source) or {panic(err)}).spec.title=='Native report'
+			C.vmd_test_style_form(1)
+			window.style_action('edit:0') or {panic(err)}
+			window.style_action('theme:2') or {panic(err)}
+			book:=(book_range(draft.source) or {panic(err)}).book
+			assert book.theme==2 && (book.resolve('引文') or {panic(err)}).size==17
+			pdf_path:=app.path+'.styles.pdf'
+			C.vmd_test_style_pdf(pdf_path.str)
+			window.page_action('paper:show') or {panic(err)}
+			assert os.exists(pdf_path)
+			broken:=ParagraphDesign{left:600}.comment()+'\n\nWrong'
+			draft.install_object_source(broken,broken.len) or {panic(err)}
+			C.vmd_test_style_form(2)
+			window.style_action('check') or {panic(err)}
+			assert format_notes(draft.source)[0].design.left<600
+			assert run_desktop_edit_history(false)
+			assert draft.source==broken
+			assert os.read_file(app.path) or {panic(err)} == 'Keep x.\n'
+			println('PASS: Styles pane, painter, template, cover cancellation, inheritance, PDF theme, repair and undo.')
+			exit(0)
+		})
+	}
+
+	fn check_publishing() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_publishing)
+			return
+		}
+		mut window:=unsafe {desktop}
+		mut app:=window.current()
+		app.switch_mode(.edit)
+		path:=app.path+'.pdf'
+		source:='# Alpha\n\n## Detail\n\nBody[^x]\n\n'+SectionDesign{}.comment()+'\n\n# Beta\n\nLast'
+		app.install_object_source(source,source.len) or {panic(err)}
+		assert 'publication' in structure_labels(true)
+		C.vmd_test_publication(0,path.str)
+		window.structure_action('publication') or {panic(err)}
+		window.structure_action('toc') or {panic(err)}
+		pos:=app.source.index('Last') or {panic('lost')}
+		app.set_source_caret(pos+4)
+		app.prepare_visual_editor()
+		ui.refresh()
+		app.restore_visual_selection()
+		C.vmd_test_structure_sheet(true)
+		window.structure_action('pageref') or {panic(err)}
+		assert app.source.contains(page_link)
+		C.vmd_test_publication(1,path.str)
+		window.structure_action('fields') or {panic(err)}
+		assert app.source.contains(locked_page)
+		C.vmd_test_publication(1,path.str)
+		window.structure_action('fields') or {panic(err)}
+		assert app.source.contains(page_link)
+		app.install_object_source(app.source+'\n\n[^x]: Note on first sheet.',0) or {panic(err)}
+		window.page_action('paper:toggle') or {panic(err)}
+		assert app.sheets.page_label(1)=='iv'
+		assert app.sheets.count==2
+		C.vmd_test_publication(2,path.str)
+		window.page_action('paper:show') or {panic(err)}
+		assert os.exists(path)
+		println('PASS: Publication fields, page references, field locks, even header, PDF links and nested bookmarks.')
+		exit(0)
+	}
+
+	fn check_structure_edit() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_structure_edit)
+			return
+		}
+		mut window:=unsafe {desktop}
+		mut app:=window.current()
+		app.switch_mode(.edit)
+		app.sidebar_visible=true
+		app.sidebar_tab=.outline
+		app.install_object_source('# Alpha\n\nBody\n\n## Child\n\nChild text\n\n# Beta\n\nLast',13) or {panic(err)}
+		window.structure_action('on') or {panic(err)}
+		window.structure_action('toc') or {panic(err)}
+		assert app.source.contains('## 1.1　Child')
+		after_native_test(fn () {
+			mut window:=unsafe {desktop}
+			mut app:=window.current()
+			before:=app.source
+			assert C.vmd_test_grip_motion(ui.native_window_handle(),c'chapter:0',0,56)
+			assert app.source.contains('# 1　Beta') && app.source.contains('[2.1　Child]')
+			assert run_desktop_edit_history(false)
+			assert app.source==before
+			assert run_desktop_edit_history(true)
+			for key in ['fig','ref','end','foot'] {
+				pos:=app.source.index('Body') or {panic('lost body')}
+				app.set_source_caret(pos+4)
+				app.prepare_visual_editor()
+				ui.refresh()
+				app.restore_visual_selection()
+				C.vmd_test_structure_sheet(key=='ref')
+				window.structure_action(key) or {panic(err)}
+			}
+			assert app.source.contains('图 1　示例内容')
+			assert app.source.contains('尾注 1　示例内容')
+			assert app.source.contains('Body[^vmd') && app.source.contains('[1　Beta]')
+			assert '#fn-1' in app.preview.anchors
+			assert app.preview.anchors.keys().filter(it.starts_with(field_link)).len==5
+			window.page_action('paper:toggle') or {panic(err)}
+			assert app.paged
+			paper:=app.paper_snapshot() or {panic(err)}
+			assert paper.doc.text.contains('2.1　Child') && !paper.doc.text.contains(field_prefix)
+			assert os.read_file(app.path) or {panic(err)} == 'Keep x.\n'
+			println('PASS: Native chapter drag and undo, numbering, contents, captions, references and notes.')
+			exit(0)
+		})
+	}
+
+	fn check_professional_edit() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_professional_edit)
+			return
+		}
+		mut window := unsafe { desktop }
+		mut app := window.current()
+		app.switch_mode(.edit)
+		app.install_object_source('Hello中文\n\nNext',5) or {panic(err)}
+		window.page_action('paper:ruler') or {panic(err)}
+		window.page_action('paper:zoom:150') or {panic(err)}
+		after_native_test(fn () {
+			mut window := unsafe { desktop }
+			mut app := window.current()
+			assert app.ruler_visible()
+			C.vmd_test_professional_panel(0)
+			window.page_action('paper:styles') or {panic(err)}
+			assert app.active_design().name=='正文'
+			C.vmd_test_professional_panel(3)
+			window.page_action('paper:styles') or {panic(err)}
+			assert app.active_design().after==8
+			after_native_test(fn () {
+				mut window := unsafe { desktop }
+				mut app := window.current()
+				assert C.vmd_test_drag_grip(ui.native_window_handle(),c'ruler:0:left',18)
+				assert app.active_design().left==36
+				assert run_desktop_edit_history(false)
+				assert app.active_design().name=='正文' && app.active_design().left==24
+				assert run_desktop_edit_history(true)
+				assert app.active_design().left==36
+				assert C.vmd_test_drag_grip(ui.native_window_handle(),c'ruler:0:tab:0',15)
+				assert app.active_design().tabs==[90.0,160]
+				ui.text_area_set_caret(app.visual_id(),5)
+				C.vmd_test_press_text_key(ui.native_window_handle(),c'\t',48,false)
+				assert app.source.contains('Hello&#9;中文')
+				ui.text_area_set_caret(app.visual_id(),6)
+				window.page_action('paper:section') or {panic(err)}
+				after_native_test(fn () {
+					mut window := unsafe { desktop }
+					mut app := window.current()
+					assert app.sheets.count==2 && app.sheets.sections.len==1
+					C.vmd_test_professional_panel(1)
+					assert C.vmd_test_margin_events(ui.native_window_handle(),c'visual-position:margin:1:0',false)
+					assert section_notes(app.source)[0].design.header=='Section B {page}'
+					C.vmd_test_professional_panel(2)
+					window.page_action('paper:show') or {panic(err)}
+					assert os.read_file(app.path) or {panic(err)} == 'Keep x.\n'
+					println('PASS: Professional layout, styles, ruler at 150%, tabs, sections and PDF')
+					exit(0)
+				})
+			})
+		})
+	}
+
+	fn check_unified_edit() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_unified_edit)
+			return
+		}
+		mut window := unsafe { desktop }
+		mut app := window.current()
+		os.cp(os.join_path(@VMODROOT,'assets','vmarkdown_logo.png'),os.join_path(os.dir(app.path),'sheet.png')) or { panic(err) }
+		app.switch_mode(.edit)
+		fixture := 'First\n\n'+page_break_marker+'\n\nTail 中文\n\n| Name | Qty |\n| --- | --- |\n| tea | 3 |\n\n![sheet](sheet.png)\n'
+		at := fixture.index('Tail') or { panic('tail') }
+		app.install_object_source(fixture,at) or { panic(err) }
+		after_native_test(fn [fixture,at] () {
+			mut window := unsafe { desktop }
+			mut app := window.current()
+			ui.text_area_set_selection(app.visual_id(),0,4)
+			C.vmd_test_press_command(ui.native_window_handle(), c'4',21)
+			assert app.paged && app.sheets.count==2 && app.source==fixture
+			assert app.mode==.edit
+			r := app.rendered_selection() or { panic('lost native selection') }
+			assert app.preview.doc.text[r.start..r.end]=='Tail'
+			window.page_action('paper:zoom:150') or {panic(err)}
+			assert app.sheets.scale==1.5 && app.sheets.count==2
+			assert app.rendered_selection() or {panic('lost zoom selection')} == r
+			assert app.table_regions.len==1
+			window.page_action('paper:widows') or {panic(err)}
+			assert (app.paper_session() or {panic(err)}).allow_orphans
+			window.page_action('paper:widows') or {panic(err)}
+			window.page_action('paper:zoom:0') or {panic(err)}
+			frame := app.content_frame(ui.bounds())
+			layout := app.reader_display_layout(frame)
+			assert app.selection_actions(frame,desktop_theme())!=none
+			assert app.table_regions.len==1
+			assert app.table_regions[0].frame.y>app.sheets.origin(1)
+			grips := app.resize_controls(layout,reader_inset(frame.width))
+			assert grips.any(it.id.contains(':image:') && it.frame.y>app.sheets.origin(1))
+			assert grips.any(it.id.contains(':column:') && it.frame.y>app.sheets.origin(1))
+			anchor := make_review_anchor(fixture,ui.TextViewRange{start:at,end:at+4}) or {panic(err)}
+			app.review.entries << ReviewEntry{id:'sheet-comment',author:'Ada',anchor:anchor,message:'Check Tail'}
+			assert app.review_decorations().any(it.range==r)
+			app.visual.selection=VisualSelection{anchor:0,end:r.end}
+			click_studio_button('paper:toggle')
+			assert !app.paged && app.visual.selection.end==r.end
+			assert app.review_decorations().any(it.range==r)
+			window.page_action('paper:toggle') or {panic(err)}
+			assert app.visual.selection.anchor==0 && app.visual.selection.end==r.end
+			app.visual.selection=VisualSelection{}
+			app.review.entries.clear()
+			ui.refresh()
+			app.restore_visual_selection()
+			assert C.vmd_test_double_margin(ui.native_window_handle(),c'visual-position:margin:1:0')
+			assert app.sheets.options.header=='Report {page}/{pages}'
+			assert C.vmd_test_double_margin(ui.native_window_handle(),c'visual-position:margin:1:1')
+			assert app.sheets.options.footer=='Report {page}/{pages}'
+			assert app.source==fixture
+			ui.text_area_set_caret(app.visual_id(),0)
+			editor := native_text_view(app.visual_id()) or {panic('missing editor')}
+			assert C.vmd_test_insert_text(ui.native_window_handle(),editor,c'Hello ')
+			after_native_test(fn [fixture] () {
+				mut window := unsafe { desktop }
+				mut app := window.current()
+				assert app.source.contains('Hello Tail'),app.source
+				window.page_action('paper:toggle') or {panic(err)}
+				C.vmd_test_press_command(ui.native_window_handle(),c'z',6)
+				after_native_test(fn [fixture] () {
+					mut window := unsafe { desktop }
+					mut app := window.current()
+					assert app.source==fixture,app.source
+					app.switch_mode(.preview)
+					window.page_action('paper:toggle') or {panic(err)}
+					assert app.mode==.preview && app.paged
+					window.page_action('paper:spread') or {panic(err)}
+					assert app.sheets.columns==2 && app.sheets.count==2
+					assert app.sheets.origin(0)==app.sheets.origin(1)
+					assert app.reader_display_layout(app.content_frame(ui.bounds())).items.any(it.text.contains('Tail') && it.frame.x>app.sheets.width)
+					app.switch_mode(.edit)
+					assert app.sheets.columns==1
+					app.switch_mode(.preview)
+					assert app.sheets.columns==2
+					app.switch_mode(.source)
+					window.page_action('paper:toggle') or {panic(err)}
+					assert app.mode==.edit && app.paged && app.source==fixture
+					frame := app.content_frame(ui.bounds())
+					layout := app.reader_display_layout(frame)
+					grips := app.resize_controls(layout,reader_inset(frame.width))
+					picture := grips.filter(it.id.contains(':image:'))[0]
+					assert C.vmd_test_drag_grip(ui.native_window_handle(),picture.id.str,-40)
+					assert app.source.contains('width="'),app.source
+					pos := app.source.index('tea | 3') or {panic('table')}
+					assert app.focus_table_position(pos)
+					ui.refresh()
+					app.restore_visual_selection()
+					assert window.table_input(false,'甲\t乙')
+					assert app.source.contains('甲') && app.source.contains('乙')
+					assert os.read_file(app.path) or {panic(err)} == 'Keep x.\n'
+					println('PASS: Unified editing, zoom, two-page reading, widow control, page switch, native selection, toolbar, table and image grips, review, header, typing and undo.')
+					exit(0)
+				})
+			})
+		})
+	}
+
+	fn check_paged_edit() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_paged_edit)
+			return
+		}
+		mut window := unsafe { desktop }
+		mut app := window.current()
+		app.switch_mode(.edit)
+		fixture := 'Write across pages with a natural paragraph. '.repeat(160) + 'End\n\n' + page_break_marker + '\n\nTail'
+		app.install_object_source(fixture, 0) or { panic(err) }
+		after_native_test(fn [fixture] () {
+			app := (unsafe { desktop }).current()
+			C.vmd_test_paged_edit()
+			mut panel_window := unsafe { desktop }
+			panel_window.page_action('paper:preview') or { panic(err) }
+			assert app.source.starts_with('中文🙂\n\nWrite'), app.source[..50]
+			assert app.source.count(page_break_marker) == 1
+			assert os.read_file(app.path) or { panic(err) } == 'Keep x.\n'
+			C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
+			after_native_test(fn [fixture] () {
+				app := (unsafe { desktop }).current()
+				assert app.source == fixture
+				println('PASS: Paged editing, native cross-page drag and keys, IME, manual breaks, inline margins and session undo.')
+				exit(0)
+			})
+		})
+	}
+
+	fn check_native_paper() {
+		mut window := unsafe { desktop }
+		mut app := window.current()
+		app.switch_mode(.edit)
+		app.install_object_source('AlphaBeta 中文\n\n# Layout\n\n| Name | Qty |\n| --- | ---: |\n| 茶 | 42 |\n\n~~~v\nprintln(123)\n~~~\n', 5) or { panic(err) }
+		after_native_test(fn () {
+			mut window := unsafe { desktop }
+			mut app := window.current()
+			ui.text_area_set_caret(app.visual_id(), 5)
+			C.vmd_test_press_command(ui.native_window_handle(), c'\r', 36)
+			assert app.source.starts_with('Alpha\n\n<!-- pagebreak -->\n\nBeta'), app.source
+			path := os.join_path(os.dir(app.path), 'printed.pdf')
+			assert !os.exists(path)
+			before := app.source
+			C.vmd_test_paper(path.str, false)
+			C.vmd_test_press_command(ui.native_window_handle(), c'p', 35)
+			assert os.exists(path)
+			assert app.source == before && app.dirty()
+			C.vmd_test_paper(path.str, true)
+			window.page_action('paper:show') or { panic(err) }
+			C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
+			after_native_test(fn () {
+				mut window := unsafe { desktop }
+				mut app := window.current()
+				assert app.source.starts_with('AlphaBeta')
+				app.switch_mode(.source)
+				after_native_test(fn () {
+					mut window := unsafe { desktop }
+					mut app := window.current()
+					ui.text_area_set_caret(app.editor_text_id(), 5)
+					window.page_action('paper:break') or { panic(err) }
+					assert ui.text(app.editor_text_id()).starts_with('Alpha\n\n<!-- pagebreak -->\n\nBeta')
+					C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
+					after_native_test(fn () {
+						app := (unsafe { desktop }).current()
+						assert ui.text(app.editor_text_id()).starts_with('AlphaBeta')
+						println('PASS: Page breaks and undo in Edit and Source, PDFKit pagination, A4, Letter landscape, margins, fields, saved settings, matching PDF and print job.')
+						exit(0)
+					})
+				})
+			})
+		})
+	}
+
+	fn check_wysiwyg() {
+		mut window := unsafe { desktop }
+		mut app := window.current()
+		assert !os.exists(os.join_path(os.dir(app.path), "cat.png"))
+		os.cp(os.join_path(@VMODROOT, 'assets', 'vmarkdown_logo.png'), os.join_path(os.dir(app.path), 'cat.png')) or { panic(err) }
+		app.switch_mode(.edit)
+		fixture := 'Keep \$x\$.\n\n![cat](cat.png)\n\n~~~v\nprintln(0)\n~~~\n\n| A | B |\n| --- | --- |\n| x | y |\n'
+		app.install_object_source(fixture, 0) or { panic(err) }
+		after_native_test(fn [fixture] () {
+			mut window := unsafe { desktop }
+			mut app := window.current()
+			for mode in [3, 0, 1, 2] {
+				if mode == 1 {
+					layout := app.reader_display_layout(app.content_frame(ui.bounds()))
+					images := layout.items.filter(it.kind == .image)
+					assert images.len == 1 && images[0].path.ends_with('cat.png')
+					C.vmd_test_edit_object(mode)
+					click_studio_button(image_control_id(images[0]))
+				} else {
+					C.vmd_test_edit_object(mode)
+					window.edit_local_object('object:edit') or { panic(err) }
+				}
+				if mode == 3 {
+					assert app.source == fixture
+				}
+			}
+			assert app.source.contains('Keep \$y+1\$.')
+			assert app.source.contains('<center><img src="cat.png" alt="cat" width="280"></center>'), app.source
+			assert app.source.contains('~~~v\nprintln(42)\n~~~')
+			C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
+			after_native_test(fn () {
+				mut window := unsafe { desktop }
+				mut app := window.current()
+				assert app.source.contains('println(0)') && app.source.contains('width="280"')
+				frame := app.content_frame(ui.bounds())
+				layout := app.reader_display_layout(frame)
+				for item in layout.items {
+					if item.text.starts_with('Keep') {
+						handle_document_drop(ui.DropEvent{ x: frame.x + reader_inset(frame.width) + item.text_x, y: frame.y + item.frame.y + 3, text: '中文🙂' })
+						break
+					}
+				}
+				assert app.source.starts_with('中文🙂Keep'), app.source
+				ui.text_area_set_selection(app.visual_id(), 0, 4)
+				app.switch_mode(.preview)
+				range := app.rendered_selection() or { panic('missing read selection') }
+				assert app.preview.doc.text[range.start..range.end] == '中文🙂'
+				app.switch_mode(.source)
+				after_native_test(check_wysiwyg_source)
+			})
+		})
+	}
+
+	fn check_wysiwyg_source() {
+		mut window := unsafe { desktop }
+		mut app := window.current()
+		app.capture_view()
+		a, b := app.editor_selection.ordered()
+		assert a == 0 && b == 3, app.editor_selection.str()
+		app.switch_mode(.edit)
+		after_native_test(check_wysiwyg_table)
+	}
+
+	fn check_wysiwyg_table() {
+		mut window := unsafe { desktop }
+		mut app := window.current()
+		range := app.rendered_selection() or { panic('missing edit selection') }
+		assert app.preview.doc.text[range.start..range.end] == '中文🙂'
+		rtf := unsafe { cstring_to_vstring(C.vmd_test_rtf_content()) }
+		markdown := paste_html(rtf) or { panic(rtf) }
+		assert app.insert_clipboard(markdown)
+		assert app.source.starts_with('Plain **Bold** textKeep'), app.source
+		frame := app.content_frame(ui.bounds())
+		mut handles := app.resize_controls(app.reader_display_layout(frame), reader_inset(frame.width))
+		picture := handles.filter(it.id.contains('object:image:'))
+		assert picture.len == 1
+		before := app.source
+		on_action('pointer:down:' + picture[0].id + ':100:100')
+		on_action('pointer:drag:' + picture[0].id + ':135:100')
+		assert (app.object_drag or { panic('missing drag') }).target == 315
+		assert app.source == before
+		assert handle_review_shortcut(27)
+		assert app.object_drag == none && app.source == before
+		assert C.vmd_test_drag_grip(ui.native_window_handle(), picture[0].id.str, -64)
+		assert app.source.contains('width="216"'), app.source
+		handles = app.resize_controls(app.reader_display_layout(frame), reader_inset(frame.width))
+		columns := handles.filter(it.id.contains(':column:'))
+		assert columns.len == 2, handles.str()
+		assert C.vmd_test_grip_edge_motion(ui.native_window_handle(), columns[0].id.str, 88, 0)
+		assert app.source.contains('--------'), app.source
+		println('PASS: Native image and column drags, Escape, local math preview and RTF paste.')
+		pos := app.source.index('x | y') or { panic('cell') }
+		assert app.focus_table_position(pos)
+		ui.refresh()
+		app.restore_visual_selection()
+		after_native_test(fn () {
+			mut window := unsafe { desktop }
+			mut app := window.current()
+			assert window.table_input(false, '甲\t乙')
+			assert app.source.contains('| 甲 | 乙 |')
+			assert window.table_input(false, '')
+			assert app.visual_text() == '乙'
+			assert window.table_input(false, '')
+			assert app.current_blank() != none
+			println('PASS: Local object editing, cancel, undo, Unicode drop, table paste and Tab.')
+			exit(0)
+		})
+	}
+
+	fn check_review_experience(mut window DesktopWindow,mut app Desktop) {
+		store := window.review_store
+		mut snapshot := store.load(app.path) or { panic(err) }
+		anchor := make_review_anchor(app.original.text,ui.TextViewRange{start:0,end:4}) or {panic(err)}
+		snapshot.entries << ReviewEntry{id:'talk',author:'Ada',anchor:anchor,message:'Check this'}
+		store.save(app.path,snapshot) or {panic(err)}
+		window.load_review_entries(mut app) or {panic(err)}
+		app.select_review_section(.comments)
+		C.vmd_test_card_press(ui.native_window_handle())
+		assert app.review.target != none && app.review.selected_id == 'talk'
+		click_studio_button('review:next')
+		assert app.review.selected_id == 'talk'
+		click_studio_button('review:reply:talk')
+		input := app.review_draft_input_id()
+		ui.set_text(input,'已核对 🙂')
+		assert window.review_action(input)
+		click_studio_button('review:draft:post')
+		assert app.review.entries.last().replies.len == 1
+		click_studio_button('review:resolve:talk')
+		assert app.review.entries.last().resolved_by != '' && !app.review_decorations().any(it.id=='talk')
+		click_studio_button('review:expand:talk')
+		assert app.review.expanded=='talk'
+		click_studio_button('review:reopen:talk')
+		assert app.review.entries.last().resolved_by == '' && app.review.entries.last().replies[0].text=='已核对 🙂'
+		app.review.filter=.done
+		app.review.author_filter='Bob'
+		app.select_review_section(.revisions)
+		app.switch_mode(.preview)
+		frame := app.content_frame(ui.bounds())
+		layout := app.reader_display_layout(frame)
+		item := layout.items.filter(it.kind == .text && it.text.contains('Keep'))[0]
+		line := layout.lines[item.line].frame
+		C.vmd_test_click_document_point(ui.native_window_handle(),frame.x+reader_inset(frame.width)+item.text_x+5,
+			frame.y+line.y+line.height/2-ui.scroll_offset(ui.text_view_scroll_id(preview_id)))
+		app.switch_mode(.edit)
+		assert app.review.section==.comments && app.review_rows().len==1
+		before := store.load(app.path) or {panic(err)}
+		assert window.review_action('review:simple')
+		assert app.review_decorations().any(it.id=='talk' && it.simple)
+		C.vmd_test_review_proof()
+		window.review_options(mut app,'review:final') or {panic(err)}
+		assert window.review_action('review:all')
+		after := store.load(app.path) or {panic(err)}
+		assert before.token==after.token && app.review.tracking && !app.review.simple
+		assert os.read_file(app.path) or {panic(err)} == 'Keep .\n'
+		assert app.source=='Keep . New\n'
+		println('PASS: Review sidebar navigation, reply, resolve, reopen, reverse lookup and read-only original/final preview.')
+	}
+
+	fn check_review_decisions(mut window DesktopWindow,mut app Desktop) {
+		store:=window.review_store
+		mut snap:=store.load(app.path) or {panic(err)}
+		for i,word in ['Keep','.','Gone'] {
+			base:=if i==2{'Gone'}else{app.original.text}
+			at:=base.index(word) or {panic('missing fixture')}
+			anchor:=make_review_anchor(base,ui.TextViewRange{start:at,end:at+word.len}) or {panic(err)}
+			snap.entries<<ReviewEntry{id:'edit'+i.str(),kind:.replacement,author:'Dora',anchor:anchor,replacement:['保留🙂','！','恢复'][i]}
+		}
+		store.save(app.path,snap) or {panic(err)}
+		window.load_review_entries(mut app) or {panic(err)}
+		app.review.author_filter='Dora'
+		app.select_review_section(.revisions)
+		initial:=store.load(app.path) or {panic(err)}
+		C.vmd_test_decisions(0)
+		click_studio_button('review:batch')
+		assert (store.load(app.path) or {panic(err)}).token==initial.token
+		C.vmd_test_decisions(1)
+		click_studio_button('review:batch')
+		assert app.original.text=='保留🙂 ！\n'
+		assert app.review.entries.filter(it.id=='talk')[0].anchor.exact=='保留🙂'
+		assert app.review.entries.filter(it.id=='talk')[0].replies.len==1
+		assert app.batch_candidates().len==1 && app.review.entries.any(it.author!='Dora' && it.kind==.replacement && it.state==.pending)
+		click_studio_button('review:undo-decision')
+		assert app.original.text=='Keep .\n' && app.review.entries==initial.entries
+		click_studio_button('review:redo-decision')
+		assert app.original.text=='保留🙂 ！\n'
+		click_studio_button('review:undo-decision')
+		C.vmd_test_decisions(2)
+		click_studio_button('review:batch')
+		assert app.batch_candidates().len==0 && app.review.decisions.redo.len==0
+		assert os.read_file(app.path) or {panic(err)} == 'Keep .\n'
+		click_studio_button('review:undo-decision')
+		assert app.review.entries==initial.entries
+		app.switch_mode(.source)
+		app.set_source_selection(0,4)
+		app.apply_editor_selection()
+		C.vmd_test_decisions(3)
+		click_studio_button('review:reanchor:edit2')
+		assert app.review.entries.last().anchor.exact=='Keep'
+		assert app.review.entries.last().state==.pending
+		click_studio_button('review:undo-decision')
+		assert app.review.entries==initial.entries
+		click_studio_button('review:redo-decision')
+		assert app.review.entries.last().anchor.exact=='Keep'
+		assert os.read_file(app.path) or {panic(err)} == 'Keep .\n'
+		println('PASS: Author-filtered batch preview, cancellation, accept, reject, undo, redo, history branching and manual relocation.')
 	}
 
 	fn check_native_reader_refresh_paint() {
@@ -365,15 +1613,21 @@ $if desktop_ui_test ? {
 		line := layout.lines[item.line].frame
 		handle := ui.native_window_handle()
 		inset := frame.x + reader_inset(frame.width)
-		assert C.vmd_test_activation_pixel_changes(handle, c'Read mode', true,
+		assert C.vmd_test_activation_pixel_changes(handle, c'Read Only', true,
 			inset + line.x, frame.y + line.y, line.width, line.height) == 0
 		for _ in 0 .. 3 {
 			ui.refresh()
-			assert C.vmd_test_activation_pixel_changes(handle, c'Read mode', false, 0, 0, 0, 0) == 0
+			assert C.vmd_test_activation_pixel_changes(handle, c'Read Only', false, 0, 0, 0, 0) == 0
 		}
 	}
 
 	fn check_native_activation_paint(text string) {
+		// The first click on an inactive window can be consumed by activation.
+		// Wait before measuring and sending the one click under test.
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(fn [text] () { check_native_activation_paint(text) })
+			return
+		}
 		mut app := (unsafe { desktop }).current()
 		frame := app.content_frame(ui.bounds())
 		layout := app.preview_layout(frame.width)
@@ -396,7 +1650,8 @@ $if desktop_ui_test ? {
 		assert C.vmd_test_activation_pixel_changes(handle, &char(text.str), false, 0, 0, 0, 0) == 0
 		after_native_test(fn [text, scroll, line] () {
 			app := (unsafe { desktop }).current()
-			assert app.visual_text().contains(text) && ui.focused_text_area_id() == app.visual_id()
+			assert app.visual_text().contains(text), text
+			assert ui.focused_text_area_id() == app.visual_id(), text
 			assert ui.scroll_offset(ui.text_view_scroll_id(preview_id)) == scroll
 			assert C.vmd_test_activation_pixel_changes(ui.native_window_handle(), &char(text.str), false, 0, 0, 0, 0) == 0
 			if text == 'Mixed' {
@@ -464,7 +1719,8 @@ $if desktop_ui_test ? {
 		app.restore_visual_selection()
 		after_native_test(fn [index, rows, text, frame, line, scroll_id] () {
 			app := (unsafe { desktop }).current()
-			assert app.visual_text().contains(text) && ui.focused_text_area_id() == app.visual_id()
+			assert app.visual_text().contains(text), text
+			assert ui.focused_text_area_id() == app.visual_id(), text
 			handle := ui.native_window_handle()
 			x := frame.x + reader_inset(frame.width) + line.x
 			y := frame.y + line.y - ui.scroll_offset(scroll_id)
@@ -515,15 +1771,35 @@ $if desktop_ui_test ? {
 	}
 
 	fn check_native_desktop_scripts() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_native_desktop_scripts)
+			return
+		}
 		mut window := unsafe { desktop }
 		assert window.workspace_menu_items().any(it.id == 'import-web' && it.enabled)
 		assert !window.workspace_menu_items().any(it.id == 'import-web-browser')
-		long_url := 'https://example.org/article?token=' + 'a%2Fbc-123_'.repeat(250) + '&lang=zh#end'
-		C.vmd_test_schedule_web_import_input(long_url.str)
-		entered_url := web_import_prompt() or { panic('Return did not submit the URL dialog.') }
-		assert entered_url == long_url, 'Expected to submit the exact URL after clicking and typing.'
+		long_url := native_web_import_long_url()
+		C.vmd_test_schedule_web_import_input(ui.native_window_handle(), long_url.str)
+		web_import_prompt(check_native_web_import_url)
+	}
+
+	fn native_web_import_long_url() string {
+		return 'https://example.org/article?token=' + 'a%2Fbc-123_'.repeat(250) + '&lang=zh#end'
+	}
+
+	fn check_native_web_import_url(raw &char) {
+		assert raw != unsafe { nil }, 'Return did not submit the URL dialog.'
+		assert unsafe { cstring_to_vstring(raw) } == native_web_import_long_url(),
+			'Expected to type immediately and submit the exact URL.'
 		assert C.vmd_test_long_web_import_scrolls()
-		println('PASS: Clicking focuses the native URL field, which wraps and scrolls long URLs and submits them byte for byte.')
+		println('PASS: The native URL field accepts the first keystroke on open, can be refocused by clicking, and submits long URLs byte for byte.')
+		// Let AppKit finish returning the sheet's keyboard and mouse routing to
+		// the parent window before the next test sends native input.
+		C.vmd_test_after(0.35, check_native_desktop_plugins)
+	}
+
+	fn check_native_desktop_plugins() {
+		mut window := unsafe { desktop }
 		assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
 		examples := os.join_path(os.dir(os.dir(os.executable())), 'Resources', 'plugins')
 		install_desktop_plugin(os.join_path(examples, '生成目录.js')) or { panic(err) }
@@ -613,7 +1889,7 @@ $if desktop_ui_test ? {
 			second := os.getenv('VMD_TEST_PLUGIN_SECOND_FILE')
 			window.open_tab(second) or { panic(err) }
 			window.restore_active()
-			assert window.current().mode == .preview
+			assert window.current().mode == .edit
 			assert C.vmd_test_run_plugin(c'统计链接')
 			wait_for_second_file_link_count(original)
 		})
@@ -627,7 +1903,7 @@ $if desktop_ui_test ? {
 				return
 			}
 			app := window.current()
-			assert app.mode == .preview && !app.dirty()
+			assert app.mode == .edit && !app.dirty()
 			assert app.status == .plugin_message && app.status_detail == '链接数：1', app.status_text()
 			assert C.vmd_test_run_plugin(c'整理链接')
 			wait_for_second_file_organization(original, app.source)
@@ -648,33 +1924,179 @@ $if desktop_ui_test ? {
 			assert app.source == second && !app.dirty()
 			window.activate_tab(0)
 			assert window.current().source == original
-			window.confirm_close(1)
 			println('PASS: Both installed commands work in a newly opened Read tab. One Command-Z restores only that file.')
+			C.vmd_test_workbench(0)
+			click_studio_button('plugin:workbench')
+			shelf, _ := read_shelf(shelf_path()) or { panic(err) }
+			assert shelf.favorites == ['builtin.demote']
+			C.vmd_test_workbench(1)
+			assert C.vmd_test_run_plugin(tr(.macro_workbench).str)
+			wait_for_workbench(original, second, false)
+		})
+	}
+
+	fn wait_for_workbench(original string, second string, applied bool) {
+		after_native_test(fn [original, second, applied] () {
+			mut window := unsafe { desktop }
+			if window.script_busy || C.vmd_test_in_modal() {
+				wait_for_workbench(original,second,applied)
+				return
+			}
+			assert window.active == 0
+			if !applied {
+				assert window.current().source == original && window.documents[1].source == second
+				C.vmd_test_workbench(5)
+				assert C.vmd_test_run_plugin(tr(.macro_workbench).str)
+				wait_for_workbench(original,second,true)
+				return
+			}
+			assert window.current().source.starts_with('## 中文目录')
+			assert window.documents[1].source.starts_with('## Second')
+			assert os.read_file(window.documents[1].path) or { panic(err) } == second
+			C.vmd_test_press_command(ui.native_window_handle(),c'z',6)
+			assert window.current().source == original && window.documents[1].dirty()
+			window.activate_tab(1)
+			C.vmd_test_press_command(ui.native_window_handle(),c'z',6)
+			assert window.current().source == second
+			window.activate_tab(0)
+			println('PASS: Workbench favorite, batch cancellation, preview, two independent undo operations and unchanged file.')
 			check_native_plugin_studio(original)
 		})
 	}
 
+	fn capture_studio_snapshot(name string) {
+		if folder := os.getenv_opt('VMD_TEST_STUDIO_SNAPSHOTS') {
+			path := os.join_path(folder, name + '.png')
+			assert C.vmd_test_snapshot(active_native_window(), path.str), path
+		}
+	}
+
 	fn click_studio_button(action string) {
-		assert C.vmd_test_click_studio_button(ui.native_window_handle(), action.str), action
+		mut handle := active_native_window()
+		if !C.vmd_test_app_active() {
+			window := unsafe { desktop }
+			if window.plugin_studio.open {
+				handle = C.vmd_studio_window()
+			}
+			C.vmd_test_window_ready(handle)
+		}
+		assert C.vmd_test_click_studio_button(handle, action.str), action
 	}
 
 	fn check_native_plugin_studio(original string) {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(fn [original] () { check_native_plugin_studio(original) })
+			return
+		}
 		assert C.vmd_test_run_plugin(tr(.plugin_studio).str)
+		after_native_test(fn [original] () { check_studio_tabs(original) })
+	}
+
+	fn check_studio_tabs(original string) {
 		window := unsafe { desktop }
 		assert window.plugin_studio.open
+		if !C.vmd_test_app_active() {
+			C.vmd_test_window_ready(C.vmd_studio_window())
+			after_native_test(fn [original] () { check_studio_tabs(original) })
+			return
+		}
+		assert studio_is_key()
+		assert active_native_window() != ui.native_window_handle()
 		template := window.plugin_studio.text
+		tab_id := window.plugin_studio.number
+		id := ui.code_editor_text_id(plugin_studio_editor)
+		ui.text_area_set_caret(id, 0)
+		assert window.current().source == original
+		ui.insert_text_area_text(id, '// first\n')
+		click_studio_button('plugin-studio:new')
+		assert window.plugin_studio.number != tab_id
+		second := window.plugin_studio.number
+		click_studio_button('plugin-studio:pane:scripts')
+		capture_studio_snapshot('scripts')
+		click_studio_button('plugin-studio:tab:' + tab_id.str())
+		assert ui.text(id) == '// first\n' + template, 'studio text ${ui.text(id).len} expected ${template.len+9} tab ${window.plugin_studio.number} active ${window.active}'
+		assert ui.text_area_caret(id) == 9
+		C.vmd_test_press_command(C.vmd_studio_window(), c'z', 6)
+		assert ui.text(id) == template
+		assert window.current().source == original, 'main ${window.active} / ${window.current().source.len} expected ${original.len} focus ${ui.focused_text_area_id()}'
+		click_studio_button('plugin-studio:pane:api')
+		capture_studio_snapshot('api')
+		click_studio_button('plugin-studio:pane:')
+		click_studio_button(ui.tab_bar_close_action('plugin-studio-tabs', second.str()))
+		assert window.studio_parked.len == 0
+		println('PASS: Separate Studio window preserves text, caret and undo across script tabs.')
 		assert template.contains('VMarkdown.AstContext')
 		probe := template.replace_once('  const {', '  context.ast.queries.l;\n  const {')
 		editor := ui.code_editor_text_id(plugin_studio_editor)
+		body := template.all_before('  const {')
+		offset_before := body.runes().len
+		start, _ := ui.code_editor_selection_to_native(template, ui.TextSelection{offset_before, offset_before})
+		ui.text_area_set_caret(editor, start)
+		C.vmd_test_press_text_key(C.vmd_studio_window(), c'\t', 48, false)
+		assert ui.text(editor) == body + '  ' + template[body.len..]
+		assert ui.text_area_caret(editor) == start + 2
+		C.vmd_test_press_text_key(C.vmd_studio_window(), c'\x19', 48, true)
+		assert ui.text(editor) == template
+		assert ui.text_area_caret(editor) == start
+		println('PASS: Plugin Studio Tab inserts two spaces and Shift-Tab outdents.')
+		check_studio_editor_keys(editor)
+		// Each user command gets its own AppKit undo group on the next turn.
+		after_native_test(fn [editor, original, template, probe] () {
+			on_action(plugin_studio_editor + ':component:search:replace_all')
+			assert ui.text(editor).starts_with('let text'), ui.text(editor)
+			C.vmd_test_press_text_key(C.vmd_studio_window(), c'\x1b', 53, false)
+			window := unsafe { desktop }
+			assert window.plugin_studio.open, 'Escape closed Studio during replace'
+			assert !window.plugin_studio.search.open, 'Search remained open, key=${studio_is_key()} focus=${ui.focused_text_area_id()}'
+			studio_editor := native_text_view(editor) or { panic('Missing Studio editor') }
+			assert macos.msg_id(macos.Id(C.vmd_studio_window()), 'firstResponder') == studio_editor
+			after_native_test(fn [editor, original, template, probe] () {
+				C.vmd_test_press_command(C.vmd_studio_window(), c'z', 6)
+				assert ui.text(editor).starts_with('const text'), ui.text(editor)
+				println('PASS: Studio pairs, smart Return, comments, Find/Replace, Escape and native undo.')
+				check_studio_completion_input(editor, original, template, probe)
+			})
+		})
+	}
+
+	fn check_studio_completion_input(editor string, original string, template string, probe string) {
 		ui.set_text(editor, probe)
 		prefix := probe.all_before('context.ast.queries.l;') + 'context.ast.queries.l'
 		offset := prefix.runes().len
 		location, _ := ui.code_editor_selection_to_native(probe, ui.TextSelection{offset, offset})
 		ui.text_area_set_selection(editor, location, 0)
 		on_action(editor)
-		C.vmd_test_press_text_key(ui.native_window_handle(), c'i', 34, false)
+		C.vmd_test_press_text_key(active_native_window(), c'i', 34, false)
 		assert ui.text(editor).contains('context.ast.queries.li;')
 		wait_for_studio_completion(original, template)
+	}
+
+	fn check_studio_editor_keys(editor string) {
+		handle := active_native_window()
+		window := unsafe { desktop }
+		source := 'const text = "中文🙂";\nfunction run() '
+		ui.set_text(editor, source)
+		reset_plugin_editor()
+		on_action(editor)
+		ui.text_area_set_caret(editor, source.runes().len + 1)
+		C.vmd_test_press_text_key(handle, c'{', 33, true)
+		assert ui.text(editor) == source + '{}', ui.text(editor)
+		C.vmd_test_press_text_key(handle, c'\r', 36, false)
+		assert ui.text(editor) == source + '{\n  \n}', ui.text(editor)
+		ui.text_area_set_selection(editor, 0, 5)
+		C.vmd_test_press_command(handle, c'/', 44)
+		assert ui.text(editor).starts_with('// const'), ui.text(editor)
+		C.vmd_test_press_command(handle, c'/', 44)
+		assert ui.text(editor).starts_with('const')
+		ui.text_area_set_selection(editor, 0, 5)
+		C.vmd_test_press_command(handle, c'f', 3)
+		assert window.plugin_studio.search.open && window.plugin_studio.search.query == 'const'
+		on_action('plugin-studio:replace')
+		assert window.plugin_studio.search.replace
+		replacement := ui.code_search_replace_field_id(plugin_studio_editor)
+		ui.set_text(replacement, 'let')
+		on_action(replacement)
+		capture_studio_snapshot('search')
 	}
 
 	fn wait_for_studio_completion(original string, template string) {
@@ -689,13 +2111,14 @@ $if desktop_ui_test ? {
 			assert language.completions.any(it.name == 'links')
 			config := window.plugin_completion_config(ui.bounds())
 			assert ui.code_completion_items(config).first().label == 'links'
-			C.vmd_test_press_text_key(ui.native_window_handle(), c'\t', 48, false)
+			C.vmd_test_press_text_key(active_native_window(), c'\t', 48, false)
 			editor := ui.code_editor_text_id(plugin_studio_editor)
 			assert ui.text(editor).contains('context.ast.queries.links;')
 			assert window.plugin_language.completions.len == 0
 			assert window.current().source == original
 			println('PASS: AppKit typing triggered host API completion and Tab inserted the AST query name.')
-			with_error := template.replace_once('  const {', '  const invalid: number = context.snapshot;\n  const {')
+			long_line := '// ' + '宽🙂'.repeat(180)
+			with_error := template.replace_once('  const {', '  ${long_line}\n  const invalid: \'long-example-expected-literal\' | \'another-example-expected-literal\' = context.snapshot;\n  const {')
 			ui.set_text(editor, with_error)
 			on_action(editor)
 			wait_for_studio_type_error(original, template)
@@ -712,7 +2135,14 @@ $if desktop_ui_test ? {
 			}
 			assert language.error == '', language.error
 			assert language.diagnostics.len == 1
-			assert language.diagnostics[0].code == 2322
+			item := language.diagnostics[0]
+			assert item.code == 2322 && item.column == 9
+			assert C.vmd_test_studio_toolbar(active_native_window()), 'Plugin Studio toolbar has no native glass or its controls overlap.'
+			assert C.vmd_test_studio_message_lines(active_native_window(), item.message.str),
+				'The wrapped TypeScript message is clipped or incomplete.'
+			capture_studio_snapshot('diagnostics')
+			assert C.vmd_test_studio_location_aligned(active_native_window(), u64(item.start),
+				i64(item.line)), 'TypeScript position does not align with the native gutter.'
 			click_studio_button('plugin-studio:type-error:0')
 			editor := ui.code_editor_text_id(plugin_studio_editor)
 			source := window.plugin_studio.text
@@ -720,9 +2150,49 @@ $if desktop_ui_test ? {
 			assert source.runes()[selection.anchor..selection.caret].string() == 'invalid'
 			assert window.current().source == original
 			println('PASS: A semantic TypeScript error on a host field selected its exact source range.')
-			ui.set_text(editor, template)
+			click_studio_button('plugin-studio:panel')
+			assert window.plugin_studio.panel_hidden
+			capture_studio_snapshot('focus')
+			click_studio_button('plugin-studio:inspect')
+			wait_for_studio_info(original, template)
+		})
+	}
+
+	fn wait_for_studio_info(original string, template string) {
+		after_native_test(fn [original, template] () {
+			window := unsafe { desktop }
+			if window.plugin_language.pending || window.plugin_language.running || window.plugin_language.timer {
+				wait_for_studio_info(original, template)
+				return
+			}
+			assert !window.plugin_studio.panel_hidden
+			assert window.plugin_language.info.contains('invalid'), window.plugin_language.info
+			println('PASS: Studio reopens the inspector with the selected symbol type.')
+			capture_studio_snapshot('info')
+			editor := ui.code_editor_text_id(plugin_studio_editor)
+			ui.set_text(editor, template.replace_once('const edits: VMarkdown.Edit[] = [];', 'const edits: VMarkdown.Edit[]=[];'))
 			on_action(editor)
-			click_studio_button('plugin-studio:run')
+			click_studio_button('plugin-studio:format')
+			wait_for_studio_format(original)
+		})
+	}
+
+	fn wait_for_studio_format(original string) {
+		after_native_test(fn [original] () {
+			window := unsafe { desktop }
+			if window.plugin_language.pending || window.plugin_language.running || window.plugin_language.timer {
+				wait_for_studio_format(original)
+				return
+			}
+			assert window.plugin_language.error == '', window.plugin_language.error
+			assert window.plugin_studio.text.contains('const edits: VMarkdown.Edit[] = [];'), window.plugin_studio.text
+			println('PASS: Native Studio formats the active TypeScript buffer.')
+			capture_studio_snapshot('formatted')
+			// Command-Return is also a document shortcut. Focus the intended window
+			// even if another app became key during asynchronous formatting.
+			C.vmd_test_press_command(C.vmd_studio_window(), c'\r', 36)
+			assert studio_is_key()
+			assert (unsafe { desktop }).script_busy, window.plugin_studio.error
 			wait_for_studio_sample(original)
 		})
 	}
@@ -737,7 +2207,12 @@ $if desktop_ui_test ? {
 			trial := window.plugin_studio.test or { panic(window.plugin_studio.error) }
 			assert trial.origin == '' && trial.outcome.message == '链接数：2'
 			assert trial.outcome.edits.len == 0 && window.current().source == original
-			assert !C.vmd_test_click_studio_button(ui.native_window_handle(), c'plugin-studio:apply')
+			assert !C.vmd_test_click_studio_button(active_native_window(), c'plugin-studio:apply')
+			click_studio_button('plugin-studio:pane:console')
+			assert window.plugin_studio.log_lines.any(it.contains('链接数：2'))
+			click_studio_button('plugin-studio:clear')
+			assert window.plugin_studio.log_lines.len == 0
+			click_studio_button('plugin-studio:pane:')
 			click_studio_button('plugin-studio:current')
 			click_studio_button('plugin-studio:command:organize')
 			click_studio_button('plugin-studio:run')
@@ -747,7 +2222,7 @@ $if desktop_ui_test ? {
 
 	fn wait_for_studio_preview(original string) {
 		after_native_test(fn [original] () {
-			window := unsafe { desktop }
+			mut window := unsafe { desktop }
 			if window.script_busy {
 				wait_for_studio_preview(original)
 				return
@@ -756,15 +2231,419 @@ $if desktop_ui_test ? {
 			app := window.current()
 			assert trial.origin == app.id && trial.outcome.edits.len == 2
 			assert window.current().source == original && !app.dirty()
+			C.vmd_studio_return(ui.native_window_handle(), false)
+			assert C.vmd_test_view_command(c'Next Tab', c'下一个标签页')
+			assert window.current().id != trial.origin && !window.can_apply_plugin_trial(trial)
+			other := window.current().source
+			window.apply_plugin_trial()
+			assert window.current().source == other && app.source == original
+			assert C.vmd_test_view_command(c'Next Tab', c'下一个标签页')
+			window.confirm_close(1)
+			assert C.vmd_test_run_plugin(tr(.plugin_studio).str)
+			assert window.can_apply_plugin_trial(trial)
+			println('PASS: Switching the main document cannot redirect a Studio edit.')
 			click_studio_button('plugin-studio:apply')
-			assert !window.plugin_studio.open && app.dirty() && app.visual.history.undo.len == 1
-			C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
+			assert window.plugin_studio.open && !studio_is_key() && app.dirty() && app.visual.history.undo.len == 1
+			C.vmd_test_press_command(active_native_window(), c'z', 6)
 			assert app.source == original && !app.dirty()
 			println('PASS: TypeScript plugin development ran a sample, previewed two edits, applied once and undid once.')
 			assert C.vmd_test_run_plugin(tr(.plugin_studio).str)
+			click_studio_button('plugin-studio:record')
+			assert C.vmd_test_recorder() != unsafe { nil }
+			assert !C.vmd_test_record_step(-1)
+			C.vmd_record_format(c'other-document', c'bold')
+			assert !C.vmd_test_record_step(-2)
+			handle := ui.native_window_handle()
+			C.vmd_studio_return(handle, false)
+			assert C.vmd_test_click_mode(handle, c'edit')
+			ui.focus(app.visual_id())
+			ui.text_area_set_selection(app.visual_id(), 0, 2)
+			C.vmd_test_press_command(handle, c'b', 11)
+			assert app.source != original && app.source.contains('**中文**')
+			C.vmd_test_press_command(handle, c'z', 6)
+			assert app.source == original
+			assert C.vmd_test_click_mode(handle, c'preview')
+			assert !C.vmd_test_record_step(8)
+			assert C.vmd_test_record_step(-2)
+			assert C.vmd_test_record_step(8)
+			assert !C.vmd_test_record_step(0)
+			if folder := os.getenv_opt('VMD_TEST_STUDIO_SNAPSHOTS') {
+				path := os.join_path(folder, 'recorder.png')
+				assert C.vmd_test_snapshot(C.vmd_test_recorder(), path.str)
+			}
+			assert C.vmd_test_record_step(-1)
+			assert window.plugin_studio.command == 'play'
+			generated := window.plugin_studio.text
+			assert generated.contains('Math.min(6')
+			folder := os.getenv('VMD_TEST_STUDIO_SNAPSHOTS')
+			path := if folder == '' { '' } else { os.join_path(folder,'properties.png') }
+			C.vmd_test_macro_properties(path.str)
+			click_studio_button('plugin-studio:properties')
+			updated := window.plugin_studio.valid_manifest() or { panic(err) }
+			assert updated.name == '整理' && updated.commands[0].name == '整理标题'
+			assert updated.commands[0].shortcut == 'cmd+ctrl+alt+3'
+			fixture := os.join_path(os.dir(os.getenv('VMD_TEST_PLUGINS')), 'captured.ts')
+			os.write_file(fixture, window.plugin_studio.text) or { panic(err) }
+			install_desktop_plugin(fixture) or { panic(err) }
+			window.local_plugins = desktop_plugin_files()
+			conflict := window.plugin_studio.text.replace(updated.id, 'other.macro')
+			os.write_file(fixture, conflict) or { panic(err) }
+			mut rejected := false
+			install_desktop_plugin(fixture) or { rejected = err.msg().contains(tr(.macro_conflict)) }
+			assert rejected
+			assert updated.commands[0].reads == ['document.text','document.selection']
+			assert window.plugin_studio.text.all_after_first('\n') == generated.all_after_first('\n')
+			C.vmd_test_press_command(active_native_window(), c'z', 6)
+			window.capture_plugin_draft()
+			assert window.plugin_studio.text == generated
+			window.plugin_studio.saved_text = generated
+			click_studio_button('plugin-studio:current')
+			C.vmd_test_heading_trace()
+			click_studio_button('plugin-studio:debug')
+			wait_for_recording(original)
+		})
+	}
+
+	fn wait_for_recording(original string) {
+		after_native_test(fn [original] () {
+			mut window := unsafe { desktop }
+			if window.script_busy || C.vmd_test_in_modal() {
+				wait_for_recording(original)
+				return
+			}
+			trial := window.plugin_studio.test or { panic(window.plugin_studio.error) }
+			assert trial.outcome.edits.len == 3 && window.current().source == original
+			assert C.vmd_test_preview_only() && window.can_apply_plugin_trial(trial)
+			click_studio_button('plugin-studio:apply')
+			assert window.current().source.starts_with('## 中文目录')
+			C.vmd_test_press_command(ui.native_window_handle(),c'z',6)
+			assert window.current().source == original
+			assert C.vmd_test_run_plugin(tr(.plugin_studio).str)
+			C.vmd_test_workbench(9)
+			click_studio_button('plugin-studio:save-template')
+			shelf, _ := read_shelf(shelf_path()) or { panic(err) }
+			assert shelf.templates.len == 1 && macro_headings(shelf.templates[0].plan.steps)
+			println('PASS: Saved a visual macro as a personal template.')
+			println('PASS: Debugging headings on a real document waits for Apply and undoes in one command.')
+			click_studio_button(ui.tab_bar_close_action('plugin-studio-tabs', window.plugin_studio.number.str()))
+			C.vmd_studio_return(ui.native_window_handle(), false)
+			C.vmd_test_workbench(10)
+			assert C.vmd_test_run_plugin(tr(.macro_workbench).str)
+			copy := window.plugin_studio.text
+			assert editable_plan(copy) or { panic(err) } == shelf.templates[0].plan
+			manifest := desktop_plugin_manifest(copy) or { panic(err) }
+			assert manifest.commands[0].shortcut == '' && window.plugin_studio.path == ''
+			window.plugin_studio.saved_text = copy
+			click_studio_button(ui.tab_bar_close_action('plugin-studio-tabs', window.plugin_studio.number.str()))
+			C.vmd_studio_return(ui.native_window_handle(), false)
+			C.vmd_test_workbench(11)
+			assert C.vmd_test_run_plugin(tr(.macro_workbench).str)
+			remaining, _ := read_shelf(shelf_path()) or { panic(err) }
+			assert remaining.templates.len == 0 && remaining.favorites == ['builtin.demote']
+			println('PASS: Reused a personal template as an independent draft, canceled deletion, then confirmed deletion.')
+			assert C.vmd_test_macro_shortcut(3)
+			wait_for_macro_shortcut(original)
+		})
+	}
+
+	fn wait_for_macro_shortcut(original string) {
+		after_native_test(fn [original] () {
+			window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_macro_shortcut(original)
+				return
+			}
+			assert window.current().source.starts_with('## 中文目录')
+			C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
+			assert window.current().source == original
+			println('PASS: The installed macro runs via its native menu shortcut and duplicate bindings are rejected.')
+			assert C.vmd_test_run_plugin(tr(.macro_record).str)
+			C.vmd_test_steps(3,c'')
+			assert C.vmd_test_record_step(-3)
+			assert C.vmd_test_record_step(-2)
+			assert C.vmd_test_record_step(-2)
+			assert !C.vmd_test_record_step(-2)
+			assert C.vmd_test_record_step(0)
+			assert C.vmd_test_record_step(3)
+			folder := os.getenv('VMD_TEST_STUDIO_SNAPSHOTS')
+			path := if folder == '' { '' } else { os.join_path(folder, 'steps.png') }
+			C.vmd_test_steps(0,path.str)
+			assert C.vmd_test_record_step(-3)
+			assert C.vmd_test_record_step(-1)
+			before := window.plugin_studio.text
+			plan := editable_plan(before) or { panic(err) }
+			assert plan.steps.map(it.action) == ['replace','upper','bold']
+			saved := os.join_path(os.dir(os.getenv('VMD_TEST_PLUGINS')), 'steps.ts')
+			window.plugin_studio.write_draft(saved) or { panic(err) }
+			disk := os.read_file(saved) or { panic(err) }
+			reopened := editable_plan(disk) or { panic(err) }
+			assert reopened == plan
+			assert plan.steps[0].times == 3 && plan.steps[0].operand == '  '
+			C.vmd_test_steps(1,c'')
+			click_studio_button('plugin-studio:steps')
+			assert window.plugin_studio.text == before
+			C.vmd_test_steps(2,c'')
+			click_studio_button('plugin-studio:steps')
+			after := window.plugin_studio.text
+			reordered := editable_plan(after) or { panic(err) }
+			assert reordered.steps.map(it.action) == ['upper','replace','bold']
+			assert before.all_before('\n') == after.all_before('\n')
+			C.vmd_test_press_command(active_native_window(), c'z', 6)
+			assert ui.text(ui.code_editor_text_id(plugin_studio_editor)) == before
+			println('PASS: Visual steps support parameter editing, drag reorder, cancellation, reopening and native undo.')
+			click_studio_button('plugin-studio:run')
+			wait_for_recorded_selection(original)
+		})
+	}
+
+	fn run_visual_steps(steps []MacroStep, source string) !DesktopPluginOutcome {
+		code := new_visual_macro('test',MacroPlan{version:1,steps:steps})!
+		manifest := desktop_plugin_manifest(code)!
+		mut logs := []string{}
+		return evaluate_desktop_plugin(code,true,manifest,'play',source,
+			DesktopPluginSelection{start:0,end:source.len,text:source},map[string]string{},mut logs)!
+	}
+
+	fn check_macro_trace_runtime() ! {
+		mut logs := []string{}
+		for item in macro_templates(true) {
+			script := item.draft('选择文字')!
+			manifest := desktop_plugin_manifest(script)!
+			plan := editable_plan(script)!
+			mut answers := map[string]string{}
+			for step in plan.steps {
+				if step.action == 'input' { answers[step.first] = step.second }
+			}
+			selection := DesktopPluginSelection{start:0,end:item.before.len,text:item.before}
+			normal := evaluate_desktop_plugin(script,true,manifest,'play',item.before,selection,answers,mut logs)!
+			debug := plan.compile_body(true)!
+			run := evaluate_desktop_plugin(debug,true,manifest,'play',item.before,selection,answers,mut logs)!
+			assert normal.edits == run.edits
+			after,_ := desktop_plugin_apply_to_text(item.before,run.edits)!
+			assert after == item.after, after
+			trace := json2.decode[MacroTrace](run.message)!
+			assert trace.failure == '' && trace.frames.len > 0
+			if item.steps.len == 11 {
+				assert trace.frames[0].after == '星河'
+				assert trace.frames[3].status == 'yes' && trace.frames[7].status == 'skip'
+				answers['渠道'] = '内部'
+				other := evaluate_desktop_plugin(debug,true,manifest,'play',item.before,selection,answers,mut logs)!
+				other_trace := json2.decode[MacroTrace](other.message)!
+				assert other_trace.frames[3].status == 'no' && other_trace.frames[7].status == 'run'
+			}
+			if item.headings {
+				doc := '# test\n\n'.repeat(205)
+				many := evaluate_desktop_plugin(debug,true,manifest,'play',doc,none,answers,mut logs)!
+				bounded := json2.decode[MacroTrace](many.message)!
+				assert bounded.truncated && bounded.frames.len == 200 && many.edits.len == 205
+			}
+		}
+		error_plan := MacroPlan{version:1,steps:[
+			MacroStep{action:'replace',first:'a',second:'a'.repeat(100),times:5},
+		]}
+		broken := new_visual_macro('test',error_plan)!
+		error_run := evaluate_desktop_plugin(error_plan.compile_body(true)!,true,desktop_plugin_manifest(broken)!,
+			'play','a',DesktopPluginSelection{start:0,end:1,text:'a'},map[string]string{},mut logs)!
+		failure := json2.decode[MacroTrace](error_run.message)!
+		assert failure.frames.last().status == 'error' && failure.failure.contains('Replacement exceeds')
+		assert error_run.edits.len == 0
+		println('PASS: Six template previews agree with real macro edits. Debug traces cover both branches, failures and truncation.')
+	}
+
+	fn check_visual_step_runtime() ! {
+		selection := run_visual_steps([
+			MacroStep{action:'wrap',first:'!',condition:'excludes',operand:'!',times:10},
+			MacroStep{action:'lower',condition:'ends',operand:'x'},
+			MacroStep{action:'replace',first:'中',second:r'$&'},
+		], '中文A')!
+		assert selection.edits.len == 1 && selection.edits[0].text == r'!$&文A'
+		doc := '# 附录 A\n\n## 正文\n\n##### 附录 B\n'
+		headings := run_visual_steps([
+			MacroStep{action:'demote',condition:'starts',operand:'附录',times:2},
+		],doc)!
+		after, _ := desktop_plugin_apply_to_text(doc, headings.edits)!
+		assert after == '### 附录 A\n\n## 正文\n\n###### 附录 B\n'
+		mut blocked := false
+		run_visual_steps([MacroStep{action:'replace',first:'a',second:'a'.repeat(100),times:5}], 'a') or {
+			blocked = err.msg().contains('Replacement exceeds')
+		}
+		assert blocked
+		println('PASS: Conditions skip, exit early, bound text expansion and adjust only matching headings.')
+	}
+
+	fn wait_for_recorded_selection(original string) {
+		after_native_test(fn [original] () {
+			mut window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_recorded_selection(original)
+				return
+			}
+			trial := window.plugin_studio.test or { panic(window.plugin_studio.error) }
+			assert trial.outcome.edits.len == 1 && trial.outcome.edits[0].text == '**PROJECT NOTES**', trial.outcome.str()
+			assert window.current().source == original
+			window.plugin_studio.saved_text = window.plugin_studio.text
+			click_studio_button(ui.tab_bar_close_action('plugin-studio-tabs', window.plugin_studio.number.str()))
+			check_visual_step_runtime() or { panic(err) }
+			println('PASS: Recorder captures Command-B, isolates documents, composes selection edits and macro properties undo in one edit.')
+			folder := os.getenv('VMD_TEST_STUDIO_SNAPSHOTS')
+			path := if folder == '' { '' } else { os.join_path(folder,'templates.png') }
+			C.vmd_test_gallery(path.str)
+			click_studio_button('plugin-studio:templates')
+			code := window.plugin_studio.text
+			plan := editable_plan(code) or { panic(err) }
+			assert plan.steps[0].action == 'replace' && window.plugin_studio.sample
+			debug_path := if folder == '' { '' } else { os.join_path(folder,'trace.png') }
+			C.vmd_test_debugger(debug_path.str)
+			click_studio_button('plugin-studio:debug')
+			wait_for_debugger(original,code)
+		})
+	}
+
+	fn wait_for_debugger(original string, debug_draft string) {
+		after_native_test(fn [original,debug_draft] () {
+			mut window := unsafe { desktop }
+			if window.script_busy || C.vmd_test_in_modal() {
+				wait_for_debugger(original,debug_draft)
+				return
+			}
+			trial := window.plugin_studio.test or { panic(window.plugin_studio.error) }
+			assert C.vmd_test_debug_navigation()
+			assert trial.outcome.message == '' && trial.outcome.edits[0].text == 'Project notes'
+			assert window.plugin_studio.log_lines.len == 0 && window.plugin_studio.text == debug_draft
+			assert window.current().source == original && !window.can_apply_plugin_trial(trial)
+			window.plugin_studio.saved_text = debug_draft
+			click_studio_button(ui.tab_bar_close_action('plugin-studio-tabs',window.plugin_studio.number.str()))
+			check_macro_trace_runtime() or { panic(err) }
+			println('PASS: Template filters, debug replay, navigation and jumping to the original step preserve the draft and document.')
+			click_studio_button('plugin-studio:record')
+			C.vmd_test_steps(5,c'')
+			assert C.vmd_test_record_step(-3)
+			assert C.vmd_test_record_step(-1)
+			custom := editable_plan(window.plugin_studio.text) or { panic(err) }
+			assert custom.steps.map(it.action) == ['input','branch','upper','wrap','otherwise','trim','end']
+			assert custom.steps[1].first == '客户' && custom.steps[3].first == '{{客户}}'
+			window.plugin_studio.saved_text = window.plugin_studio.text
+			click_studio_button(ui.tab_bar_close_action('plugin-studio-tabs', window.plugin_studio.number.str()))
+			println('PASS: A blank recorder builds an input, a variable comparison and both arms without code.')
+			click_studio_button('plugin-studio:record')
+			folder := os.getenv('VMD_TEST_STUDIO_SNAPSHOTS')
+			path := if folder == '' { '' } else { os.join_path(folder, 'business.png') }
+			C.vmd_test_steps(4,path.str)
+			assert C.vmd_test_record_step(-3)
+			assert C.vmd_test_record_step(-1)
+			code := window.plugin_studio.text
+			plan := editable_plan(code) or { panic(err) }
+			assert plan.version == 2 && plan.steps.len == 11
+			C.vmd_test_prompt(0,c'')
+			click_studio_button('plugin-studio:run')
+			assert C.vmd_test_saw_form() && !window.script_busy && window.plugin_studio.test == none
+			form := if folder == '' { '' } else { os.join_path(folder,'inputs.png') }
+			C.vmd_test_prompt(1,form.str)
+			click_studio_button('plugin-studio:run')
+			assert C.vmd_test_saw_form()
+			wait_for_business_macro(original,code,false)
+		})
+	}
+
+	fn wait_for_business_macro(original string, code string, internal bool) {
+		after_native_test(fn [original,code,internal] () {
+			mut window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_business_macro(original,code,internal)
+				return
+			}
+			trial := window.plugin_studio.test or { panic(window.plugin_studio.error) }
+			assert trial.outcome.edits.len == 1, trial.outcome.str()
+			result := trial.outcome.edits[0].text
+			assert window.plugin_studio.text == code && window.current().source == original
+			if !internal {
+				assert result == '**[A"中{{x}}] PROJECT   NOTES**', result
+				C.vmd_test_prompt(2,c'')
+				click_studio_button('plugin-studio:run')
+				assert C.vmd_test_saw_form()
+				wait_for_business_macro(original,code,true)
+				return
+			}
+			assert result in ['**[内部] Project   notes**','**[Internal] Project   notes**'], result
+			path := os.join_path(os.dir(os.getenv('VMD_TEST_PLUGINS')), 'business.ts')
+			bound := code.replace_once('"macro":true','"macro":true,"shortcut":"cmd+ctrl+alt+4"')
+			os.write_file(path,bound) or { panic(err) }
+			install_desktop_plugin(path) or { panic(err) }
+			window.local_plugins = desktop_plugin_files()
+			name := (desktop_plugin_manifest(code) or { panic(err) }).commands[0].name
+			window.plugin_studio.saved_text = code
+			click_studio_button(ui.tab_bar_close_action('plugin-studio-tabs', window.plugin_studio.number.str()))
+			C.vmd_studio_return(ui.native_window_handle(),false)
+			C.vmd_test_prompt(0,c'')
+			assert C.vmd_test_run_plugin(name.str)
+			assert C.vmd_test_saw_form() && !window.script_busy && window.current().source == original
+			handle := ui.native_window_handle()
+			assert C.vmd_test_click_mode(handle,c'edit')
+			ui.focus(window.current().visual_id())
+			ui.text_area_set_selection(window.current().visual_id(),0,2)
+			C.vmd_test_prompt(1,c'')
+			assert C.vmd_test_macro_shortcut(4)
+			assert C.vmd_test_saw_form() && window.script_busy
+			wait_for_installed_business_macro(original)
+		})
+	}
+
+	fn wait_for_installed_business_macro(original string) {
+		after_native_test(fn [original] () {
+			window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_installed_business_macro(original)
+				return
+			}
+			assert window.current().source.contains('**[A"中{{x}}] 中文**'), window.current().source
+			C.vmd_test_press_command(ui.native_window_handle(),c'z',6)
+			assert window.current().source == original
+			println('PASS: A parameterized keyboard shortcut edits the bound selection and undoes once.')
+			assert C.vmd_test_run_plugin(tr(.plugin_studio).str)
+			println('PASS: Parameter forms reset and cancel in Studio and installed macros. Both branches and shared steps use literal values.')
+			click_studio_button('plugin-studio:macro')
+			assert window.plugin_studio.is_macro()
+			click_studio_button('plugin-studio:current')
+			click_studio_button('plugin-studio:run')
+			wait_for_macro(original, false)
+		})
+	}
+
+	fn wait_for_macro(original string, review bool) {
+		after_native_test(fn [original,review] () {
+			window := unsafe { desktop }
+			if window.script_busy {
+				wait_for_macro(original,review)
+				return
+			}
+			trial := window.plugin_studio.test or { panic(window.plugin_studio.error) }
+			app := window.current()
+			assert app.source == original
+			if !review {
+				assert trial.outcome.edits.len == 3, trial.outcome.str()
+				capture_studio_snapshot('macro')
+				click_studio_button('plugin-studio:apply')
+				assert app.source.starts_with('## 中文目录') && app.source.contains('\n## Not a heading\n')
+				C.vmd_test_press_command(active_native_window(), c'z', 6)
+				assert app.source == original && !app.dirty()
+				assert C.vmd_test_run_plugin(tr(.plugin_studio).str)
+				click_studio_button('plugin-studio:command:check')
+				click_studio_button('plugin-studio:run')
+				wait_for_macro(original,true)
+				return
+			}
+			assert trial.outcome.reviews.len == 1, trial.outcome.str()
+			capture_studio_snapshot('macro-review')
+			click_studio_button('plugin-studio:apply')
+			assert app.source == original && !app.dirty()
+			assert app.review.entries.last().anchor.exact == 'Details'
+			assert app.review.entries.last().kind == .comment
+			assert C.vmd_test_run_plugin(tr(.plugin_studio).str)
+			click_studio_button(ui.tab_bar_close_action('plugin-studio-tabs', window.plugin_studio.number.str()))
+			println('PASS: Studio macros edit headings, undo together and add a real review comment without changing Markdown.')
 			editor := ui.code_editor_text_id(plugin_studio_editor)
 			header := window.plugin_studio.text.all_before('\n')
-			source := header + '\ntype Word = string;\nfunction run(command: Word) {\n  throw new Error("test failure");\n}\n'
+			source := header + '\ntype Word = string;\nfunction run(command: Word) {\n  console.log("test log", command); throw new Error("test failure");\n}\n'
 			ui.set_text(editor, source)
 			on_action(editor)
 			click_studio_button('plugin-studio:run')
@@ -783,6 +2662,11 @@ $if desktop_ui_test ? {
 			assert studio.line == 4 && studio.error.contains('test failure'), studio.error
 			failure := studio.failure or { panic('Missing Studio runtime error.') }
 			assert failure.summary == 'Error: test failure'
+			capture_studio_snapshot('runtime')
+			click_studio_button('plugin-studio:pane:console')
+			assert window.plugin_studio.log_lines.any(it.contains('test log'))
+			capture_studio_snapshot('console')
+			click_studio_button('plugin-studio:pane:')
 			draft_location := failure.location(tr(.plugin_studio_draft))
 			C.vmd_test_schedule_plugin_error_details(draft_location.str, c'test failure')
 			click_studio_button('plugin-studio:error-details')
@@ -826,24 +2710,29 @@ $if desktop_ui_test ? {
 			assert C.vmd_test_plugin_error_details_matched()
 			draft := window.plugin_studio.text
 			assert draft != window.plugin_studio.saved_text
-			C.vmd_test_schedule_plugin_source_click(location.str, false)
+			C.vmd_test_schedule_plugin_source_click(location.str)
 			click_studio_button('plugin:error-details')
-			assert C.vmd_test_plugin_source_prompt_seen()
-			assert !window.plugin_studio.open && window.plugin_studio.text == draft
-			C.vmd_test_schedule_plugin_source_click(location.str, true)
-			click_studio_button('plugin:error-details')
-			assert C.vmd_test_plugin_source_prompt_seen()
+			assert window.studio_parked.any(it.text == draft)
 			studio := window.plugin_studio
 			assert studio.open && studio.path == path
+			window.load_plugin_draft(path) or { panic(err) }
+			assert window.script_tabs().len == 2 && window.plugin_studio.number == studio.number
+			assert window.plugin_studio.log_lines.len == 0
 			assert studio.text == os.read_file(path) or { panic(err) }
 			editor := ui.code_editor_text_id(plugin_studio_editor)
 			selection := desktop_text_selection(editor, studio.text)
 			assert studio.text.runes()[selection.anchor..selection.caret].string() == '  throw new Error("installed failure");'
 			assert app.source == original && !app.dirty()
+			ui.text_area_set_caret(editor, 0)
+			ui.insert_text_area_text(editor, ' ')
+			C.vmd_test_press_command(active_native_window(), c's', 1)
+			assert os.read_file(path) or { panic(err) } == ' ' + studio.text
+			assert window.plugin_studio.saved_text == ui.text(editor)
+			println('PASS: Command-S saves the open script in place.')
 			click_studio_button('plugin-studio:close')
 			click_studio_button('plugin:error-close')
 			assert app.plugin_failure == none
-			println('PASS: Clicking the installed TypeScript error location preserves a cancelled draft, then opens the plugin at its mapped source line.')
+			println('PASS: Clicking the installed TypeScript error location preserves the unsaved tab, then opens the plugin at its mapped source line.')
 			window.begin_web_import(os.getenv('VMD_TEST_VERIFICATION_URL'))
 			wait_for_web_verification()
 		})
@@ -1250,6 +3139,9 @@ $if desktop_ui_test ? {
 				wait_native_semantic(.renamed, 180)
 			}
 			.renamed {
+				// Separate a ranking change after the rename from a navigation error.
+				assert hits[0].line == 3 && hits[0].text == semantic_saved,
+					'Unexpected result before navigation: ${window.search.query}, ${hits.map(it.label + " " + it.text)}'
 				assert C.vmd_test_press_search_result(handle, c'workspace-search-hit:0')
 				after_native_test(check_native_semantic_edit_and_delete)
 			}
@@ -1264,7 +3156,7 @@ $if desktop_ui_test ? {
 		window := unsafe { desktop }
 		app := window.current()
 		handle := ui.native_window_handle()
-		assert !window.search.visible && app.mode == .preview && app.title() == '光缆.md'
+		assert !window.search.visible && app.mode == .edit && app.title() == '光缆.md'
 		range := app.search_highlight or { panic('missing Read semantic highlight') }
 		assert app.preview.doc.text[range.start..range.end] == semantic_original
 		assert_native_semantic_paint()
@@ -1311,7 +3203,17 @@ $if desktop_ui_test ? {
 			})
 			return
 		}
+		// The 30-second idle check may leave another application in front.
+		// A synthetic shortcut needs a key window to reach the menu.
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			assert tries > 0, 'Document did not regain keyboard focus'
+			after_native_test(fn [stamp, phase, tries] () {
+				wait_native_semantic_closed(stamp, phase, tries - 1)
+			})
+			return
+		}
 		C.vmd_test_search_shortcut(ui.native_window_handle())
+		assert window.search.visible, 'Command-Shift-F did not reopen workspace search'
 		wait_native_semantic(phase, 180)
 	}
 
@@ -1478,7 +3380,7 @@ $if desktop_ui_test ? {
 		after_native_test(fn () {
 			window := unsafe { desktop }
 			app := window.current()
-			assert app.title() == 'Saved 中文.md' && app.mode == .preview
+			assert app.title() == 'Saved 中文.md' && app.mode == .edit
 			range := app.search_highlight or { panic('missing Read highlight') }
 			assert app.preview.doc.text[range.start..range.end] == '匹配'
 			assert app.editor_selection.anchor == app.source.all_before('匹配').runes().len
@@ -1540,7 +3442,7 @@ $if desktop_ui_test ? {
 			assert window.search.selected == 50 && ui.scroll_offset(workspace_results_id) > 0
 			assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-hit:50')
 			assert !window.search.visible && window.current().title() == 'Queue.md'
-			assert window.current().mode == .preview
+			assert window.current().mode == .edit
 			assert window.current().search_highlight != none
 			println('PASS: The search result list scrolls to and opens a hit beyond the initially mounted rows.')
 			exit(0)
@@ -1655,7 +3557,23 @@ $if desktop_ui_test ? {
 		assert window.directory.root == os.dir(outside)
 		assert ui.tree_view_selected_ids(window.directory.nodes) == [outside]
 		println('PASS: Native tab switches reveal unloaded workspace folders and preserve the root until Show in File Tree.')
-		exit(0)
+		assert C.vmd_test_directory_has_no_glass(ui.native_window_handle())
+		assert C.vmd_test_run_plugin(tr(.plugin_studio).str)
+		after_native_test(fn [outside] () {
+			window := unsafe { desktop }
+			assert window.plugin_studio.open
+			assert C.vmd_test_studio_toolbar(C.vmd_studio_window())
+			assert C.vmd_test_click_studio_button(C.vmd_studio_window(),c'plugin-studio:close')
+			after_native_test(fn [outside] () {
+				window := unsafe { desktop }
+				assert !window.plugin_studio.open
+				assert window.directory.root == os.dir(outside)
+				assert C.vmd_test_directory_has_no_glass(ui.native_window_handle()),
+					'Closing Plugin Development left a glass backdrop in the file tree.'
+				println('PASS: Closing Plugin Development leaves the file tree visible without a glass backdrop.')
+				exit(0)
+			})
+		})
 	}
 
 	fn switch_test_language(english bool) {
@@ -1681,7 +3599,8 @@ $if desktop_ui_test ? {
 		window := unsafe { desktop }
 		assert window.current().mode == if english { DesktopMode.source } else { DesktopMode.edit }
 		C.vmd_test_press_command(handle, c'2', 19)
-		assert window.current().mode == .preview, 'Command-2 must enter Read mode.'
+		assert window.current().read_only, 'Command-2 must lock the current tab.'
+		C.vmd_test_press_command(handle, c'2', 19)
 		on_action('settings')
 		assert window.settings_open
 		model := window.settings_model
@@ -1697,7 +3616,7 @@ $if desktop_ui_test ? {
 		mut app := window.current()
 		path := app.path
 		original := os.read_file(path) or { panic(err) }
-		assert app.mode == .preview
+		assert app.mode == .edit
 		assert app.preview.doc.text.contains('Footnote detail')
 		assert app.preview.doc.text.contains('Table cell')
 		println('Native edit regression: opening rendered Edit.')
@@ -1708,7 +3627,9 @@ $if desktop_ui_test ? {
 		start := original.index(text) or { panic('missing mixed-document fixture text') }
 		caret := start + text.len
 		app.set_source_caret(caret)
-		assert C.vmd_test_click_mode(handle, c'edit')
+		app.prepare_visual_editor()
+		ui.refresh()
+		app.restore_visual_selection()
 		assert app.mode == .edit
 		assert app.visual_text() == text
 		assert app.source_caret() == caret
@@ -1744,12 +3665,14 @@ $if desktop_ui_test ? {
 
 	fn check_native_collapsed_selection_and_edit(path string, original string, caret int) {
 		handle := ui.native_window_handle()
-		app := (unsafe { desktop }).current()
+		mut app := (unsafe { desktop }).current()
 		view := macos.msg_id(macos.Id(handle), 'contentView')
 		assert find_native_view(view, 'selection-actions', false) == none
 		editor := native_text_view(app.visual_id()) or { panic('missing rendered editor') }
 		assert C.vmd_test_mark_text(editor, c'zi')
 		assert visual_has_marked_text()
+		app.switch_mode(.source)
+		assert app.mode == .edit
 		assert ui.text(app.visual_id()) == '中文写作🙂zi'
 		assert app.source == original
 		after_native_test(fn [path, original, caret] () {
@@ -1829,7 +3752,9 @@ $if desktop_ui_test ? {
 		C.vmd_test_press_command(handle, c'z', 6)
 		assert app.source == after
 		C.vmd_test_press_command(handle, c'2', 19)
-		assert app.mode == .preview
+		assert app.read_only
+		C.vmd_test_press_command(handle, c'1', 18)
+		assert app.mode == .edit
 		assert app.preview.doc.text.contains('中文写作🙂' + native_saved_text)
 		C.vmd_test_press_command(handle, c's', 1)
 		assert !app.dirty()

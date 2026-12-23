@@ -328,7 +328,12 @@ fn (mut app Desktop) refresh_revision_projection() {
 }
 
 fn (app &Desktop) review_entry_range(entry ReviewEntry) ?ui.TextViewRange {
-	projection := app.review.projection or { return entry.anchor.locate(app.source) }
+	projection := app.review.projection or {
+		if range := entry.anchor.locate(app.source) {
+			return range
+		}
+		return app.review_range_after_line_insertion(entry.anchor)
+	}
 	for patch in projection.patches {
 		if patch.entry.id == entry.id {
 			return patch.working
@@ -345,4 +350,27 @@ fn (app &Desktop) review_entry_range(entry ReviewEntry) ?ui.TextViewRange {
 		return none
 	}
 	return ui.TextViewRange{ start: start, end: end }
+}
+
+// An unsaved paragraph insertion can change an anchor's surrounding context
+// without changing its marked text. Only map the range when the entire edit
+// can be accounted for by inserted line breaks outside that range.
+fn (app &Desktop) review_range_after_line_insertion(anchor ReviewAnchor) ?ui.TextViewRange {
+	base := app.original.text
+	added := app.source.len - base.len
+	if app.mode != .edit || added <= 0 || anchor.exact == '' {
+		return none
+	}
+	range := anchor.locate(base)?
+	mut at := 0
+	for at < base.len && base[at] == app.source[at] {
+		at++
+	}
+	if (at > range.start && at < range.end)
+		|| app.source[at..at + added].trim('\r\n') != ''
+		|| app.source[at + added..] != base[at..] {
+		return none
+	}
+	offset := if at <= range.start { added } else { 0 }
+	return ui.TextViewRange{ start: range.start + offset, end: range.end + offset }
 }

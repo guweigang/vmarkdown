@@ -201,7 +201,8 @@ diff --git a/appkit/ui_macos_darwin.v b/appkit/ui_macos_darwin.v
 index b9d9789..94f6ec6 100644
 --- a/appkit/ui_macos_darwin.v
 +++ b/appkit/ui_macos_darwin.v
-@@ -1936,0 +1937,12 @@ fn apply_common_native_state(native NativeView, el Element) {
+@@ -1937,2 +1937,15 @@ fn apply_common_native_state(native NativeView, el Element) {
+-	macos.msg_void1(native, 'setIdentifier:', macos.nsstring(el.id))
 +	mut helpers := native_macos_helpers()
 +	owner_key := voidptr(&helpers.visibility_owner_key)
 +	owner := macos.get_associated_object(native, owner_key)
@@ -214,7 +215,7 @@ index b9d9789..94f6ec6 100644
 +	} else if !native_is_nil(owner) {
 +		native_set_associated_object(native, owner_key, native_nil_view())
 +	}
-@@ -1938 +1950,2 @@ fn apply_common_native_state(native NativeView, el Element) {
++	macos.msg_void1(native, 'setIdentifier:', macos.nsstring(el.id))
 -	native_apply_common_view_state(native, el.hidden, el.enabled, el.accessibility_role, el.accessibility_label, el.accessibility_value)
 +	native_apply_common_view_state(native, el.hidden, el.enabled, el.accessibility_role,
 +		el.accessibility_label, el.accessibility_value, preserve_visibility)

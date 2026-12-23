@@ -18,6 +18,9 @@ struct VisualTableCell {
 fn (mut app Desktop) enter_visual_table(block VisualBlock) bool {
 	position := block.spans[0].source_start
 	cell := visual_table_cell(app.source, position) or { return false }
+	if cell.row+1==cell.rows.len && app.source.contains(grid_prefix) {
+		return app.apply_table_edit(position,cell,.row_below)
+	}
 	return app.advance_visual_table_cell(cell.rows, cell.row, cell.column, cell.columns, position)
 }
 
@@ -80,6 +83,9 @@ fn (mut app Desktop) enter_blank_table_cell(blank VisualBlank) bool {
 		return app.focus_empty_table_cell(start + offset)
 	}
 	line_start := markdown_line_start(app.source, blank.offset)
+	if app.source.contains(grid_prefix) && cell.empty_body_row(app.source[line_start..line_end]) {
+		return app.apply_table_edit(blank.offset,cell,.delete_row)
+	}
 	prefix_end := if cell.empty_body_row(app.source[line_start..line_end]) {
 		app.source[..line_start].trim_right('\r\n').len
 	} else {
@@ -101,6 +107,7 @@ fn (mut app Desktop) backspace_blank_table_cell(blank VisualBlank) bool {
 	start := markdown_line_start(app.source, blank.offset)
 	end := visual_table_line_end(app.source, blank.offset)
 	if cell.empty_body_row(app.source[start..end]) {
+		if app.source.contains(grid_prefix){return app.apply_table_edit(blank.offset,cell,.delete_row)}
 		previous := cell.rows[cell.row - 1]
 		target := previous.cells[cell.column] or { vmarkdown.TableCellNode{} }
 		head := app.source[..start].trim_right('\r\n')

@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
+#import "window_observers_darwin.h"
 #include <math.h>
 
 typedef struct VMDVisualCaretRow {
@@ -21,6 +22,9 @@ static const char VMDVisualReaderViewsKey;
 static const char VMDVisualReaderTextKey;
 static const char VMDVisualReaderPrefixKey;
 static const char VMDVisualReaderInkVisibleKey;
+static const char VMDVisualCompositionTextKey;
+static const char VMDVisualCompositionSelectionKey;
+static const char VMDVisualCancellingCompositionKey;
 
 @interface VMDVisualTextView : NSTextView
 - (NSRect)vmdRectAlignedToVisualRow:(NSRect)rect;
@@ -108,12 +112,57 @@ API_AVAILABLE(macos(14.0))
 
 - (void)didChangeText {
     [self vmdRefreshReaderInk];
-    [super didChangeText];
+    if (![objc_getAssociatedObject(self, &VMDVisualCancellingCompositionKey) boolValue]) {
+        [super didChangeText];
+    }
 }
 
 - (void)setMarkedText:(id)text selectedRange:(NSRange)selection replacementRange:(NSRange)replacement {
+    if (!self.hasMarkedText && [text length] > 0) {
+        NSRange originalSelection = self.selectedRange;
+        // An IME can replace the native selection before it commits any Markdown.
+        NSAttributedString *original = originalSelection.length > 0 ?
+            [[[NSAttributedString alloc] initWithAttributedString:self.textStorage] autorelease] : nil;
+        objc_setAssociatedObject(self, &VMDVisualCompositionTextKey, original, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, &VMDVisualCompositionSelectionKey,
+                                 original ? [NSValue valueWithRange:originalSelection] : nil,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     [super setMarkedText:text selectedRange:selection replacementRange:replacement];
     [self vmdRefreshReaderInk];
+}
+
+- (void)keyDown:(NSEvent *)event {
+    NSAttributedString *original = objc_getAssociatedObject(self, &VMDVisualCompositionTextKey);
+    NSEventModifierFlags shortcut = NSEventModifierFlagCommand | NSEventModifierFlagControl |
+        NSEventModifierFlagOption | NSEventModifierFlagShift;
+    if (event.keyCode != 53 || (event.modifierFlags & shortcut) || !self.hasMarkedText || !original) {
+        [super keyDown:event];
+        if (original && !self.hasMarkedText) {
+            objc_setAssociatedObject(self, &VMDVisualCompositionTextKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(self, &VMDVisualCompositionSelectionKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return;
+    }
+    NSRange selection = [objc_getAssociatedObject(self, &VMDVisualCompositionSelectionKey) rangeValue];
+    [original retain];
+    objc_setAssociatedObject(self, &VMDVisualCancellingCompositionKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [super keyDown:event];
+    void (^restore)(void) = ^{
+        if (!self.hasMarkedText &&
+            objc_getAssociatedObject(self, &VMDVisualCompositionTextKey) == original) {
+            // AppKit may drop both the marked text and the replaced selection on Escape.
+            [self.textStorage setAttributedString:original];
+            [self setSelectedRange:selection];
+            [self vmdRefreshReaderInk];
+            objc_setAssociatedObject(self, &VMDVisualCompositionTextKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(self, &VMDVisualCompositionSelectionKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        objc_setAssociatedObject(self, &VMDVisualCancellingCompositionKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    };
+    if (self.hasMarkedText) dispatch_async(dispatch_get_main_queue(), restore);
+    else restore();
+    [original release];
 }
 
 - (void)unmarkText {
@@ -163,6 +212,53 @@ API_AVAILABLE(macos(14.0))
         }
     }
     return index == NSNotFound ? [super characterIndexForInsertionAtPoint:point] : index;
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    NSEventModifierFlags shortcuts = NSEventModifierFlagShift | NSEventModifierFlagCommand |
+        NSEventModifierFlagOption | NSEventModifierFlagControl;
+    if (event.clickCount != 1 || (event.modifierFlags & shortcuts) || !self.isSelectable ||
+        ![objc_getAssociatedObject(self, &VMDVisualReaderInkVisibleKey) boolValue]) {
+        [super mouseDown:event];
+        return;
+    }
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    NSUInteger anchor = [self characterIndexForInsertionAtPoint:point];
+    if (anchor > self.string.length || NSLocationInRange(anchor, self.selectedRange)) {
+        // AppKit handles dragging existing selected text and modified clicks.
+        [super mouseDown:event];
+        return;
+    }
+
+    // NSTextView's tracking can hit-test using different soft wraps. The
+    // reader paints this paragraph, so use its geometry for both endpoints.
+    [self retain];
+    NSWindow *window = self.window;
+    [window makeFirstResponder:self];
+    NSString *text = [self.string copy];
+    [self setSelectedRange:NSMakeRange(anchor, 0)];
+    NSEventMask mask = NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp;
+    while (self.window == window) {
+        NSEvent *next = [window nextEventMatchingMask:mask untilDate:NSDate.distantFuture
+                                              inMode:NSEventTrackingRunLoopMode dequeue:YES];
+        if (!next) break;
+        BOOL selecting = next.type == NSEventTypeLeftMouseDragged;
+        if ([text isEqualToString:self.string] &&
+            [objc_getAssociatedObject(self, &VMDVisualReaderInkVisibleKey) boolValue]) {
+            if (selecting) [self autoscroll:next];
+            NSPoint endpoint = [self convertPoint:next.locationInWindow fromView:nil];
+            NSUInteger end = [self characterIndexForInsertionAtPoint:endpoint];
+            if (end <= self.string.length) {
+                NSRange range = NSMakeRange(MIN(anchor, end), MAX(anchor, end) - MIN(anchor, end));
+                [self setSelectedRange:range
+                              affinity:end < anchor ? NSSelectionAffinityUpstream : NSSelectionAffinityDownstream
+                        stillSelecting:selecting];
+            }
+        }
+        if (!selecting) break;
+    }
+    [text release];
+    [self release];
 }
 
 - (NSRect)vmdRectAlignedToVisualRow:(NSRect)rect {
@@ -272,6 +368,187 @@ API_AVAILABLE(macos(14.0))
 }
 
 @end
+
+// Track projected text before AppKit can hand the gesture back to TextKit's
+// native wrapping. Stop extending if the editor or its content changes.
+typedef enum { VMDDragStart, VMDDragMove, VMDDragEnd, VMDDragCancel, VMDDragDoubleClick } VMDVisualDragPhase;
+typedef bool (*VMDVisualDocumentDrag)(const char *, int, NSUInteger, double, double);
+typedef bool (*VMDVisualPointer)(const char *, int, double, double, bool, bool);
+
+static NSPoint vmd_visual_window_point(NSView *content, NSEvent *event) {
+    NSPoint point = [content convertPoint:event.locationInWindow fromView:nil];
+    if (!content.isFlipped) point.y = NSMaxY(content.bounds) - point.y;
+    return point;
+}
+
+static void vmd_observe_visual_selection(void *object, double scrollEdge,
+                                         VMDVisualDocumentDrag documentDrag, VMDVisualPointer pointer) {
+    NSWindow *window = object;
+    __block void *owner = NULL;
+    __block NSUInteger anchor = 0;
+    NSMutableString *expected = [NSMutableString string];
+    NSMutableString *documentEditor = [NSMutableString string];
+    NSMutableString *pointerTarget = [NSMutableString string];
+    __block NSPoint pointerLocation = NSZeroPoint;
+    __block BOOL fillDoubleClick = NO;
+    vmd_add_event_monitor(window, NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp | NSEventMaskFlagsChanged,
+        ^NSEvent *(NSEvent *event) {
+        if (event.window != window) return event;
+        bool option = (event.modifierFlags & NSEventModifierFlagOption) != 0;
+        if (event.type == NSEventTypeFlagsChanged) {
+            if ([pointerTarget hasPrefix:@"table:block-edge:"]) {
+                pointer(pointerTarget.UTF8String, VMDDragMove, pointerLocation.x, pointerLocation.y, false, option);
+            }
+            return event;
+        }
+        if (event.type == NSEventTypeLeftMouseDown) {
+            if (documentEditor.length) documentDrag(documentEditor.UTF8String, VMDDragCancel, anchor, 0, 0);
+            if (pointerTarget.length) pointer(pointerTarget.UTF8String, VMDDragCancel, 0, 0, false, false);
+            owner = NULL;
+            [expected setString:@""];
+            [documentEditor setString:@""];
+            [pointerTarget setString:@""];
+            NSEventModifierFlags modifiers = NSEventModifierFlagCommand | NSEventModifierFlagControl;
+            fillDoubleClick = NO;
+            if (!window.isKeyWindow || (event.modifierFlags & modifiers)) return event;
+            NSView *content = window.contentView;
+            NSPoint hitPoint = [content.superview convertPoint:event.locationInWindow fromView:nil];
+            NSView *hit = [content hitTest:hitPoint];
+            if (event.clickCount == 1 && !option && !(event.modifierFlags & NSEventModifierFlagShift)) {
+                for (NSView *view = hit; view; view = view.superview) {
+                    if (![view.identifier isEqualToString:@"document:component:scroll"]) continue;
+                    NSPoint point = vmd_visual_window_point(content, event);
+                    if (pointer("table-insert-press", VMDDragStart, point.x, point.y, false, false)) {
+                        [pointerTarget setString:@"table-insert-press"];
+                        pointerLocation = point;
+                        return nil;
+                    }
+                    break;
+                }
+            }
+            if (!(event.modifierFlags & NSEventModifierFlagShift)) {
+                for (NSView *view = hit; view; view = view.superview) {
+                    BOOL fill = !option && [view.identifier hasPrefix:@"table:fill-handle:"];
+                    if ((!fill && ![view.identifier hasPrefix:@"table:block-edge:"]) ||
+                        (event.clickCount != 1 && !(fill && event.clickCount == 2))) continue;
+                    [pointerTarget setString:view.identifier];
+                    pointerLocation = vmd_visual_window_point(content, event);
+                    if (pointer(pointerTarget.UTF8String, VMDDragStart, pointerLocation.x, pointerLocation.y, false, option)) {
+                        fillDoubleClick = fill && event.clickCount == 2;
+                        return nil;
+                    }
+                    [pointerTarget setString:@""];
+                    break;
+                }
+            }
+            if (option || event.clickCount != 1) return event;
+            if (event.modifierFlags & NSEventModifierFlagShift) {
+                for (NSView *view = hit; view; view = view.superview) {
+                    if ([view.identifier hasPrefix:@"visual-position"] ||
+                        [view.identifier hasPrefix:@"visual-editor:"] ||
+                        [view.identifier hasPrefix:@"table:block-edge:"]) {
+                        NSPoint point = vmd_visual_window_point(content, event);
+                        if (pointer("visual-position", VMDDragStart, point.x, point.y, true, false)) return nil;
+                        break;
+                    }
+                }
+                return event;
+            }
+            // Inactive rows are rebuilt as the viewport scrolls. Keep their
+            // gesture at window scope so recycling a row cannot lose mouse-up.
+            for (NSView *view = hit; view; view = view.superview) {
+                NSString *identifier = view.identifier;
+                if (![identifier isEqualToString:@"visual-position"] &&
+                    ![identifier hasPrefix:@"visual-position:"] &&
+                    ![identifier hasPrefix:@"table:axis:row:"] &&
+                    ![identifier hasPrefix:@"table:axis:column:"]) continue;
+                NSPoint point = vmd_visual_window_point(content, event);
+                [pointerTarget setString:identifier];
+                if (pointer(pointerTarget.UTF8String, VMDDragStart, point.x, point.y, false, false)) return nil;
+                [pointerTarget setString:@""];
+                break;
+            }
+            while (hit && ![hit isKindOfClass:NSTextView.class]) hit = hit.superview;
+            if (![hit isKindOfClass:VMDVisualTextView.class] ||
+                ![objc_getAssociatedObject(hit, &VMDVisualReaderInkVisibleKey) boolValue]) return event;
+            VMDVisualTextView *editor = (VMDVisualTextView *)hit;
+            if (!editor.isSelectable || editor.hasMarkedText) return event;
+            NSPoint local = [editor convertPoint:event.locationInWindow fromView:nil];
+            anchor = [editor characterIndexForInsertionAtPoint:local];
+            if (anchor > editor.string.length || NSLocationInRange(anchor, editor.selectedRange)) return event;
+            if (![window makeFirstResponder:editor]) return event;
+            owner = editor;
+            [expected setString:editor.string];
+            [editor setSelectedRange:NSMakeRange(anchor, 0)];
+            return nil;
+        }
+        if (!owner && !pointerTarget.length) return event;
+        BOOL selecting = event.type == NSEventTypeLeftMouseDragged;
+        NSPoint point = vmd_visual_window_point(window.contentView, event);
+        if (pointerTarget.length) {
+            pointerLocation = point;
+            pointer(pointerTarget.UTF8String, selecting ? VMDDragMove :
+                    (fillDoubleClick && !option ? VMDDragDoubleClick : VMDDragEnd),
+                    point.x, point.y, false, option);
+            if (!selecting) [pointerTarget setString:@""];
+            return nil;
+        }
+        if (documentEditor.length) {
+            documentDrag(documentEditor.UTF8String, selecting ? VMDDragMove : VMDDragEnd, anchor, point.x, point.y);
+            if (!selecting) {
+                owner = NULL;
+                [documentEditor setString:@""];
+            }
+            return nil;
+        }
+        NSResponder *responder = window.firstResponder;
+        if (responder == owner && [responder isKindOfClass:VMDVisualTextView.class]) {
+            VMDVisualTextView *editor = (VMDVisualTextView *)responder;
+            if ([expected isEqualToString:editor.string] &&
+                [objc_getAssociatedObject(editor, &VMDVisualReaderInkVisibleKey) boolValue]) {
+                NSPoint local = [editor convertPoint:event.locationInWindow fromView:nil];
+                NSClipView *clip = editor.enclosingScrollView.contentView;
+                NSPoint clipped = [clip convertPoint:event.locationInWindow fromView:nil];
+                BOOL atEdge = selecting && clip &&
+                    (clipped.y - NSMinY(clip.bounds) < scrollEdge || NSMaxY(clip.bounds) - clipped.y < scrollEdge);
+                if ((!NSPointInRect(local, editor.bounds) || atEdge) && editor.identifier.length) {
+                    // The document selection can outlive the block's native field.
+                    [documentEditor setString:editor.identifier];
+                    BOOL promoted = documentDrag(documentEditor.UTF8String, VMDDragStart, anchor, point.x, point.y);
+                    if (promoted) {
+                        [expected setString:@""];
+                        if (!selecting) {
+                            documentDrag(documentEditor.UTF8String, VMDDragEnd, anchor, point.x, point.y);
+                            owner = NULL;
+                            [documentEditor setString:@""];
+                        }
+                        return nil;
+                    }
+                    [documentEditor setString:@""];
+                }
+                NSUInteger end = [editor characterIndexForInsertionAtPoint:local];
+                if (end <= editor.string.length) {
+                    [editor setSelectedRange:NSMakeRange(MIN(anchor, end), MAX(anchor, end) - MIN(anchor, end))
+                                     affinity:end < anchor ? NSSelectionAffinityUpstream : NSSelectionAffinityDownstream
+                               stillSelecting:selecting];
+                }
+            }
+        }
+        if (!selecting) {
+            owner = NULL;
+            [expected setString:@""];
+        }
+        return nil;
+    });
+    vmd_add_window_notification(window, NSWindowDidResignKeyNotification, ^(NSNotification *note) {
+        if (documentEditor.length) documentDrag(documentEditor.UTF8String, VMDDragCancel, anchor, 0, 0);
+        if (pointerTarget.length) pointer(pointerTarget.UTF8String, VMDDragCancel, 0, 0, false, false);
+        [documentEditor setString:@""];
+        [pointerTarget setString:@""];
+        owner = NULL;
+        [expected setString:@""];
+    });
+}
 
 static void vmd_set_visual_reader_ink(void *object, void *reader_object,
                                      const char *identifier_prefix, const char *text, int textLength,
