@@ -4,6 +4,32 @@ All notable changes to vmarkdown are documented here. The project follows
 [Semantic Versioning](https://semver.org/); before `1.0.0`, minor releases may
 still refine public APIs with migration notes in this file.
 
+## [0.6.0] - Unreleased
+
+### Desktop
+
+- Switch between continuous and paged editing in the main window. Set paper size,
+  margins, headers, footers, and page numbering, and export PDF with document links
+  and bookmarks.
+- Format paragraphs with a ruler and style inspector. Use document templates,
+  automatic numbering, tables of contents, captions, and cross-references.
+- Navigate revisions and discussion threads from the review sidebar. Filter and
+  preview revisions, accept or reject them in batches, and undo or redo decisions.
+- Use a per-tab read-only switch, save drafts while closing multiple tabs, and
+  recover drafts after an interrupted session.
+- Edit tables across pages, with row and column selection, range moves, fill handles,
+  formula diagnostics, and dependency navigation. A click on an insertion point
+  uses the live viewport so scrolling cannot redirect it to a neighboring row.
+- Develop plugins in a dedicated Plugin Studio. Record macros, edit steps and
+  parameters visually, start from business templates, and step through macros.
+- Stream semantic indexing progress and improve the handling of background index
+  updates.
+
+### Core and terminal
+
+- Create new files atomically without overwriting existing files, and preserve
+  document position more reliably when editing in the terminal preview.
+
 ## [0.5.0] - 2026-12-17
 
 ### Desktop
