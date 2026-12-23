@@ -383,7 +383,12 @@ static bool vmd_test_studio_toolbar(void *handle) {
     NSView *fileGlass = vmd_test_view(window.contentView, @"toolbar-glass-plugin-studio-files");
     NSView *close = vmd_test_view(window.contentView, @"plugin-studio:close");
     NSView *save = vmd_test_view(window.contentView, @"plugin-studio:save");
-    if (!closeGlass.subviews.count || !fileGlass.subviews.count || !close || !save) return false;
+    if (!closeGlass.subviews.count || !fileGlass.subviews.count || !close || !save) {
+        fprintf(stderr, "Studio toolbar: close material=%lu, file material=%lu, close=%d, save=%d\n",
+                (unsigned long)closeGlass.subviews.count, (unsigned long)fileGlass.subviews.count,
+                close != nil, save != nil);
+        return false;
+    }
     NSRect closeRect = [close convertRect:close.bounds toView:nil];
     NSRect saveRect = [save convertRect:save.bounds toView:nil];
     return NSContainsRect([closeGlass convertRect:closeGlass.bounds toView:nil], closeRect) &&

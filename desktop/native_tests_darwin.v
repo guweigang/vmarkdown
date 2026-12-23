@@ -1926,7 +1926,7 @@ $if desktop_ui_test ? {
 			assert window.current().source == original
 			println('PASS: Both installed commands work in a newly opened Read tab. One Command-Z restores only that file.')
 			C.vmd_test_workbench(0)
-			click_studio_button('plugin:workbench')
+			assert C.vmd_test_run_plugin(tr(.macro_workbench).str)
 			shelf, _ := read_shelf(shelf_path()) or { panic(err) }
 			assert shelf.favorites == ['builtin.demote']
 			C.vmd_test_workbench(1)
@@ -2129,7 +2129,8 @@ $if desktop_ui_test ? {
 		after_native_test(fn [original, template] () {
 			window := unsafe { desktop }
 			language := window.plugin_language
-			if language.pending || language.running || language.timer {
+			handle := C.vmd_studio_window()
+			if language.pending || language.running || language.timer || !C.vmd_test_window_ready(handle) {
 				wait_for_studio_type_error(original, template)
 				return
 			}
@@ -2137,11 +2138,11 @@ $if desktop_ui_test ? {
 			assert language.diagnostics.len == 1
 			item := language.diagnostics[0]
 			assert item.code == 2322 && item.column == 9
-			assert C.vmd_test_studio_toolbar(active_native_window()), 'Plugin Studio toolbar has no native glass or its controls overlap.'
-			assert C.vmd_test_studio_message_lines(active_native_window(), item.message.str),
+			assert C.vmd_test_studio_toolbar(handle), 'Plugin Studio toolbar has no native glass or its controls overlap.'
+			assert C.vmd_test_studio_message_lines(handle, item.message.str),
 				'The wrapped TypeScript message is clipped or incomplete.'
 			capture_studio_snapshot('diagnostics')
-			assert C.vmd_test_studio_location_aligned(active_native_window(), u64(item.start),
+			assert C.vmd_test_studio_location_aligned(handle, u64(item.start),
 				i64(item.line)), 'TypeScript position does not align with the native gutter.'
 			click_studio_button('plugin-studio:type-error:0')
 			editor := ui.code_editor_text_id(plugin_studio_editor)
@@ -2271,6 +2272,8 @@ $if desktop_ui_test ? {
 				path := os.join_path(folder, 'recorder.png')
 				assert C.vmd_test_snapshot(C.vmd_test_recorder(), path.str)
 			}
+			assert C.vmd_test_click_mode(handle, c'edit')
+			assert !app.read_only
 			assert C.vmd_test_record_step(-1)
 			assert window.plugin_studio.command == 'play'
 			generated := window.plugin_studio.text
