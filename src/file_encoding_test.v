@@ -91,3 +91,48 @@ fn test_markdown_encoding_rejects_unknown_override() {
 		assert err.msg().contains('unsupported')
 	}
 }
+
+fn test_save_rechecks_after_staging_and_never_truncates_existing_files() ! {
+	root := os.join_path(os.temp_dir(), 'vmd-stage-${os.getpid()}')
+	os.mkdir(root)!
+	defer { os.rmdir_all(root) or {} }
+	path := os.join_path(root, 'doc.md')
+	stage := os.join_path(root, 'stage')
+	create_file_exclusive(path, 'before'.bytes())!
+	create_file_exclusive(stage, 'replacement'.bytes())!
+	if _ := create_file_exclusive(stage, 'collision'.bytes()) {
+		assert false
+	}
+	assert os.read_file(stage)! == 'replacement'
+	os.write_file(path, 'external')!
+	if _ := commit_markdown_file(stage, path, 'before'.bytes()) {
+		assert false
+	} else {
+		assert err.msg().contains('changed on disk')
+	}
+	assert os.read_file(path)! == 'external'
+	assert os.read_file(stage)! == 'replacement'
+}
+
+fn test_save_preserves_link_and_respects_writer_lock() ! {
+	$if macos || linux {
+		root := os.join_path(os.temp_dir(), 'vmd-link-${os.getpid()}')
+		os.mkdir(root)!
+		defer { os.rmdir_all(root) or {} }
+		path := os.join_path(root, 'doc.md')
+		alias := os.join_path(root, 'alias.md')
+		os.write_file(path, 'original')!
+		os.symlink('doc.md', alias)!
+		original := read_markdown_file(alias)!
+		mut held := os.open(path)!
+		assert C.vmd_lock_save(held.fd) == 0
+		if _ := save_markdown_file_if_unchanged(alias, original, 'busy') {
+			assert false
+		}
+		held.close()
+		assert os.ls(root)!.len == 2
+		save_markdown_file_if_unchanged(alias, original, 'saved')!
+		assert os.is_link(alias)
+		assert os.read_file(path)! == 'saved'
+	}
+}

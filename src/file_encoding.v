@@ -2,6 +2,7 @@ module vmarkdown
 
 import encoding.utf8.validate
 import os
+import rand
 
 // Extensions used by document pickers and workspace search, without the dot.
 pub const markdown_file_extensions = ['md', 'markdown', 'mdown', 'mkd', 'txt']
@@ -106,34 +107,57 @@ pub fn encode_markdown_text(text string, encoding MarkdownEncoding, bom bool) ![
 	return encoded
 }
 
-// save_markdown_file_if_unchanged preserves the detected encoding and BOM,
-// refuses to overwrite bytes changed since original was read, and replaces the
-// destination through a same-directory temporary file.
+// save_markdown_file_if_unchanged preserves the detected encoding and BOM
+// and checks the original bytes immediately before replacing the resolved target.
+// Advisory locking coordinates cooperating Unix writers. External programs
+// ignoring the lock can still race the final check and rename.
 pub fn save_markdown_file_if_unchanged(path string, original MarkdownFile, text string) ! {
-	current := os.read_bytes(path)!
-	if current != original.raw {
-		return error('file changed on disk; refusing to overwrite `${path}`')
-	}
+	target := os.real_path(path)
 	encoded := encode_markdown_text(text, original.encoding, original.bom)!
-	atomic_write_markdown_file_bytes(path, encoded)!
+	atomic_write_markdown_file_bytes(target, encoded, original.raw)!
 }
 
-fn atomic_write_markdown_file_bytes(path string, bytes []u8) ! {
-	directory := os.dir(path)
-	base := os.file_name(path)
-	temporary := os.join_path(directory, '.${base}.vmarkdown-${os.getpid()}.tmp')
-	defer {
-		if os.exists(temporary) {
-			os.rm(temporary) or {}
-		}
+fn atomic_write_markdown_file_bytes(path string, bytes []u8, expected ?[]u8) ! {
+	temporary := os.join_path(os.dir(path), '.vmarkdown-' + rand.uuid_v4() + '.tmp')
+	create_file_exclusive(temporary, bytes)!
+	defer { os.rm(temporary) or {} }
+	commit_markdown_file(temporary, path, expected)!
+}
+
+fn commit_markdown_file(temporary string, path string, expected ?[]u8) ! {
+	$if !windows {
+		mode := if attributes := os.stat(path) { int(attributes.mode & 0o777) } else { 0o600 }
+		os.chmod(temporary, mode)!
 	}
-	os.write_file_array(temporary, bytes)!
+	if original := expected {
+		$if macos || linux {
+			mut target := os.open(path)!
+			defer { target.close() }
+			if C.vmd_lock_save(target.fd) != 0 {
+				return error('cannot lock file for saving: `${path}`')
+			}
+			// Keep the descriptor open through the rename, inside this scope.
+			replace_if_unchanged(temporary, path, original)!
+		} $else {
+			replace_if_unchanged(temporary, path, original)!
+		}
+	} else {
+		replace_markdown_file(temporary, path)!
+	}
+}
+
+fn replace_if_unchanged(temporary string, path string, original []u8) ! {
+	if os.is_link(path) || os.read_bytes(path)! != original {
+		return error('file changed on disk; refusing to overwrite `${path}`')
+	}
+	replace_markdown_file(temporary, path)!
+}
+
+fn replace_markdown_file(temporary string, path string) ! {
 	$if windows {
 		replace_markdown_file_windows(temporary, path)!
 	} $else {
-		mode := if attributes := os.stat(path) { int(attributes.mode & 0o777) } else { 0o666 }
-		os.chmod(temporary, mode)!
-		os.mv(temporary, path)!
+		os.rename(temporary, path)!
 	}
 }
 

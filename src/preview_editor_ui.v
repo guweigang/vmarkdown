@@ -345,7 +345,14 @@ fn (mut app PreviewApp) save_editor_with_force(force bool) bool {
 		app.editor.status = 'write failed: ${err}'
 		return false
 	}
-	atomic_write_markdown_file_bytes(app.source_path, encoded) or {
+	expected := if force {
+		?[]u8(none)
+	} else if app.source_loaded {
+		app.source_raw
+	} else {
+		app.editor.saved_text.bytes()
+	}
+	atomic_write_markdown_file_bytes(os.real_path(app.source_path), encoded, expected) or {
 		app.editor.status = 'write failed: ${err}'
 		return false
 	}
@@ -373,7 +380,7 @@ fn source_file_changed_on_disk(path string, expected string, expected_raw []u8, 
 }
 
 fn atomic_write_preview_file(path string, text string) ! {
-	atomic_write_markdown_file_bytes(path, text.bytes())!
+	atomic_write_markdown_file_bytes(os.real_path(path), text.bytes(), none)!
 }
 
 fn (mut app PreviewApp) sync_editor_viewport() {
