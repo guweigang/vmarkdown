@@ -80,7 +80,7 @@ $if desktop_ui_test ? {
 			.undone {
 				// End of the single paragraph, so an added space is still an uncommitted edit.
 				ui.text_area_set_selection(doc.visual_id(), int(source_utf16_offsets(doc.visual_text()).last()), 0)
-				type_dirty_tab_text(' ')
+				C.vmd_test_press_text_key(handle, c' ', 49, false)
 				queue_dirty_tab_phase(path, saved, iteration, .pending_space)
 			}
 			.pending_space {
@@ -266,10 +266,9 @@ $if desktop_ui_test ? {
 		path := os.join_path(os.dir(window.current().path), filename)
 		os.write_file(path, '已保存的采购说明。\n') or { panic(err) }
 		window.open_tab(path) or { panic(err) }
-		mut doc := window.current()
-		id := doc.id
-		doc.switch_mode(.edit)
 		C.vmd_test_document_width(handle, 550)
+		window.restore_active()
+		id := window.current().id
 		after_native_test(fn [id, filename, path] () {
 			mut window := unsafe { desktop }
 			doc := window.current()

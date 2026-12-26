@@ -366,7 +366,7 @@ First
 
 Plain row
 
-Plain baseline workflow with a couple of words.
+Plain baseline workflow.
 
 Mixed `app.php` after.
 
@@ -374,7 +374,7 @@ Mixed `app.php` after.
 
 ## Heading freeze
 
-Ordinary prose with several words, a stable insertion point, and enough material to wrap onto another visual line. The paragraph keeps going so it wraps even in a wider window. More text for the wrapped part of the layout, ending with **Wrap target**.
+Ordinary prose with several words, a stable insertion point, and enough material to wrap onto another visual line. The paragraph keeps going so it wraps even in a wider window. More text for the wrapped part of the layout, ending with **Wrap target**.
 
 ```v
 return code_idle_probe

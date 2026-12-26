@@ -6,6 +6,7 @@ $if desktop_ui_test ? {
 	import ui
 
 	fn C.vmd_test_wrap_form(int)
+	fn C.vmd_test_focus_losses(voidptr) u64
 	fn C.vmd_test_figure_pdf_at(&char, int, f64, f64, f64)
 
 	fn wrap_test_picture(layout ui.TextViewLayout) ui.TextViewItem {
@@ -66,14 +67,14 @@ $if desktop_ui_test ? {
 		anchored := app.source
 		window.page_action('paper:toggle') or { panic(err) }
 		window.page_action('paper:zoom:100') or { panic(err) }
-		after_native_test(fn [baseline, anchored] () { begin_native_image_drag(baseline, anchored) })
+		after_native_test(fn [baseline, anchored] () { begin_native_image_drag(baseline, anchored, 2) })
 	}
 
-	fn begin_native_image_drag(baseline string, anchored string) {
+	fn begin_native_image_drag(baseline string, anchored string, focus_retries int) {
 		mut app := (unsafe { desktop }).current()
 		handle := ui.native_window_handle()
 		if !C.vmd_test_window_ready(handle) {
-			after_native_test(fn [baseline, anchored] () { begin_native_image_drag(baseline, anchored) })
+			after_native_test(fn [baseline, anchored, focus_retries] () { begin_native_image_drag(baseline, anchored, focus_retries) })
 			return
 		}
 		frame := app.content_frame(ui.bounds())
@@ -85,19 +86,33 @@ $if desktop_ui_test ? {
 		start := rail_view_point(app, ui.rect(inset + image.frame.x + 3, image.frame.y + 3, 25, 25))
 		hit := unsafe { cstring_to_vstring(C.vmd_test_document_hit(handle, start.x, start.y)) }
 		assert hit.starts_with(image_move_prefix), 'Image drag must start on the visible handle, hit ${hit}'
+		focus_losses := C.vmd_test_focus_losses(handle)
 		fire_quote_block(0, start, false)
 		assert app.image_move != none, 'Image move handle did not take mouse-down'
 		edge := TableMenuPointer{start.x, frame.y + frame.height - 4}
 		fire_quote_block(1, edge, false)
 		scroll := ui.text_view_scroll_id(preview_id)
 		before := ui.scroll_offset(scroll)
-		after_native_test(fn [baseline, anchored, before] () { finish_native_image_drag(baseline, anchored, before, 100) })
+		after_native_test(fn [baseline, anchored, before, focus_losses, focus_retries] () {
+			finish_native_image_drag(baseline, anchored, before, 100, focus_losses, focus_retries)
+		})
 	}
 
-	fn finish_native_image_drag(baseline string, anchored string, before f64, attempts int) {
+	fn finish_native_image_drag(baseline string, anchored string, before f64, attempts int, focus_losses u64, focus_retries int) {
 		mut window := unsafe { desktop }
 		mut app := window.current()
 		scroll := ui.text_view_scroll_id(preview_id)
+		if C.vmd_test_focus_losses(ui.native_window_handle()) != focus_losses {
+			// A real focus transfer cancels the gesture. Reacquire the test window
+			// and restart only when AppKit observed that external interruption.
+			assert app.image_move == none && app.source == anchored
+			assert focus_retries > 0, 'The test window repeatedly lost keyboard focus'
+			println('Image drag interrupted by AppKit focus loss, restarting the gesture.')
+			after_native_test(fn [baseline, anchored, focus_retries] () {
+				begin_native_image_drag(baseline, anchored, focus_retries - 1)
+			})
+			return
+		}
 		assert app.image_move != none, 'Cross-page drag lost pointer ownership while scrolling'
 		frame := app.content_frame(ui.bounds())
 		layout := app.reader_display_layout(frame)
@@ -105,8 +120,8 @@ $if desktop_ui_test ? {
 		visible_y := body.frame.y - ui.scroll_offset(scroll)
 		if visible_y >= frame.height - 70 {
 			assert attempts > 0, 'Edge autoscroll did not reach the second-page paragraph'
-			after_native_test(fn [baseline, anchored, before, attempts] () {
-				finish_native_image_drag(baseline, anchored, before, attempts - 1)
+			after_native_test(fn [baseline, anchored, before, attempts, focus_losses, focus_retries] () {
+				finish_native_image_drag(baseline, anchored, before, attempts - 1, focus_losses, focus_retries)
 			})
 			return
 		}
@@ -138,7 +153,8 @@ $if desktop_ui_test ? {
 		C.vmd_test_wrap_form(2)
 		window.edit_local_object(image_control_id(wrap_test_picture(app.reader_display_layout(app.content_frame(ui.bounds()))))) or { panic(err) }
 		final := app.source
-		assert final.contains('data-vmd-wrap="right"') && app.visual.history.undo.len == 3
+		assert final.contains('data-vmd-wrap="right"'), 'The right-wrap dialog did not apply'
+		assert app.visual.history.undo.len == 3
 		for state in [moved, anchored, baseline] {
 			C.vmd_test_press_command_key(handle, c'z', 6, false)
 			assert app.source == state

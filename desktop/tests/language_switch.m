@@ -296,7 +296,9 @@ static void vmd_test_edit_object(int mode) {
             NSTextField *width = (NSTextField *)vmd_test_view(root,@"object-width");
             width.intValue = 280;
             [width sendAction:width.action to:width.target];
-            [(NSButton *)vmd_test_view(root,@"object-center") performClick:nil];
+            NSButton *center = (NSButton *)vmd_test_view(root, @"object-center");
+            NSCAssert([center isKindOfClass:NSButton.class] && center.enabled, @"Missing image alignment control");
+            if (center.state != NSControlStateValueOn) [center performClick:nil];
         } else {
             NSTextView *body = (NSTextView *)vmd_test_view(root,@"object-body");
             NSCAssert([body isKindOfClass:NSTextView.class],@"Missing local editor");

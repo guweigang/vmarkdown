@@ -13,6 +13,10 @@ $if desktop_ui_test ? {
 		mut window := unsafe { desktop }
 		mut app := window.current()
 		app.switch_mode(.edit)
+		// Measure typing on one visual row with the inspector open. A user's
+		// saved window and sidebar widths can otherwise force a line wrap here.
+		window.directory.shown = false
+		C.vmd_test_document_size(ui.native_window_handle(), 1170, 810)
 		app.select_sidebar_tab(.properties)
 		delivery_focus(mut app, '终稿核对')
 		after_native_test(fn () { measure_long_edit(false) })
@@ -43,8 +47,9 @@ $if desktop_ui_test ? {
 			mut app := window.current()
 			assert ui.focused_text_area_id() == app.visual_id()
 			assert ui.text(app.visual_id()) == app.visual_text()
+			assert desktop_edit_history_state(false) == 1, 'Missing document undo: pending=${app.visual.pending_lines}, undo=${app.visual.history.undo.len}'
 			assert run_desktop_edit_history(false)
-			assert app.visual_text() == '字'.repeat(23) + '终稿核对'
+			assert app.visual_text() == '字'.repeat(23) + '终稿核对', 'Undo did not restore the last character: ${app.status_text()}'
 			assert run_desktop_edit_history(true)
 			assert app.visual_text() == '字'.repeat(24) + '终稿核对'
 			assert os.read_file(app.path) or { panic(err) } == app.original.text

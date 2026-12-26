@@ -176,10 +176,22 @@ $if desktop_ui_test ? {
 				return
 			}
 			handle := ui.native_window_handle()
-			// Deliver the final coordinates before an autoscroll timer can
-			// shift the document under the synthetic mouse-up.
-			C.vmd_test_axis_drag_event(handle, 1, x, y)
-			C.vmd_test_axis_drag_event(handle, 2, x, y)
+			// The edge timer may have already scrolled past the target while
+			// this test was waiting for its turn. Stop it before aiming mouse-up.
+			center := frame.y + frame.height / 2
+			C.vmd_test_axis_drag_event(handle, 1, x, center)
+			window := unsafe { desktop }
+			assert window.drag_scroll.timer == 0 && app.table_range_drag != none
+			if y < frame.y + 28 {
+				// Keep the live drag and explicitly reveal the intended cell.
+				// Autoscroll already crossed the page and reached this row.
+				scroll := ui.text_view_scroll_id(preview_id)
+				ui.scroll_to_offset(scroll, offset + y - center)
+			}
+			end_x, end_y := quote_range_point(app, destination)
+			assert end_y > frame.y + 28 && end_y < frame.y + frame.height - 28
+			C.vmd_test_axis_drag_event(handle, 1, end_x, end_y)
+			C.vmd_test_axis_drag_event(handle, 2, end_x, end_y)
 			after_native_test(fn [baseline, anchor, destination] () {
 				app := (unsafe { desktop }).current()
 				r := quote_selected_range(app)

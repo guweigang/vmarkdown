@@ -9,6 +9,17 @@ static bool vmd_test_window_ready(void *handle) {
     return false;
 }
 
+static NSUInteger vmd_test_focus_losses(void *handle) {
+    static NSUInteger count = 0;
+    static bool observing = false;
+    if (!observing) {
+        observing = true;
+        [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidResignKeyNotification
+            object:(NSWindow *)handle queue:nil usingBlock:^(NSNotification *note) { count++; }];
+    }
+    return count;
+}
+
 static bool vmd_test_app_active(void) {
     return NSApp.isActive;
 }
@@ -782,7 +793,7 @@ static double vmd_test_selection_center(void *object, const char *labelText, dou
     NSTextView *view = object;
     NSRange label = [view.string rangeOfString:[NSString stringWithUTF8String:labelText]];
     if (label.location == NSNotFound || !view.font) return INFINITY;
-    NSRange space = [view.string rangeOfString:@" " options:0 range:label];
+    NSRange space = [view.string rangeOfCharacterFromSet:NSCharacterSet.whitespaceCharacterSet options:0 range:label];
     if (space.location == NSNotFound) return INFINITY;
     NSLayoutManager *manager = view.layoutManager;
     NSRange glyph = [manager glyphRangeForCharacterRange:space actualCharacterRange:NULL];

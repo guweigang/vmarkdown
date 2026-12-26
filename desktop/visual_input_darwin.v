@@ -251,6 +251,18 @@ fn native_text_view(id string) ?macos.Id {
 	return find_native_text_view(macos.msg_id(window, 'contentView'), id)
 }
 
+fn C.vmd_restore_source_scroll_after_layout(macos.Id, macos.Id, f64)
+
+fn (app &Desktop) restore_source_save_scroll(offset f64, after_layout bool) {
+	id := ui.code_editor_scroll_id(app.editor_id())
+	ui.scroll_to_offset(id, offset)
+	if !after_layout { return }
+	editor := native_text_view(app.editor_text_id()) or { return }
+	root := macos.msg_id(macos.Id(ui.native_window_handle()), 'contentView')
+	scroll := find_native_view(root, id, false) or { return }
+	C.vmd_restore_source_scroll_after_layout(editor, scroll, offset)
+}
+
 fn focus_review_draft(id string) {
 	ui.focus(id)
 	reveal_review_view('review-draft-composer')

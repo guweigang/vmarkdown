@@ -26,6 +26,11 @@ $if desktop_ui_test ? {
 	}
 
 	fn check_quote_plus_edge(baseline string, zoom int, edge int) {
+		handle := ui.native_window_handle()
+		if !C.vmd_test_window_ready(handle) {
+			after_native_test(fn [baseline, zoom, edge] () { check_quote_plus_edge(baseline, zoom, edge) })
+			return
+		}
 		mut app := (unsafe { desktop }).current()
 		frame := app.content_frame(ui.bounds())
 		assert ui.bounds().width == 620 && app.sheets.zoom == zoom
@@ -42,7 +47,6 @@ $if desktop_ui_test ? {
 		}
 		target := app.table_insertions.filter(it.row == row && it.index == index)[0] or { panic('Missing edge ${edge}') }
 		center := rail_view_point(app, target.marker)
-		handle := ui.native_window_handle()
 		C.vmd_test_hover_document_point(handle, center.x, center.y)
 		ui.refresh()
 		assert app.table_insert_hover == target.id && C.vmd_test_insert_symbol_visible(handle)
@@ -91,20 +95,37 @@ $if desktop_ui_test ? {
 		ui.refresh()
 		ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), app.preview_y)
 		after_native_test(fn [baseline, zoom, target, count] () {
-			app := (unsafe { desktop }).current()
-			frame := app.content_frame(ui.bounds())
-			point := rail_view_point(app, target.marker)
-			assert point.y > frame.y + 1 && point.y < frame.y + 3.5
-			handle := ui.native_window_handle()
-			C.vmd_test_hover_document_point(handle, point.x, point.y)
-			ui.refresh()
-			assert app.table_insert_hover == target.id && !C.vmd_test_has_view(handle, c'table-insert-symbol')
-			fire_quote_block(0, point, false)
-			fire_quote_block(2, point, false)
-			assert quote_edge_grid(app.source).spec.rows == count + 1
-			assert run_desktop_edit_history(false) && app.source == baseline
-			println('PASS: First/last columns and final row at zoom ${zoom}, 8-point-or-larger visible circles, stable hover, and clickable dot at the viewport rim.')
-			exit(0)
+			click_quote_plus_at_viewport_rim(baseline, zoom, target, count)
 		})
+	}
+
+	fn click_quote_plus_at_viewport_rim(baseline string, zoom int, target TableInsertionTarget, count int) {
+		handle := ui.native_window_handle()
+		if !C.vmd_test_window_ready(handle) {
+			after_native_test(fn [baseline, zoom, target, count] () {
+				click_quote_plus_at_viewport_rim(baseline, zoom, target, count)
+			})
+			return
+		}
+		window := unsafe { desktop }
+		app := window.current()
+		point := rail_view_point(app, target.marker)
+		C.vmd_test_hover_document_point(handle, point.x, point.y)
+		ui.refresh()
+		// Use the post-refresh geometry for the actual mouse-down.
+		frame := app.content_frame(ui.bounds())
+		live := app.table_insertions.filter(it.id == target.id)[0] or { panic('Final row dot disappeared') }
+		click := rail_view_point(app, live.marker)
+		assert click.y > frame.y + 1 && click.y < frame.y + 3.5
+		assert app.table_insert_hover == target.id && !C.vmd_test_has_view(handle, c'table-insert-symbol')
+		assert app.table_insertion_at(frame, click) == target.id
+		fire_quote_block(0, click, false)
+		press := window.table_insert_press or { panic('Final row dot did not capture mouse-down') }
+		assert press.target == target.id
+		fire_quote_block(2, click, false)
+		assert quote_edge_grid(app.source).spec.rows == count + 1
+		assert run_desktop_edit_history(false) && app.source == baseline
+		println('PASS: First/last columns and final row at zoom ${zoom}, 8-point-or-larger visible circles, stable hover, and clickable dot at the viewport rim.')
+		exit(0)
 	}
 }

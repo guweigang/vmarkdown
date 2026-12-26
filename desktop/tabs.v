@@ -358,15 +358,13 @@ fn with_document_tab_dot(tab ui.Element) ui.Element {
 	return ui.Element{ ...tab, children: children }
 }
 
-fn (mut window DesktopWindow) save_untitled(mut app Desktop) ! {
-	path := pick_untitled_path(app) or { return }
+fn (mut window DesktopWindow) save_untitled(mut app Desktop) !bool {
+	path := pick_untitled_path(app) or { return false }
 	destination := window.untitled_destination(path)!
-	if app.mode == .source {
-		app.capture_view()
-	}
 	window.checkpoint_drafts({window.active: destination}, true)
 	window.write_untitled(mut app, destination)!
 	window.restore_active()
+	return true
 }
 
 fn pick_untitled_path(app &Desktop) ?string {
@@ -644,17 +642,24 @@ fn (window &DesktopWindow) tab_close_details(index int, scope TabCloseScope, tot
 
 fn (mut window DesktopWindow) confirm_tab_close_choice(detail string, dirty []int) bool {
 	$if macos {
-		return match choose_tab_close(detail) {
+		app := window.current()
+		source_scroll := if app.mode == .source { ui.code_editor_scroll_id(app.editor_id()) } else { '' }
+		offset := ui.scroll_offset(source_scroll)
+		allowed := match choose_tab_close(detail) {
 			.cancel { false }
 			.discard { true }
 			.save {
 				window.save_tabs_for_close(dirty) or {
 					ui.refresh()
 					ui.alert(tr(.save_failed), err.msg() + '\n\n' + tr(.save_close_failed))
-					return false
+					false
 				}
 			}
 		}
+		if !allowed && source_scroll != '' {
+			ui.scroll_to_offset(source_scroll, offset)
+		}
+		return allowed
 	} $else {
 		return confirm_discard(tr(.discard_question), detail)
 	}

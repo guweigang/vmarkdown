@@ -4,6 +4,7 @@ struct EditChromeChanges {
 	header  bool
 	footer  bool
 	outline bool
+	paragraph_layout bool
 }
 
 fn (mut app Desktop) apply_visual_input(window &DesktopWindow, before string) {

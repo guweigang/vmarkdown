@@ -1,5 +1,4 @@
 diff --git a/appkit/ui_macos_darwin.v b/appkit/ui_macos_darwin.v
-index 35a5d52..9f568ad 100644
 --- a/appkit/ui_macos_darwin.v
 +++ b/appkit/ui_macos_darwin.v
 @@ -1434,6 +1434,11 @@ fn render_element(parent NativeView, source Element, key string, mut active map[
@@ -14,3 +13,23 @@ index 35a5d52..9f568ad 100644
  			if el.id.len > 0 {
  				st.textview_ids[u64(voidptr(tv))] = el.id
  				st.text_area_direct[el.id] = el.disable_scroll
+@@ -1961 +1966 @@
+-fn unregister_node(key string, native NativeView, kind Kind, text_direct bool) {
++fn unregister_node(key string, native NativeView, kind Kind, text_direct bool, retaining_view ...bool) {
+@@ -1993,6 +1998,7 @@
+-			// Its undo history goes with it: left on a shared undo stack, the
+-			// typing it recorded pointed at a freed view, and Cmd+Z crashed.
+-			if um := st.undo_managers[u64(voidptr(tv))] {
+-				macos.msg_void(macos.Id(um), 'removeAllActions')
+-				macos.release(macos.Id(um))
+-				st.undo_managers.delete(u64(voidptr(tv)))
++			// Release the view's undo actions only when it is removed.
++			if !(retaining_view[0] or { false }) {
++				if um := st.undo_managers[u64(voidptr(tv))] {
++					macos.msg_void(macos.Id(um), 'removeAllActions')
++					macos.release(macos.Id(um))
++					st.undo_managers.delete(u64(voidptr(tv)))
++				}
+@@ -2134 +2140 @@
+-			unregister_node(key, native, st.node_kinds[key] or { Kind.view }, st.node_text_direct[key] or { false })
++			unregister_node(key, native, st.node_kinds[key] or { Kind.view }, st.node_text_direct[key] or { false }, true)

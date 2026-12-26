@@ -290,7 +290,13 @@ $if desktop_ui_test ? {
 		})
 	}
 
-	fn start_axis_horizontal_scroll(baseline string) {
+	fn start_axis_horizontal_scroll(baseline string, remaining ...int) {
+		focus_retries := remaining[0] or { 2 }
+		handle := ui.native_window_handle()
+		if !C.vmd_test_window_ready(handle) {
+			after_native_test(fn [baseline, focus_retries] () { start_axis_horizontal_scroll(baseline, focus_retries) })
+			return
+		}
 		mut app := (unsafe { desktop }).current()
 		frame := app.content_frame(ui.bounds())
 		label := quote_axis_labels(app).filter(it.id.starts_with('table:axis:column:') && it.text == 'A')[0] or {
@@ -302,7 +308,7 @@ $if desktop_ui_test ? {
 		ui.scroll_to_offset(scroll, app.preview_y)
 		ui.scroll_to_horizontal_offset(scroll, 0)
 		assert app.sheets.canvas > frame.width
-		after_native_test(fn [baseline] () {
+		after_native_test(fn [baseline, focus_retries, handle] () {
 			app := (unsafe { desktop }).current()
 			frame := app.content_frame(ui.bounds())
 			click_quote_axis(app, 'column', 'A', 0)
@@ -310,23 +316,29 @@ $if desktop_ui_test ? {
 			far := axis_label_point(app, false, 'C', 0.87)
 			assert start.x > frame.x && start.x < frame.x + frame.width
 			assert far.x > frame.x + frame.width, 'Zoom must place C offscreen: ${far.x}'
-			handle := ui.native_window_handle()
-
+			focus_losses := C.vmd_test_focus_losses(handle)
 			C.vmd_test_axis_drag_event(handle, 0, start.x, start.y)
 			C.vmd_test_axis_drag_event(handle, 1, frame.x + frame.width + 4, start.y)
-			await_axis_horizontal_scroll(baseline, app.horizontal_offset(), 55)
+			await_axis_horizontal_scroll(baseline, app.horizontal_offset(), 55, focus_losses, focus_retries)
 		})
 	}
 
-	fn await_axis_horizontal_scroll(baseline string, initial f64, tries int) {
-		after_native_test(fn [baseline, initial, tries] () {
+	fn await_axis_horizontal_scroll(baseline string, initial f64, tries int, focus_losses u64, focus_retries int) {
+		after_native_test(fn [baseline, initial, tries, focus_losses, focus_retries] () {
 			app := (unsafe { desktop }).current()
+			if C.vmd_test_focus_losses(ui.native_window_handle()) != focus_losses {
+				assert app.table_axis_drag == none && app.source == baseline
+				assert focus_retries > 0, 'The test window repeatedly lost keyboard focus'
+				println('Horizontal drag interrupted by AppKit focus loss, restarting the gesture.')
+				start_axis_horizontal_scroll(baseline, focus_retries - 1)
+				return
+			}
 			frame := app.content_frame(ui.bounds())
 			target := axis_label_point(app, false, 'C', 0.85)
 			offset := app.horizontal_offset()
 			if target.x >= frame.x + frame.width - 14 || offset < initial + 40 {
 				assert tries > 0, 'Horizontal autoscroll stopped at ${offset}, target x ${target.x}. ${axis_scroll_test_description()}'
-				await_axis_horizontal_scroll(baseline, initial, tries - 1)
+				await_axis_horizontal_scroll(baseline, initial, tries - 1, focus_losses, focus_retries)
 				return
 			}
 			assert target.x > frame.x

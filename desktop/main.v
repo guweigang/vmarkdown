@@ -395,15 +395,20 @@ fn on_action(action string) {
 					}
 				}
 			}
-			$if windows && desktop_native_document ? {
-				if app.mode == .source {
-					windows_native_sync(mut app, false)
-				}
+			if app.mode == .source {
+				app.capture_view()
 			}
+			source_offset := app.editor_y
+			mut restored_tab := false
 			if app.has_saved_suggestions() {
 				app.set_status(.review_changes_saved, '')
 			} else if app.id.len > 0 && app.path.len == 0 {
-				window.save_untitled(mut app) or { app.set_status(.save_failed, err.msg()) }
+				if saved := window.save_untitled(mut app) {
+					if !saved { return }
+					restored_tab = true
+				} else {
+					app.set_status(.save_failed, err.msg())
+				}
 			} else if app.path.len > 0 && app.dirty() {
 				app.save_document() or { app.set_status(.save_failed, err.msg()) }
 			}
@@ -413,6 +418,13 @@ fn on_action(action string) {
 				window.search.semantic_revision++
 				schedule_semantic_poll(0.01)
 			}
+			if !restored_tab { ui.refresh() }
+			$if macos {
+				if app.mode == .source {
+					app.restore_source_save_scroll(source_offset, restored_tab)
+				}
+			}
+			return
 		}
 		'toggle-sidebar' {
 			if app.id.len > 0 {

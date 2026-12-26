@@ -178,14 +178,7 @@ $if desktop_ui_test ? {
 						generation := app.grid_generation
 						// Re-enter after the drag so the next click begins on the visible plus.
 						after_native_test(fn [baseline, column_version, row, target, generation, x, y] () {
-							C.vmd_test_hover_document_point(ui.native_window_handle(), x, y)
-							ui.refresh()
-							assert (unsafe { desktop }).current().table_insert_hover == target.id
-							C.vmd_test_click_document_point(ui.native_window_handle(), x, y)
-							after_native_test(fn [baseline, column_version, row, generation] () {
-								assert (unsafe { desktop }).current().grid_generation > generation
-								verify_quote_insertion(baseline, column_version, row, 40)
-							})
+							click_quote_insertion(baseline, column_version, row, target, generation, x, y)
 						})
 					})
 				})
@@ -193,10 +186,32 @@ $if desktop_ui_test ? {
 		})
 	}
 
+	fn click_quote_insertion(baseline string, column_version string, row bool, target TableInsertionTarget, generation u64, x f64, y f64) {
+		handle := ui.native_window_handle()
+		if !C.vmd_test_window_ready(handle) {
+			after_native_test(fn [baseline, column_version, row, target, generation, x, y] () {
+				click_quote_insertion(baseline, column_version, row, target, generation, x, y)
+			})
+			return
+		}
+		C.vmd_test_hover_document_point(handle, x, y)
+		ui.refresh()
+		window := unsafe { desktop }
+		assert window.current().table_insert_hover == target.id
+		fire_quote_block(0, TableMenuPointer{x, y}, false)
+		press := window.table_insert_press or { panic('Visible insertion control did not capture mouse-down') }
+		assert press.target == target.id
+		fire_quote_block(2, TableMenuPointer{x, y}, false)
+		after_native_test(fn [baseline, column_version, row, generation] () {
+			assert (unsafe { desktop }).current().grid_generation > generation
+			verify_quote_insertion(baseline, column_version, row, 40)
+		})
+	}
+
 	fn verify_quote_insertion(baseline string, column_version string, row bool, tries int) {
 		window := unsafe { desktop }
 		app := window.current()
-		if window.grid_running {
+		if window.grid_running || window.grid_pending.len > 0 {
 			assert tries > 0
 			after_native_test(fn [baseline, column_version, row, tries] () {
 				verify_quote_insertion(baseline, column_version, row, tries - 1)

@@ -71,13 +71,13 @@ fn (mut app Desktop) update_native_visual_edit(window &DesktopWindow, before str
 	same_editor := chrome.split && window.can_split_visual_edit(app) && app.visual.active == chrome.active
 		&& ui.focused_text_area_id() == app.visual_id()
 	native_caret := same_editor && app.has_current_native_line()
-	// A reflow may change the ruler or inspector even in the same editor.
-	if same_editor && (native_caret || !app.has_paragraph_controls()) {
+	if same_editor {
 		if !native_caret {
 			frame := app.content_frame(ui.bounds())
 			ui.refresh_element(ui.text_view_scroll_id(preview_id), app.document_view(frame, desktop_theme()))
 		}
 		queue_edit_chrome(EditChromeChanges{
+			paragraph_layout: !native_caret && app.has_paragraph_controls()
 			header:  chrome.dirty != app.dirty()
 			footer:  chrome.status != app.footer_status() || chrome.dirty != app.dirty()
 			outline: app.sidebar_visible && app.sidebar_tab == .outline && (chrome.selected != app.selected
@@ -166,7 +166,7 @@ fn same_outline_rows(before []OutlineHeading, after []OutlineHeading) bool {
 }
 
 fn queue_edit_chrome(changes EditChromeChanges) {
-	if !changes.header && !changes.footer && !changes.outline {
+	if !changes.header && !changes.footer && !changes.outline && !changes.paragraph_layout {
 		return
 	}
 	mut window := unsafe { desktop }
@@ -175,6 +175,7 @@ fn queue_edit_chrome(changes EditChromeChanges) {
 		header:  pending.header || changes.header
 		footer:  pending.footer || changes.footer
 		outline: pending.outline || changes.outline
+		paragraph_layout: pending.paragraph_layout || changes.paragraph_layout
 	}
 	if !window.edit_chrome_pending {
 		window.edit_chrome_pending = true
@@ -188,10 +189,10 @@ fn flush_edit_chrome(_ voidptr) {
 	changes := window.edit_chrome
 	window.edit_chrome_pending = false
 	window.edit_chrome = EditChromeChanges{}
-	if !changes.header && !changes.footer && !changes.outline {
+	if !changes.header && !changes.footer && !changes.outline && !changes.paragraph_layout {
 		return
 	}
-	app := window.current()
+	mut app := window.current()
 	if app.mode != .edit || app.id == '' {
 		return
 	}
@@ -206,7 +207,12 @@ fn flush_edit_chrome(_ voidptr) {
 		y := math.max(header_height + 72.0, bounds.height - footer_height)
 		ui.refresh_element('document-footer', app.footer(frame.x, y, frame.width, theme))
 	}
-	if changes.outline && app.sidebar_visible && app.sidebar_tab == .outline {
+	if changes.paragraph_layout && app.ruler_visible() {
+		app.ruler_offset = app.horizontal_offset()
+		ui.refresh_element('layout-ruler', app.layout_ruler(frame, theme))
+	}
+	if app.sidebar_visible && ((changes.outline && app.sidebar_tab == .outline)
+		|| (changes.paragraph_layout && app.sidebar_tab == .properties)) {
 		divider := frame.x + frame.width
 		ui.refresh_element('right-sidebar', app.sidebar(divider, bounds.width - divider,
 			bounds.height - header_height, theme))

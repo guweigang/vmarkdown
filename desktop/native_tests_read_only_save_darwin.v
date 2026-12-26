@@ -102,10 +102,11 @@ $if desktop_ui_test ? {
 		conflict := '文件被另一程序修改。\n'
 		os.write_file(path, conflict) or { panic(err) }
 		C.vmd_test_press_command(handle, c's', 1)
-		assert app.status == .save_failed && read_only_save_view(app) == view
+		assert app.status == .save_failed, app.status_text()
+		assert read_only_save_view(app) == view, 'Save conflict moved the view from ${view} to ${read_only_save_view(app)}'
 		assert C.vmd_test_save_close_shortcut_failure(handle, detail.str, app.title().str)
 		assert window.current().id == id && window.documents.len == 2
-		assert read_only_save_view(app) == view
+		assert read_only_save_view(app) == view, 'Save and Close conflict moved the view from ${view} to ${read_only_save_view(app)}'
 		assert_dirty_tab_state(app, draft)
 		assert (os.read_file(path) or { panic(err) }) == conflict
 		os.write_file(path, saved) or { panic(err) }
@@ -150,13 +151,14 @@ $if desktop_ui_test ? {
 				assert view.scroll > 0
 				path := os.join_path(folder, '另存只读草稿.md')
 				assert C.vmd_test_save_untitled_shortcut(ui.native_window_handle(), unsafe { nil })
-				assert app.path == '' && read_only_save_view(app) == view
+				assert app.path == ''
+				assert read_only_save_view(app) == view, 'Canceling Save As moved the view from ${view} to ${read_only_save_view(app)}'
 				assert_dirty_tab_state(app, draft)
 				assert C.vmd_test_save_untitled_shortcut(ui.native_window_handle(), path.str)
 				after_native_test(fn [draft, path, view] () {
 					app := (unsafe { desktop }).current()
 					assert app.path == path && app.status == .saved && !app.dirty()
-					assert read_only_save_view(app) == view
+					assert read_only_save_view(app) == view, 'Save As moved the view from ${view} to ${read_only_save_view(app)}'
 					assert_dirty_tab_state(app, draft)
 					assert (os.read_file(path) or { panic(err) }) == draft
 					mut doc := (unsafe { desktop }).current()

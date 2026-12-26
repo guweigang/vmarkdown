@@ -626,3 +626,29 @@ static void vmd_set_visual_caret_rows(void *object, const VMDVisualCaretRow *row
         }
     }
 }
+
+
+static void vmd_restore_source_scroll_after_layout(void *editorObject, void *scrollObject, double offset) {
+    NSTextView *editor = editorObject;
+    NSScrollView *scroll = scrollObject;
+    NSWindow *window = editor.window;
+    NSRange selection = editor.selectedRange;
+    // The first AppKit layout after Save As can realign the clip to a line.
+    // Restore the original offset after that layout without requesting another refresh.
+    CFRunLoopObserverRef observer = CFRunLoopObserverCreateWithHandler(NULL,
+        kCFRunLoopBeforeWaiting, false, LONG_MAX, ^(CFRunLoopObserverRef unused, CFRunLoopActivity activity) {
+            if (!window || editor.window != window || scroll.window != window ||
+                editor.hiddenOrHasHiddenAncestor || editor.hasMarkedText ||
+                !NSEqualRanges(editor.selectedRange, selection)) return;
+            [window.contentView layoutSubtreeIfNeeded];
+            NSClipView *clip = scroll.contentView;
+            NSRect bounds = clip.bounds;
+            if (bounds.origin.y == offset) return;
+            bounds.origin.y = offset;
+            [clip scrollToPoint:[clip constrainBoundsRect:bounds].origin];
+            [scroll reflectScrolledClipView:clip];
+        });
+    if (!observer) return;
+    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
+    CFRelease(observer);
+}

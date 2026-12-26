@@ -1412,55 +1412,80 @@ $if desktop_ui_test ? {
 	}
 
 	fn check_wysiwyg() {
+		if !C.vmd_test_window_ready(ui.native_window_handle()) {
+			after_native_test(check_wysiwyg)
+			return
+		}
 		mut window := unsafe { desktop }
 		mut app := window.current()
+		if app.paged { window.page_action('paper:toggle') or { panic(err) } }
+		window.directory.shown = false
+		C.vmd_test_document_size(ui.native_window_handle(), 1060, 790)
 		assert !os.exists(os.join_path(os.dir(app.path), "cat.png"))
 		os.cp(os.join_path(@VMODROOT, 'assets', 'vmarkdown_logo.png'), os.join_path(os.dir(app.path), 'cat.png')) or { panic(err) }
 		app.switch_mode(.edit)
 		fixture := 'Keep \$x\$.\n\n![cat](cat.png)\n\n~~~v\nprintln(0)\n~~~\n\n| A | B |\n| --- | --- |\n| x | y |\n'
 		app.install_object_source(fixture, 0) or { panic(err) }
-		after_native_test(fn [fixture] () {
+		after_native_test(fn [fixture] () { edit_wysiwyg_objects(fixture, 0) })
+	}
+
+	fn edit_wysiwyg_objects(fixture string, step int) {
+		handle := ui.native_window_handle()
+		if !C.vmd_test_window_ready(handle) {
+			after_native_test(fn [fixture, step] () { edit_wysiwyg_objects(fixture, step) })
+			return
+		}
+		mut window := unsafe { desktop }
+		mut app := window.current()
+		mode := [3, 0, 1, 2][step]
+		C.vmd_test_edit_object(mode)
+		if mode == 1 {
+			layout := app.reader_display_layout(app.content_frame(ui.bounds()))
+			images := layout.items.filter(it.kind == .image)
+			assert images.len == 1 && images[0].path.ends_with('cat.png')
+			click_studio_button(image_control_id(images[0]))
+		} else {
+			window.edit_local_object('object:edit') or { panic(err) }
+		}
+		if mode == 3 {
+			assert app.source == fixture
+		}
+		if step < 3 {
+			after_native_test(fn [fixture, step] () { edit_wysiwyg_objects(fixture, step + 1) })
+			return
+		}
+		assert app.source.contains('Keep \$y+1\$.')
+		assert app.source.contains('<center><img src="cat.png" alt="cat" width="280" height="280"></center>'), app.source
+		assert app.source.contains('~~~v\nprintln(42)\n~~~')
+		after_native_test(finish_wysiwyg_objects)
+	}
+
+	fn finish_wysiwyg_objects() {
+		handle := ui.native_window_handle()
+		if !C.vmd_test_window_ready(handle) {
+			after_native_test(finish_wysiwyg_objects)
+			return
+		}
+		C.vmd_test_press_command(handle, c'z', 6)
+		after_native_test(fn () {
 			mut window := unsafe { desktop }
 			mut app := window.current()
-			for mode in [3, 0, 1, 2] {
-				if mode == 1 {
-					layout := app.reader_display_layout(app.content_frame(ui.bounds()))
-					images := layout.items.filter(it.kind == .image)
-					assert images.len == 1 && images[0].path.ends_with('cat.png')
-					C.vmd_test_edit_object(mode)
-					click_studio_button(image_control_id(images[0]))
-				} else {
-					C.vmd_test_edit_object(mode)
-					window.edit_local_object('object:edit') or { panic(err) }
-				}
-				if mode == 3 {
-					assert app.source == fixture
+			assert app.source.contains('println(0)') && app.source.contains('width="280"')
+			frame := app.content_frame(ui.bounds())
+			layout := app.reader_display_layout(frame)
+			for item in layout.items {
+				if item.text.starts_with('Keep') {
+					handle_document_drop(ui.DropEvent{ x: frame.x + reader_inset(frame.width) + item.text_x, y: frame.y + item.frame.y + 3, text: '中文🙂' })
+					break
 				}
 			}
-			assert app.source.contains('Keep \$y+1\$.')
-			assert app.source.contains('<center><img src="cat.png" alt="cat" width="280" height="280"></center>'), app.source
-			assert app.source.contains('~~~v\nprintln(42)\n~~~')
-			C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
-			after_native_test(fn () {
-				mut window := unsafe { desktop }
-				mut app := window.current()
-				assert app.source.contains('println(0)') && app.source.contains('width="280"')
-				frame := app.content_frame(ui.bounds())
-				layout := app.reader_display_layout(frame)
-				for item in layout.items {
-					if item.text.starts_with('Keep') {
-						handle_document_drop(ui.DropEvent{ x: frame.x + reader_inset(frame.width) + item.text_x, y: frame.y + item.frame.y + 3, text: '中文🙂' })
-						break
-					}
-				}
-				assert app.source.starts_with('中文🙂Keep'), app.source
-				ui.text_area_set_selection(app.visual_id(), 0, 4)
-				app.switch_mode(.preview)
-				range := app.rendered_selection() or { panic('missing read selection') }
-				assert app.preview.doc.text[range.start..range.end] == '中文🙂'
-				app.switch_mode(.source)
-				after_native_test(check_wysiwyg_source)
-			})
+			assert app.source.starts_with('中文🙂Keep'), app.source
+			ui.text_area_set_selection(app.visual_id(), 0, 4)
+			app.switch_mode(.preview)
+			range := app.rendered_selection() or { panic('missing read selection') }
+			assert app.preview.doc.text[range.start..range.end] == '中文🙂'
+			app.switch_mode(.source)
+			after_native_test(check_wysiwyg_source)
 		})
 	}
 
@@ -1499,7 +1524,7 @@ $if desktop_ui_test ? {
 		handles = app.resize_controls(app.reader_display_layout(frame), reader_inset(frame.width))
 		columns := handles.filter(it.id.contains(':column:'))
 		assert columns.len == 2, handles.str()
-		assert C.vmd_test_grip_edge_motion(ui.native_window_handle(), columns[0].id.str, 88, 0)
+		assert C.vmd_test_grip_motion(ui.native_window_handle(), columns[0].id.str, 88, 0)
 		assert app.source.contains('--------'), app.source
 		println('PASS: Native image and column drags, Escape, local math preview and RTF paste.')
 		pos := app.source.index('x | y') or { panic('cell') }
@@ -1649,13 +1674,20 @@ $if desktop_ui_test ? {
 		item := layout.items.filter(it.kind == .text && it.text.trim_space() == text)[0] or {
 			panic('Missing fixture run ${text}')
 		}
-		if text == 'Wrap target' {
+		if text == 'Wrap target' {
 			index := visual_navigation_block(app.preview.visual_blocks, item) or { panic('Missing wrapped block') }
 			assert layout.lines[item.line].rendered_start > app.preview.visual_blocks[index].range.start
 		}
 		line := layout.lines[item.line]
 		handle := ui.native_window_handle()
-		scroll := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
+		scroll_id := ui.text_view_scroll_id(preview_id)
+		scroll := ui.scroll_offset(scroll_id)
+		if line.frame.y < scroll || line.frame.y + line.frame.height > scroll + frame.height {
+			ui.scroll_to_rect(scroll_id, item.text_x, line.frame.y, item.advance, line.frame.height)
+			assert ui.scroll_offset(scroll_id) != scroll, 'Could not reveal ${text} before taking a snapshot'
+			after_native_test(fn [text] () { check_native_activation_paint(text) })
+			return
+		}
 		inset := frame.x + reader_inset(frame.width)
 		y := frame.y + line.frame.y - scroll
 		assert C.vmd_test_activation_pixel_changes(handle, &char(text.str), true,
@@ -1688,17 +1720,17 @@ $if desktop_ui_test ? {
 				})
 				return
 			}
-			if text in ['Plain row', 'Wrap target'] {
+			if text in ['Plain row', 'Wrap target'] {
 				editor := native_text_view(app.visual_id()) or { panic('missing visual editor') }
 				baseline := line.baseline - macos.msg_rect(editor, 'frame').y
 				assert C.vmd_test_selection_center(editor, &char(text.str), baseline) <= 1.0
 			}
 			next := match text {
 				'Plain row' { 'First' }
-				'First' { 'Plain baseline workflow with a couple of words.' }
-				'Plain baseline workflow with a couple of words.' { 'Mixed' }
+				'First' { 'Plain baseline workflow.' }
+				'Plain baseline workflow.' { 'Mixed' }
 				'混合中文 workflow 保持文字对齐。' { 'Heading freeze' }
-				'Heading freeze' { 'Wrap target' }
+				'Heading freeze' { 'Wrap target' }
 				else { '' }
 			}
 			if next != '' {
@@ -1712,7 +1744,7 @@ $if desktop_ui_test ? {
 	}
 
 	fn check_native_idle_paint(index int) {
-		rows := ['Plain row', 'Mixed', 'Heading freeze', 'Wrap target', 'return code_idle_probe',
+		rows := ['Plain row', 'Mixed', 'Heading freeze', 'Wrap target', 'return code_idle_probe',
 			'List refresh', 'Quote refresh', 'Body cell']
 		text := rows[index]
 		mut app := (unsafe { desktop }).current()
@@ -2075,13 +2107,21 @@ $if desktop_ui_test ? {
 	}
 
 	fn check_studio_completion_input(editor string, original string, template string, probe string) {
+		handle := C.vmd_studio_window()
+		if !C.vmd_test_window_ready(handle) {
+			after_native_test(fn [editor, original, template, probe] () {
+				check_studio_completion_input(editor, original, template, probe)
+			})
+			return
+		}
 		ui.set_text(editor, probe)
 		prefix := probe.all_before('context.ast.queries.l;') + 'context.ast.queries.l'
 		offset := prefix.runes().len
 		location, _ := ui.code_editor_selection_to_native(probe, ui.TextSelection{offset, offset})
 		ui.text_area_set_selection(editor, location, 0)
 		on_action(editor)
-		C.vmd_test_press_text_key(active_native_window(), c'i', 34, false)
+		assert ui.focused_text_area_id() == editor
+		C.vmd_test_press_text_key(handle, c'i', 34, false)
 		assert ui.text(editor).contains('context.ast.queries.li;')
 		wait_for_studio_completion(original, template)
 	}
@@ -2860,7 +2900,12 @@ $if desktop_ui_test ? {
 
 	fn check_native_edit_chrome() {
 		handle := ui.native_window_handle()
+		if !C.vmd_test_window_ready(handle) {
+			after_native_test(check_native_edit_chrome)
+			return
+		}
 		C.vmd_test_document_width(handle, 1040)
+		(unsafe { desktop }).current().select_sidebar_tab(.outline)
 		after_native_test(begin_native_edit_chrome)
 	}
 
@@ -3286,14 +3331,21 @@ $if desktop_ui_test ? {
 			assert C.vmd_test_insert_text(ui.native_window_handle(), editor,
 				c'# Draft\n\n未保存匹配，匹配')
 			assert app.dirty()
-			C.vmd_test_search_shortcut(ui.native_window_handle())
-			after_native_test(fn () {
-				assert (unsafe { desktop }).search.visible, 'Command-Shift-F did not open the search pane.'
-				assert C.vmd_test_type_search(ui.native_window_handle(), c'匹配')
-				after_native_test(fn () {
-					verify_native_search_hits(80)
-				})
-			})
+			after_native_test(open_native_workspace_search_with_shortcut)
+		})
+	}
+
+	fn open_native_workspace_search_with_shortcut() {
+		handle := ui.native_window_handle()
+		if !C.vmd_test_window_ready(handle) {
+			after_native_test(open_native_workspace_search_with_shortcut)
+			return
+		}
+		C.vmd_test_search_shortcut(handle)
+		after_native_test(fn () {
+			assert (unsafe { desktop }).search.visible, 'Command-Shift-F did not open the search pane.'
+			assert C.vmd_test_type_search(ui.native_window_handle(), c'匹配')
+			after_native_test(fn () { verify_native_search_hits(80) })
 		})
 	}
 
@@ -3840,8 +3892,8 @@ $if desktop_ui_test ? {
 
 	fn check_native_block_keys() {
 		mut app := unsafe { desktop }.current()
-		app.set_source_caret(app.source.len)
 		assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
+		place_native_test_caret(mut app, app.source.len)
 		steps := if os.getenv('VMD_TEST_CASE') == 'heading-tab' {
 			['# Heading\n\n', '# Heading\n\n', '# Heading\n\nBody']
 		} else {
@@ -3889,8 +3941,8 @@ $if desktop_ui_test ? {
 	fn check_native_nested_list() {
 		mut app := unsafe { desktop }.current()
 		assert app.source == '- Parent'
-		app.set_source_caret(app.source.len)
 		assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
+		place_native_test_caret(mut app, app.source.len)
 		after_native_test(fn () {
 			advance_native_nested_list(0, 50)
 		})
@@ -3941,11 +3993,19 @@ $if desktop_ui_test ? {
 	fn check_native_move_list() {
 		mut app := unsafe { desktop }.current()
 		caret := (app.source.index('Move') or { panic('missing list fixture') }) + 2
-		app.set_source_caret(caret)
 		assert C.vmd_test_click_mode(ui.native_window_handle(), c'edit')
+		place_native_test_caret(mut app, caret)
 		after_native_test(fn () {
 			move_native_list(false, 50)
 		})
+	}
+
+	fn place_native_test_caret(mut app Desktop, caret int) {
+		app.set_source_caret(caret)
+		app.prepare_visual_editor()
+		ui.refresh()
+		app.restore_visual_selection()
+		app.reveal_visual_caret()
 	}
 
 	fn move_native_list(outdent bool, retries int) {
