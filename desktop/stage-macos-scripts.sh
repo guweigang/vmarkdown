@@ -30,7 +30,7 @@ quickjs="${VJS_QUICKJS_PATH:-}"
 if [[ -z "$quickjs" ]]; then
   quickjs="$(VJS_QUICKJS_WORK_ROOT="$scratch" bash "$vjsx/scripts/ensure-quickjs.sh")"
 fi
-helper="$app/Contents/MacOS/vmarkdown-script"
+helper="$app/Contents/MacOS/markdocx-script"
 VJS_QUICKJS_PATH="$quickjs" "$compiler" -prod -cc clang -ldflags '-Wl,-dead_strip_dylibs' -d build_quickjs \
   -path "$scratch/modules|@vlib|@vmodules" -o "$helper" "$root/cmd/desktop-script"
 # Ensure the distributed executable has no Homebrew or other local dylibs.
@@ -77,5 +77,5 @@ types="$app/Contents/Resources/plugin-types"
 mkdir -p "$types"
 tar -tzf "$typescript" | awk '/^package\/lib\/lib\.(es[0-9]|esnext|decorators).*\.d\.ts$/' >"$scratch/plugin-lib-files"
 tar -xzf "$typescript" -C "$types" --strip-components=2 -T "$scratch/plugin-lib-files"
-cp "$root/desktop/plugin-sdk/vmarkdown.d.ts" "$types/"
+cp "$root/desktop/plugin-sdk/markdocx.d.ts" "$types/"
 tar -xOzf "$typescript" package/ThirdPartyNoticeText.txt >"$types/ThirdPartyNoticeText.txt"

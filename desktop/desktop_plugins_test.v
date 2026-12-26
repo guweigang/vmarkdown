@@ -3,7 +3,7 @@ module main
 import json2
 
 fn test_plugin_manifest_declares_stable_ids_and_distinct_commands() ! {
-	script := '// vmarkdown-plugin: {"apiVersion":3,"id":"vendor.links","name":"Links","commands":[{"id":"count","name":"Count","reads":["markdown.ast"],"queries":{"links":{"kinds":["link"]}}},{"id":"organize","name":"Organize","writes":["document.edit"]}]}'
+	script := '// markdocx-plugin: {"apiVersion":3,"id":"vendor.links","name":"Links","commands":[{"id":"count","name":"Count","reads":["markdown.ast"],"queries":{"links":{"kinds":["link"]}}},{"id":"organize","name":"Organize","writes":["document.edit"]}]}'
 	manifest := desktop_plugin_manifest(script)!
 	assert manifest.id == 'vendor.links'
 	assert manifest.commands.map(it.id) == ['count', 'organize']
@@ -91,16 +91,16 @@ fn test_plugin_batch_rejects_overlap_and_preserves_document_and_history() ! {
 
 fn test_plugin_run_failure_preserves_source_locations_and_details() {
 	ts := plugin_run_failure('/tmp/Links.ts', 'Organize',
-		'plugin.ts:6: Error: Failed\n    at run (vmarkdown-plugin.js:2:13)')
+		'plugin.ts:6: Error: Failed\n    at run (markdocx-plugin.js:2:13)')
 	assert ts.summary == 'Error: Failed'
 	assert ts.location(ts.file) == '/tmp/Links.ts:6'
 	assert ts.detail.contains('at run')
 	syntax := plugin_run_failure('/tmp/Links.ts', 'Organize', 'Error: plugin.ts:9:4: Type expected.')
 	assert syntax.line == 9 && syntax.summary == 'Type expected.'
 	js := plugin_run_failure('/tmp/Links.js', 'Organize',
-		'Error: Failed\n    at run (vmarkdown-plugin.js:5:10)')
+		'Error: Failed\n    at run (markdocx-plugin.js:5:10)')
 	assert js.location(js.file) == '/tmp/Links.js:5'
 	unmapped := plugin_run_failure('/tmp/Links.ts', 'Organize',
-		'Error: Failed\n    at run (vmarkdown-plugin.js:5:10)')
+		'Error: Failed\n    at run (markdocx-plugin.js:5:10)')
 	assert unmapped.location(unmapped.file) == '/tmp/Links.ts'
 }

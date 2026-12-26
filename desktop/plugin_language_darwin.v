@@ -134,7 +134,7 @@ fn plugin_language_worker() {
 }
 
 fn start_plugin_language_process() !&os.Process {
-	helper := os.join_path(os.dir(os.executable()), 'vmarkdown-script')
+	helper := os.join_path(os.dir(os.executable()), 'markdocx-script')
 	if !os.is_file(helper) {
 		return error('The vjsx helper is missing from the application bundle.')
 	}

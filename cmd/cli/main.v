@@ -239,27 +239,27 @@ fn main() {
 }
 
 fn usage() string {
-	return 'vmarkdown ${cli_version}
+	return 'markdocx ${cli_version}
 
-vmarkdown commands:
-  vmarkdown preview <file.md>
-  vmarkdown terminal <file.md>
-  vmarkdown markdown <file.md>
-  vmarkdown html <file.md>
-  vmarkdown ast <file.md>
-  vmarkdown lint <file.md> [--json] [--fix]
-  vmarkdown mermaid <file.mmd> [--width N]
-  vmarkdown mermaid diff <before.mmd> <after.mmd>
-  vmarkdown mermaid diff-preview <before.mmd> <after.mmd>
-  vmarkdown mermaid-preview <file.mmd>
-  vmarkdown mermaid-diff <before.mmd> <after.mmd>
-  vmarkdown diagrams-demo
-  vmarkdown diagram <tree|dependency|call|org|timeline|pipeline|state> [input.json] [--width N]
-  vmarkdown diagram preview <tree|dependency|call|org|timeline|pipeline|state> [input.json] [--width N]
-  vmarkdown diagram diff <tree|dependency|call|org|timeline|pipeline|state> <before.json> <after.json>
-  vmarkdown diagram diff-preview <tree|dependency|call|org|timeline|pipeline|state> <before.json> <after.json>
-  vmarkdown diagram schema <all|tree|dependency|call|org|timeline|pipeline|state>
-  vmarkdown diagram validate <tree|dependency|call|org|timeline|pipeline|state> <input.json>
+markdocx commands:
+  markdocx preview <file.md>
+  markdocx terminal <file.md>
+  markdocx markdown <file.md>
+  markdocx html <file.md>
+  markdocx ast <file.md>
+  markdocx lint <file.md> [--json] [--fix]
+  markdocx mermaid <file.mmd> [--width N]
+  markdocx mermaid diff <before.mmd> <after.mmd>
+  markdocx mermaid diff-preview <before.mmd> <after.mmd>
+  markdocx mermaid-preview <file.mmd>
+  markdocx mermaid-diff <before.mmd> <after.mmd>
+  markdocx diagrams-demo
+  markdocx diagram <tree|dependency|call|org|timeline|pipeline|state> [input.json] [--width N]
+  markdocx diagram preview <tree|dependency|call|org|timeline|pipeline|state> [input.json] [--width N]
+  markdocx diagram diff <tree|dependency|call|org|timeline|pipeline|state> <before.json> <after.json>
+  markdocx diagram diff-preview <tree|dependency|call|org|timeline|pipeline|state> <before.json> <after.json>
+  markdocx diagram schema <all|tree|dependency|call|org|timeline|pipeline|state>
+  markdocx diagram validate <tree|dependency|call|org|timeline|pipeline|state> <input.json>
 
 options:
 	  --encoding <auto|utf-8|gbk|gb18030|utf-16le|utf-16be|utf-32le|utf-32be>
@@ -272,7 +272,7 @@ options:
   --preserve-blank-lines, --spoilers
                           enable blank-line preservation or spoilers
   -h, --help     show this help text
-  -v, --version  show the vmarkdown version'
+  -v, --version  show the markdocx version'
 }
 
 struct LintCliOptions {
@@ -406,7 +406,7 @@ fn markdown_cli_options(options []string, allow_extensions bool) !(string, vmark
 }
 
 fn version_text() string {
-	return 'vmarkdown ${cli_version}\n'
+	return 'markdocx ${cli_version}\n'
 }
 
 fn build_diagrams_demo() string {

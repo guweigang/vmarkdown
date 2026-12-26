@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Archive)
+﻿param([Parameter(Mandatory)][string]$Archive)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -59,7 +59,7 @@ New-Item -Path $scratch -ItemType Directory | Out-Null
 $process = $null
 try {
     Expand-Archive -LiteralPath $Archive -DestinationPath $scratch
-    $binary = Join-Path $scratch 'VMarkdown-Desktop-windows-x64/VMarkdown-Desktop.exe'
+    $binary = Join-Path $scratch 'MarkDocX-windows-x64/MarkDocX.exe'
     $fixture = Join-Path $scratch 'native-中文.md'
     $original = "# 中文🙂 heading`r`n`r`n| Left | Right |`r`n| --- | --- |`r`n| one | cell |`r`n"
     [IO.File]::WriteAllText($fixture, $original, [Text.UTF8Encoding]::new($false))

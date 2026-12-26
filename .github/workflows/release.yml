@@ -52,27 +52,27 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            artifact: vmarkdown-linux-x64
-            binary: vmarkdown
-            archive: vmarkdown-linux-x64.tar.gz
+            artifact: markdocx-linux-x64
+            binary: markdocx
+            archive: markdocx-linux-x64.tar.gz
             shell: bash
             v_cc: clang
           - os: ubuntu-24.04-arm
-            artifact: vmarkdown-linux-arm64
-            binary: vmarkdown
-            archive: vmarkdown-linux-arm64.tar.gz
+            artifact: markdocx-linux-arm64
+            binary: markdocx
+            archive: markdocx-linux-arm64.tar.gz
             shell: bash
             v_cc: clang
           - os: macos-26-intel
-            artifact: vmarkdown-darwin-x64
-            binary: vmarkdown
-            archive: vmarkdown-darwin-x64.tar.gz
+            artifact: markdocx-darwin-x64
+            binary: markdocx
+            archive: markdocx-darwin-x64.tar.gz
             shell: bash
             v_cc: clang
           - os: windows-latest
-            artifact: vmarkdown-windows-x64
-            binary: vmarkdown.exe
-            archive: vmarkdown-windows-x64.zip
+            artifact: markdocx-windows-x64
+            binary: markdocx.exe
+            archive: markdocx-windows-x64.zip
             shell: powershell
             v_cc: msvc
 
@@ -141,7 +141,7 @@ jobs:
         shell: bash
         run: |
           ./dist/${{ matrix.binary }} diagram validate org examples/diagrams/org.json
-          ./dist/${{ matrix.binary }} ast README.md > /tmp/vmarkdown-ast.txt
+          ./dist/${{ matrix.binary }} ast README.md > /tmp/markdocx-ast.txt
 
       - name: Test preview editor in a real PTY
         if: matrix.shell == 'bash'
@@ -153,7 +153,7 @@ jobs:
         shell: powershell
         run: |
           .\dist\${{ matrix.binary }} diagram validate org examples\diagrams\org.json
-          .\dist\${{ matrix.binary }} ast README.md | Out-File -FilePath "$env:RUNNER_TEMP\vmarkdown-ast.txt" -Encoding utf8
+          .\dist\${{ matrix.binary }} ast README.md | Out-File -FilePath "$env:RUNNER_TEMP\markdocx-ast.txt" -Encoding utf8
 
       - name: Package Unix archive
         if: matrix.shell == 'bash'
@@ -181,7 +181,7 @@ jobs:
           if-no-files-found: error
 
   desktop:
-    name: Build VMarkdown-Desktop for macOS ${{ matrix.arch }}
+    name: Build MarkDocX for macOS ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -211,23 +211,23 @@ jobs:
 
       - name: Run native desktop regressions
         run: bash desktop/test-macos.sh v .ci-deps/ui
-      - name: Package VMarkdown-Desktop
+      - name: Package MarkDocX
         shell: bash
         run: |
           set -euo pipefail
-          app="$RUNNER_TEMP/VMarkdown-Desktop.app"
+          app="$RUNNER_TEMP/MarkDocX.app"
           bash desktop/build-macos.sh v .ci-deps/ui "$app"
-          ditto -c -k --keepParent "$app" "VMarkdown-Desktop-macos-${{ matrix.arch }}.zip"
+          ditto -c -k --keepParent "$app" "MarkDocX-macos-${{ matrix.arch }}.zip"
           unpacked="$(mktemp -d)"
-          ditto -x -k "VMarkdown-Desktop-macos-${{ matrix.arch }}.zip" "$unpacked"
-          packaged="$unpacked/VMarkdown-Desktop.app"
+          ditto -x -k "MarkDocX-macos-${{ matrix.arch }}.zip" "$unpacked"
+          packaged="$unpacked/MarkDocX.app"
           codesign --verify --deep --strict "$packaged"
-          test -x "$packaged/Contents/MacOS/vmarkdown-semantic"
+          test -x "$packaged/Contents/MacOS/markdocx-semantic"
           test -z "$(find "$packaged" -iname '*.gguf' -print -quit)"
       - uses: actions/upload-artifact@v4
         with:
-          name: VMarkdown-Desktop-macos-${{ matrix.arch }}
-          path: VMarkdown-Desktop-macos-${{ matrix.arch }}.zip
+          name: MarkDocX-macos-${{ matrix.arch }}
+          path: MarkDocX-macos-${{ matrix.arch }}.zip
           if-no-files-found: error
       # Use the same Apple Silicon runner and V toolchain for both deliverables.
       - name: Build and test the Apple Silicon CLI
@@ -238,19 +238,19 @@ jobs:
           v fmt -verify src cmd examples tests/public_api_contract_test.v
           v test src
           v test tests/public_api_contract_test.v
-          mkdir -p release/vmarkdown-darwin-arm64
-          binary=release/vmarkdown-darwin-arm64/vmarkdown
+          mkdir -p release/markdocx-darwin-arm64
+          binary=release/markdocx-darwin-arm64/markdocx
           v -prod -cc clang -o "$binary" cmd/cli
           "$binary" diagram validate org examples/diagrams/org.json
-          "$binary" ast README.md > /tmp/vmarkdown-ast.txt
+          "$binary" ast README.md > /tmp/markdocx-ast.txt
           tests/e2e/preview_editor_pty_test.sh "$binary"
-          cp README.md CHANGELOG.md ROADMAP.md BINARY_FORMAT.md LICENSE THIRD_PARTY_NOTICES.md release/vmarkdown-darwin-arm64/
-          tar -C release -czf vmarkdown-darwin-arm64.tar.gz vmarkdown-darwin-arm64
+          cp README.md CHANGELOG.md ROADMAP.md BINARY_FORMAT.md LICENSE THIRD_PARTY_NOTICES.md release/markdocx-darwin-arm64/
+          tar -C release -czf markdocx-darwin-arm64.tar.gz markdocx-darwin-arm64
       - uses: actions/upload-artifact@v4
         if: matrix.arch == 'arm64'
         with:
-          name: vmarkdown-darwin-arm64
-          path: vmarkdown-darwin-arm64.tar.gz
+          name: markdocx-darwin-arm64
+          path: markdocx-darwin-arm64.tar.gz
           if-no-files-found: error
 
   publish:
@@ -274,20 +274,20 @@ jobs:
           name: ${{ needs.metadata.outputs.tag }}
           target_commitish: ${{ github.sha }}
           body: |
-            vmarkdown ${{ needs.metadata.outputs.version }}
+            MarkDocX ${{ needs.metadata.outputs.version }} (https://markdocx.app)
 
             See CHANGELOG.md in the source tree and release archives for the user-facing changes.
 
-            **VMarkdown-Desktop is available for macOS 15.0 or later.**
+            **MarkDocX is available for macOS 15.0 or later.**
 
-            - Apple Silicon (M-series) — `VMarkdown-Desktop-macos-arm64.zip`
-            - Intel — `VMarkdown-Desktop-macos-x64.zip`
+            - Apple Silicon (M-series) — `MarkDocX-macos-arm64.zip`
+            - Intel — `MarkDocX-macos-x64.zip`
 
             Both Desktop packages include the local semantic search helper. Download an EmbeddingGemma GGUF model separately and select it under **Settings → Semantic Search**.
 
             Built from GitHub Actions run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           files: |
             release-artifacts/**/*.tar.gz
-            release-artifacts/**/vmarkdown-windows-x64.zip
-            release-artifacts/**/VMarkdown-Desktop-macos-*.zip
+            release-artifacts/**/markdocx-windows-x64.zip
+            release-artifacts/**/MarkDocX-macos-*.zip
           fail_on_unmatched_files: true

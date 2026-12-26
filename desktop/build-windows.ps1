@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)][string]$Compiler,
     [Parameter(Mandatory)][string]$UiDirectory,
     [Parameter(Mandatory)][string]$OutputDirectory,
@@ -19,14 +19,14 @@ $versionMatch = [regex]::Match((Get-Content "$root/v.mod" -Raw), "(?m)^\s*versio
 if (!$versionMatch.Success) { throw 'Could not read the desktop version from v.mod.' }
 $version = $versionMatch.Groups[1].Value
 $versionNumbers = $version.Replace('.', ',') + ',0'
-$name = 'VMarkdown-Desktop-windows-x64'
+$name = 'MarkDocX-windows-x64'
 New-Item -ItemType Directory -Force $OutputDirectory | Out-Null
 $output = (Resolve-Path -LiteralPath $OutputDirectory).Path
-$scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmarkdown-" + [guid]::NewGuid())
+$scratch = Join-Path ([IO.Path]::GetTempPath()) ("markdocx-" + [guid]::NewGuid())
 $modules = Join-Path $scratch 'modules'
 $module = Join-Path $modules 'ui'
 $stage = Join-Path $scratch $name
-$binary = Join-Path $stage 'VMarkdown-Desktop.exe'
+$binary = Join-Path $stage 'MarkDocX.exe'
 $archive = Join-Path $output "$name.zip"
 New-Item -ItemType Directory $module, $stage -Force | Out-Null
 Push-Location $root
@@ -135,11 +135,11 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "VMarkdown Desktop"
+            VALUE "FileDescription", "MarkDocX"
             VALUE "FileVersion", "$version"
-            VALUE "InternalName", "VMarkdown-Desktop"
-            VALUE "OriginalFilename", "VMarkdown-Desktop.exe"
-            VALUE "ProductName", "VMarkdown"
+            VALUE "InternalName", "MarkDocX"
+            VALUE "OriginalFilename", "MarkDocX.exe"
+            VALUE "ProductName", "MarkDocX"
             VALUE "ProductVersion", "$version"
         END
     END
@@ -148,16 +148,16 @@ BEGIN
         VALUE "Translation", 0x409, 1200
     END
 END
-"@ | Set-Content "$scratch/vmarkdown.rc" -Encoding ascii
+"@ | Set-Content "$scratch/markdocx.rc" -Encoding ascii
     Push-Location $scratch
     try {
-        & rc /nologo /fo vmarkdown.res vmarkdown.rc
+        & rc /nologo /fo markdocx.res markdocx.rc
         if ($LASTEXITCODE -ne 0) { throw 'Could not compile the Windows icon and version metadata.' }
     } finally {
         Pop-Location
     }
 
-    $resource = '"' + "$scratch/vmarkdown.res" + '"'
+    $resource = '"' + "$scratch/markdocx.res" + '"'
     & $v -prod -cc msvc -cflags $sdkFlags -ldflags $resource -subsystem console `
         @nativeFlags -path "$modules|@vlib|@vmodules" -o $binary desktop
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $binary)) { throw 'Desktop compilation failed.' }
@@ -220,20 +220,20 @@ END
         desktop/mermaid/index.html, desktop/mermaid/render.js -Destination "$stage/mermaid"
     Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, CHANGELOG.md, assets/vmarkdown_logo.png -Destination $stage
     @"
-VMarkdown Desktop $version for Windows x64
+MarkDocX $version for Windows x64
 
-Extract the complete archive, then open VMarkdown-Desktop.exe.
+Extract the complete archive, then open MarkDocX.exe.
 You can also pass a Markdown file path to the executable.
 Mermaid diagrams use the installed Microsoft Edge browser for background rendering.
 "@ | Set-Content "$stage/README-Windows.txt" -Encoding utf8
 
     if ($NativeDocument) {
-        Add-Content "$stage/README-Windows.txt" 'Double-click VMarkdown-Desktop.exe to open this experimental build with Scintilla Source and RichEdit Read/Edit. Documents that need unsupported features open in the established view.'
+        Add-Content "$stage/README-Windows.txt" 'Double-click MarkDocX.exe to open this experimental build with Scintilla Source and RichEdit Read/Edit. Documents that need unsupported features open in the established view.'
     }
     Compress-Archive -Path $stage -DestinationPath $archive -Force
     Expand-Archive -LiteralPath $archive -DestinationPath "$scratch/extracted"
     $unpacked = Join-Path "$scratch/extracted" $name
-    $packagedExe = Join-Path $unpacked 'VMarkdown-Desktop.exe'
+    $packagedExe = Join-Path $unpacked 'MarkDocX.exe'
     & "$unpacked/rg.exe" --version
     if ($LASTEXITCODE -ne 0) { throw 'Packaged ripgrep could not start.' }
     $fixture = Join-Path $scratch 'Windows smoke 測試.md'

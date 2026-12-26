@@ -17,9 +17,9 @@ if [[ "$compiler" == */* ]]; then
   compiler="$(cd "$(dirname "$compiler")" && pwd)/$(basename "$compiler")"
 fi
 
-semantic_helper="${VMARKDOWN_SEMANTIC_HELPER:-}"
-semantic_model="${VMARKDOWN_SEMANTIC_MODEL:-}"
-unset VMARKDOWN_SEMANTIC_HELPER VMARKDOWN_SEMANTIC_MODEL
+semantic_helper="${MARKDOCX_SEMANTIC_HELPER:-}"
+semantic_model="${MARKDOCX_SEMANTIC_MODEL:-}"
+unset MARKDOCX_SEMANTIC_HELPER MARKDOCX_SEMANTIC_MODEL
 
 cd "$root"
 scratch="$(mktemp -d /tmp/vmd-desktop-ui.XXXXXX)"
@@ -36,7 +36,7 @@ mkdir -p "$app/Contents/Resources"
 cp assets/vmarkdown_logo.png "$app/Contents/Resources/"
 executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
 binary="$app/Contents/MacOS/$executable"
-/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier org.vmarkdown.welcome-open-test' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier app.markdocx.welcome-open-test' "$app/Contents/Info.plist"
 fixture="$scratch/documents/Welcome Open Check.md"
 printf '# Welcome Open Check\n\nThe native file picker opened this Markdown document.\n' > "$fixture"
 "$compiler" -cc clang -d desktop_ui_test -path "$module_path" -o "$binary" desktop
@@ -225,7 +225,7 @@ if [[ -n "$semantic_helper" && -n "$semantic_model" ]]; then
   moved_model="$scratch/model/Relocated EmbeddingGemma.gguf"
   ln "$semantic_model" "$model" 2>/dev/null || cp "$semantic_model" "$model"
   ln "$model" "$moved_model"
-  VMARKDOWN_SEMANTIC_HELPER="$semantic_helper" VMARKDOWN_SEMANTIC_DIR="$scratch/semantic-index" \
+  MARKDOCX_SEMANTIC_HELPER="$semantic_helper" MARKDOCX_SEMANTIC_DIR="$scratch/semantic-index" \
     VMD_TEST_MODEL_PICKER="$model" VMD_TEST_MOVED_MODEL="$moved_model" VMD_TEST_CASE=workspace-semantic \
     run_native_test 100 "$semantic_root" "$semantic_root/资料/光缆.md"
   database=("$scratch"/semantic-index/*.sqlite)

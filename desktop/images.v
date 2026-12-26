@@ -227,7 +227,7 @@ fn download_preview_image(url string) !string {
 		|| response.body.len > max_remote_image_bytes {
 		return error('Could not download image')
 	}
-	dir := os.join_path(os.user_cache_dir()!, 'VMD', 'Markdown Images')
+	dir := os.join_path(os.user_cache_dir()!, 'MarkDocX', 'Markdown Images')
 	os.mkdir_all(dir)!
 	path := os.join_path(dir, sha256.hexhash(url))
 	temporary := path + '.' + rand.uuid_v4()

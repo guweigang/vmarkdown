@@ -15,7 +15,7 @@ static LRESULT CALLBACK probe_proc(HWND window, UINT message, WPARAM wparam, LPA
 
 int main(void) {
 	HINSTANCE instance = GetModuleHandleW(NULL);
-	const wchar_t *name = L"VMarkdownRenderProbe";
+	const wchar_t *name = L"MarkDocXRenderProbe";
 	WNDCLASSW probe = {0};
 	probe.lpfnWndProc = probe_proc;
 	probe.hInstance = instance;

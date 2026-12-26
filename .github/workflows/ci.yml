@@ -38,16 +38,16 @@ jobs:
         run: v run bench/roundtrip.v
 
       - name: Build CLI
-        run: v -o /tmp/vmarkdown cmd/cli
+        run: v -o /tmp/markdocx cmd/cli
 
       - name: Smoke CLI
-        run: /tmp/vmarkdown ast README.md > /tmp/vmarkdown-ast.txt
+        run: /tmp/markdocx ast README.md > /tmp/markdocx-ast.txt
 
       - name: Test terminal preview in a real PTY
         run: |
           sudo apt-get update
           sudo apt-get install -y expect
-          tests/e2e/preview_editor_pty_test.sh /tmp/vmarkdown
+          tests/e2e/preview_editor_pty_test.sh /tmp/markdocx
 
   desktop-macos:
     name: macOS desktop regressions (${{ matrix.arch }})
@@ -116,8 +116,8 @@ jobs:
           v test src
           v test tests/public_api_contract_test.v
           v run bench/roundtrip.v
-          v -o /tmp/vmarkdown cmd/cli
-          /tmp/vmarkdown ast README.md > /tmp/vmarkdown-ast.txt
+          v -o /tmp/markdocx cmd/cli
+          /tmp/markdocx ast README.md > /tmp/markdocx-ast.txt
 
       - name: Report latest V incompatibility
         if: always() && (steps.latest_setup.outcome == 'failure' || steps.compatibility.outcome == 'failure')

@@ -45,7 +45,7 @@ static bool vmd_test_open_about(bool english) {
     NSMenu *bar = NSApp.mainMenu;
     if (bar.numberOfItems == 0) return false;
     NSMenu *appMenu = [bar itemAtIndex:0].submenu;
-    NSMenuItem *item = [appMenu itemWithTitle:english ? @"About VMarkdown" : @"关于 VMarkdown"];
+    NSMenuItem *item = [appMenu itemWithTitle:english ? @"About MarkDocX" : @"关于 MarkDocX"];
     if (!item || !item.enabled || [appMenu indexOfItem:item] != 0) return false;
     [appMenu performActionForItemAtIndex:0];
     return true;
@@ -65,7 +65,7 @@ static bool vmd_test_about_contents(void *handle, const char *version, const cha
     NSTextField *powered = (NSTextField *)vmd_test_view(page, @"about-powered");
     NSTextField *copyright = (NSTextField *)vmd_test_view(page, @"about-copyright");
     BOOL valid = [logo isKindOfClass:NSImageView.class] && logo.image.isValid
-        && [product.stringValue isEqualToString:@"VMarkdown"]
+        && [product.stringValue isEqualToString:@"MarkDocX"]
         && [build.stringValue isEqualToString:[NSString stringWithUTF8String:version]]
         && (*date ? [release.stringValue isEqualToString:[NSString stringWithUTF8String:date]] : release == nil)
         && [powered.stringValue isEqualToString:@"Powered by vlang & ui"]
@@ -98,8 +98,8 @@ static bool vmd_test_browser_destination(NSString *expected, void (^action)(void
 static bool vmd_test_download_cli(bool english) {
     NSMenu *bar = NSApp.mainMenu;
     NSMenu *application = [bar itemAtIndex:0].submenu;
-    NSString *title = english ? @"Download VMarkdown CLI…" : @"下载 VMarkdown CLI…";
-    NSString *otherTitle = english ? @"下载 VMarkdown CLI…" : @"Download VMarkdown CLI…";
+    NSString *title = english ? @"Download MarkDocX CLI…" : @"下载 MarkDocX CLI…";
+    NSString *otherTitle = english ? @"下载 MarkDocX CLI…" : @"Download MarkDocX CLI…";
     NSMenuItem *item = [application itemWithTitle:title];
     NSMenu *help = vmd_test_menu(english ? @"Help" : @"帮助");
     if (!item.enabled || [application itemWithTitle:otherTitle] || [help itemWithTitle:title]) return false;

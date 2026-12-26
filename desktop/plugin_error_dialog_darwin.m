@@ -1,6 +1,6 @@
 #import <AppKit/AppKit.h>
 
-static NSString *const VMDPluginErrorSourceLink = @"vmarkdown-plugin-source";
+static NSString *const VMDPluginErrorSourceLink = @"markdocx-plugin-source";
 
 @interface VMDPluginErrorLinkHandler : NSObject <NSTextViewDelegate>
 @end

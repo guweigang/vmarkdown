@@ -19,7 +19,7 @@ struct DesktopPluginPatch {
 	text  string @[required]
 }
 
-const desktop_plugin_manifest_prefix = '// vmarkdown-plugin:'
+const desktop_plugin_manifest_prefix = '// markdocx-plugin:'
 const desktop_plugin_read_capabilities = ['document.text', 'document.selection', 'markdown.ast']
 const desktop_plugin_write_capabilities = ['document.edit']
 
@@ -93,7 +93,7 @@ fn desktop_plugin_manifest(script string) !DesktopPluginManifest {
 	declaration := header.all_after(desktop_plugin_manifest_prefix)
 	version := json2.decode[map[string]json2.Any](declaration, strict: true)!
 	if (version['apiVersion'] or { json2.Any(0) }).int() != 3 {
-		return error('Unsupported VMarkdown plugin API version.')
+		return error('Unsupported MarkDocX plugin API version.')
 	}
 	manifest := json2.decode[DesktopPluginManifest](declaration, strict: true)!
 	if !valid_desktop_plugin_id(manifest.id) || manifest.name.trim_space() == '' || manifest.commands.len == 0 {
@@ -454,8 +454,8 @@ fn plugin_run_failure(file string, command string, message string) PluginRunFail
 	} else {
 		for frame in message.all_after('\n').split('\n') {
 			stack := frame.trim_space()
-			if stack.starts_with('at ') && stack.contains('vmarkdown-plugin.js:') {
-				position := stack.all_after('vmarkdown-plugin.js:')
+			if stack.starts_with('at ') && stack.contains('markdocx-plugin.js:') {
+				position := stack.all_after('markdocx-plugin.js:')
 				field := position.split_any(':) ')[0] or { continue }
 				line = field.int()
 				if line > 0 { break }

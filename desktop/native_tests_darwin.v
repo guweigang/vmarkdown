@@ -531,7 +531,7 @@ $if desktop_ui_test ? {
 		renamed_script := os.join_path(os.dir(fixture_dir), 'renamed-link-tool.ts')
 		os.cp(os.join_path(examples, '链接工具.ts'), renamed_script) or { panic(err) }
 		install_desktop_plugin(renamed_script) or { panic(err) }
-		assert os.is_file(os.join_path(fixture_dir, 'org.vmarkdown.links.ts'))
+		assert os.is_file(os.join_path(fixture_dir, 'app.markdocx.links.ts'))
 		legacy_path := os.join_path(fixture_dir, 'legacy-fixture.js')
 		os.write_file(legacy_path, 'function run() { return { start: 0, end: 0, text: "Unexpected edit" }; }') or { panic(err) }
 		window.local_plugins = desktop_plugin_files()
@@ -543,8 +543,8 @@ $if desktop_ui_test ? {
 		links := items.filter(it.title == '链接工具')
 		assert links.len == 1
 		assert links[0].items.map(it.id) == [
-			'plugin:run:org.vmarkdown.links:count',
-			'plugin:run:org.vmarkdown.links:organize',
+			'plugin:run:app.markdocx.links:count',
+			'plugin:run:app.markdocx.links:organize',
 		]
 		check_native_declared_plugin(original)
 	}
@@ -663,7 +663,7 @@ $if desktop_ui_test ? {
 		window := unsafe { desktop }
 		assert window.plugin_studio.open
 		template := window.plugin_studio.text
-		assert template.contains('VMarkdown.AstContext')
+		assert template.contains('MarkDocX.AstContext')
 		probe := template.replace_once('  const {', '  context.ast.queries.l;\n  const {')
 		editor := ui.code_editor_text_id(plugin_studio_editor)
 		ui.set_text(editor, probe)
@@ -802,7 +802,7 @@ $if desktop_ui_test ? {
 		mut window := unsafe { desktop }
 		root := desktop_plugin_directory()
 		path := os.join_path(root, 'failure-fixture.ts')
-		os.write_file(path, '// vmarkdown-plugin: {"apiVersion":3,"id":"vmd.failure","name":"Failure fixture","commands":[{"id":"fail","name":"Force plugin error"}]}\ntype Command = string;\nfunction run(command: Command) {\n  throw new Error("installed failure");\n}\n') or { panic(err) }
+		os.write_file(path, '// markdocx-plugin: {"apiVersion":3,"id":"vmd.failure","name":"Failure fixture","commands":[{"id":"fail","name":"Force plugin error"}]}\ntype Command = string;\nfunction run(command: Command) {\n  throw new Error("installed failure");\n}\n') or { panic(err) }
 		window.local_plugins = desktop_plugin_files()
 		window.install_menus()
 		assert C.vmd_test_run_plugin(c'Force plugin error')

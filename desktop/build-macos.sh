@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -ne 3 ]]; then
-  printf 'Usage: %s /path/to/v /path/to/ui /path/to/VMarkdown-Desktop.app\n' "$0" >&2
+  printf 'Usage: %s /path/to/v /path/to/ui /path/to/MarkDocX.app\n' "$0" >&2
   exit 2
 fi
 

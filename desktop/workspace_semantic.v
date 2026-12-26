@@ -89,17 +89,17 @@ fn (mut session WorkspaceSemanticSession) close() {
 }
 
 fn workspace_semantic_directory() !string {
-	if path := os.getenv_opt('VMARKDOWN_SEMANTIC_DIR') {
+	if path := os.getenv_opt('MARKDOCX_SEMANTIC_DIR') {
 		return os.real_path(path)
 	}
-	return os.join_path(os.user_cache_dir()!, 'VMarkdown', 'semantic')
+	return os.join_path(os.user_cache_dir()!, 'MarkDocX', 'semantic')
 }
 
 fn workspace_semantic_helper(directory string) string {
-	if path := os.getenv_opt('VMARKDOWN_SEMANTIC_HELPER') {
+	if path := os.getenv_opt('MARKDOCX_SEMANTIC_HELPER') {
 		return os.real_path(path)
 	}
-	name := $if windows { 'vmarkdown-semantic.exe' } $else { 'vmarkdown-semantic' }
+	name := $if windows { 'markdocx-semantic.exe' } $else { 'markdocx-semantic' }
 	bundled := os.join_path(os.dir(os.executable()), name)
 	return if os.is_file(bundled) { bundled } else { os.join_path(directory, name) }
 }
@@ -108,7 +108,7 @@ fn workspace_semantic_model(directory string) string {
 	if path := os.read_file(os.join_path(directory, 'model-path')) {
 		return path
 	}
-	if path := os.getenv_opt('VMARKDOWN_SEMANTIC_MODEL') {
+	if path := os.getenv_opt('MARKDOCX_SEMANTIC_MODEL') {
 		return os.real_path(path)
 	}
 	return os.join_path(directory, 'model.gguf')

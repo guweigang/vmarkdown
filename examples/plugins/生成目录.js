@@ -1,8 +1,8 @@
-// vmarkdown-plugin: {"apiVersion":3,"id":"org.vmarkdown.outline","name":"目录工具","commands":[{"id":"generate","name":"生成目录","reads":["document.text","markdown.ast"],"writes":["document.edit"],"queries":{"headings":{"kinds":["heading"]}}}]}
+// markdocx-plugin: {"apiVersion":3,"id":"app.markdocx.outline","name":"目录工具","commands":[{"id":"generate","name":"生成目录","reads":["document.text","markdown.ast"],"writes":["document.edit"],"queries":{"headings":{"kinds":["heading"]}}}]}
 function run(command, { source, ast, snapshot }) {
   const headings = ast.queries.headings.filter(node => node.attributes?.anchor);
-  const startMarker = '[//]: # (vmarkdown-toc-start)';
-  const endMarker = '[//]: # (vmarkdown-toc-end)';
+  const startMarker = '[//]: # (markdocx-toc-start)';
+  const endMarker = '[//]: # (markdocx-toc-end)';
   const eol = source.includes('\r\n') ? '\r\n' : '\n';
   const frontMatter = source.match(/^---\r?\n(?=[\w-]+:)[\s\S]*?\r?\n(?:---|\.\.\.)\r?\n/);
   const prefix = frontMatter?.[0] || '';

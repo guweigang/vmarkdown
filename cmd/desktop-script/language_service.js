@@ -25,7 +25,7 @@
     };
     const service = ts.createLanguageService({
         getCompilationSettings: () => options,
-        getScriptFileNames: () => [file, '/vmarkdown.d.ts'],
+        getScriptFileNames: () => [file, '/markdocx.d.ts'],
         getScriptVersion: (name) => name === file ? String(version) : '0',
         getScriptSnapshot: (name) => {
             const text = read(name);

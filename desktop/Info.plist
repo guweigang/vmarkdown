@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>VMarkdown-Desktop</string>
-<key>CFBundleIdentifier</key><string>org.vmarkdown.prototype</string>
-<key>CFBundleName</key><string>VMarkdown</string>
-<key>CFBundleDisplayName</key><string>VMarkdown</string>
+<key>CFBundleExecutable</key><string>MarkDocX</string>
+<key>CFBundleIdentifier</key><string>app.markdocx.desktop</string>
+<key>CFBundleName</key><string>MarkDocX</string>
+<key>CFBundleDisplayName</key><string>MarkDocX</string>
 <key>CFBundleIconFile</key><string>VMD.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSHighResolutionCapable</key><true/>

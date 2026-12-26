@@ -5,7 +5,7 @@ import ui
 import vmarkdown
 
 const desktop = &DesktopWindow{}
-const app_name = 'VMarkdown'
+const app_name = 'MarkDocX'
 const preview_id = 'document'
 
 fn main() {
