@@ -59,14 +59,21 @@ static bool vmd_test_about_contents(void *handle, const char *version, const cha
         return false;
     }
     NSImageView *logo = (NSImageView *)vmd_test_view(page, @"about-logo");
-    NSButton *back = (NSButton *)vmd_test_view(page, @"about-back");
+    NSView *back = vmd_test_view(page, @"about-back");
+    NSImageView *backArrow = nil;
+    NSTextField *backLabel = nil;
+    for (NSView *child in back.subviews) {
+        if ([child isKindOfClass:NSImageView.class]) backArrow = (NSImageView *)child;
+        if ([child isKindOfClass:NSTextField.class]) backLabel = (NSTextField *)child;
+    }
     NSTextField *product = (NSTextField *)vmd_test_view(page, @"about-wordmark");
     NSTextField *build = (NSTextField *)vmd_test_view(page, @"about-version");
     NSTextField *release = (NSTextField *)vmd_test_view(page, @"about-release");
     NSTextField *powered = (NSTextField *)vmd_test_view(page, @"about-powered");
     NSTextField *copyright = (NSTextField *)vmd_test_view(page, @"about-copyright");
     BOOL valid = [logo isKindOfClass:NSImageView.class] && logo.image.isValid
-        && [back isKindOfClass:NSButton.class] && back.image.isValid && back.imagePosition == NSImageLeft
+        && backArrow.image.isValid && backLabel.stringValue.length
+        && NSMaxX(backArrow.frame) <= NSMinX(backLabel.frame)
         && [product.stringValue isEqualToString:@"MarkDocX"]
         && [build.stringValue isEqualToString:[NSString stringWithUTF8String:version]]
         && (*date ? [release.stringValue isEqualToString:[NSString stringWithUTF8String:date]] : release == nil)
