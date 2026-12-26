@@ -114,7 +114,7 @@ fn (app &Desktop) preview_task_slice(layout ui.TextViewLayout, marks []int) ui.T
 	if marks.len == 0 {
 		return layout
 	}
-	projection := app.preview_task_projection()
+	projection := if app.mode == .edit { ReviewProjection{ source: app.source } } else { app.preview_task_projection() }
 	mut items := layout.items.clone()
 	mut index := 0
 	for i, item in items {
@@ -197,7 +197,27 @@ fn (window &DesktopWindow) commit_preview_task(mut app Desktop, projection Revie
 }
 
 fn (window &DesktopWindow) toggle_preview_task(mut app Desktop, accepted_offset int) ! {
-	if app.mode != .preview || accepted_offset < 0 || accepted_offset !in app.preview.task_marks {
+	if app.read_only || accepted_offset < 0 || accepted_offset !in app.preview.task_marks {
+		return
+	}
+	if app.editing_surface() {
+		if visual_has_marked_text() || app.visual.pending_lines > 0 || app.current_blank() != none {
+			return
+		}
+		before := task_mark_at(app.source, accepted_offset) or { return }
+		after := if before == ` ` { 'x' } else { ' ' }
+		source := app.source[..accepted_offset] + after + app.source[accepted_offset + 1..]
+		preview := build_preview(source)!
+		caret := app.source_caret()
+		if app.review.tracking {
+			app.install_visual_source(source, preview, caret)
+			window.record_revision_or_restore(mut app)
+		} else {
+			app.accept_visual_source(source, preview, caret)
+		}
+		return
+	}
+	if app.mode != .preview {
 		return
 	}
 	projection := app.preview_task_projection()

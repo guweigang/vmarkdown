@@ -30,7 +30,7 @@ fn review_mark_contains(mark ReviewDecoration, layout ui.TextViewLayout, x f64, 
 			}
 		}
 	}
-	if mark.kind == .block_mark {
+	if mark.simple || mark.kind == .block_mark {
 		if rail := review_block_rail(mark.range, layout, 0, colors.link) {
 			box := rail.frame
 			if y >= box.y && y <= box.y + box.height && x >= box.x - 3 && x <= box.x + box.width + 3 {
@@ -72,6 +72,12 @@ fn review_mark_contains(mark ReviewDecoration, layout ui.TextViewLayout, x f64, 
 }
 
 fn (mut app Desktop) reveal_review_card(mark ReviewDecoration, bounds ui.Rect, theme ui.ComponentTheme) {
+	for entry in app.review.entries {
+		if entry.id != mark.id { continue }
+		if !app.review.matches(entry) { app.review.clear_filters() }
+		app.review.target = app.review_entry_range(entry)
+		break
+	}
 	app.review.selected_id = mark.id
 	app.select_review_section(mark.kind.section())
 	body := app.content_frame(bounds)

@@ -14,7 +14,7 @@ const preview_html_tags = ['a', 'b', 'blockquote', 'br', 'center', 'cite', 'code
 	'span', 'strong', 'table', 'tbody', 'td', 'th', 'thead', 'tfoot', 'tr', 'u', 'ul']
 const preview_html_attributes = {
 	'a':   ['href', 'title']
-	'img': ['src', 'alt', 'title', 'width', 'height']
+	'img': ['src', 'alt', 'title', 'width', 'height', 'data-vmd-wrap']
 	'ol':  ['start']
 	'p':   ['align']
 	'td':  ['align']
@@ -128,7 +128,13 @@ fn render_desktop_preview_html(source string) !PreviewHtml {
 		}
 		body := raw.trim_right(' \t\r\n')
 		mut next_center := center.clone()
-		safe := sanitize_preview_html(fragment.content.trim_right(' \t\r\n'), mut next_center) or { continue }
+		safe := if fragment.block && markdown_line_start(source,fragment.span.start)==fragment.span.start && (parse_design(body)!=none || parse_doc_marker(body)!=none || first_section(body)!=none || layout_payload(body,grid_prefix)!=none || parse_book(body)!=none || cover_spec(body)!=none || body==cover_end) {
+			body
+		} else if fragment.block && (body == page_break_marker || parse_section(body)!=none) && markdown_line_start(source, fragment.span.start) == fragment.span.start {
+			page_break_marker
+		} else {
+			sanitize_preview_html(fragment.content.trim_right(' \t\r\n'), mut next_center) or { continue }
+		}
 		center = next_center.clone()
 
 		// Keep punctuation at the boundaries so adjacent Markdown emphasis
@@ -267,6 +273,7 @@ fn allow_preview_html_attribute(name string, value string) bool {
 	return match name {
 		'href' { allow_preview_html_url(value) || relative_file_markdown_path(value) != none }
 		'src' { allow_preview_html_url(value) }
+		'data-vmd-wrap' { value in ['left', 'right'] }
 		'align' { value.to_lower() in ['left', 'center', 'right'] }
 		'width', 'height' {
 			value.len > 0 && value.bytes().all(it.is_digit() || it == `.`)

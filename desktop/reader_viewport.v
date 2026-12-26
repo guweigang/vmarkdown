@@ -3,7 +3,8 @@ module main
 import math
 import ui
 
-fn reader_viewport(layout ui.TextViewLayout, offset f64, height f64) ui.TextViewLayout {
+fn reader_viewport(layout ui.TextViewLayout, offset f64, height f64, dark ...bool) ui.TextViewLayout {
+	use_dark := dark.len > 0 && dark[0]
 	top := offset - height
 	bottom := offset + 2 * height
 	mut items := []ui.TextViewItem{}
@@ -16,7 +17,18 @@ fn reader_viewport(layout ui.TextViewLayout, offset f64, height f64) ui.TextView
 		if item.kind == .container {
 			containers[i] = items.len
 		}
-		items << ui.TextViewItem{ ...item, container: parent }
+		// Keep light print fills on the source layout. Only tint mounted rows.
+		mut color := item.grid_color
+		if use_dark && item.kind == .fill && color != 0 {
+			color = match color {
+				0xc9dff8 { u32(0x254567) }
+				0xeef5ff { u32(0x232f40) }
+				0xc2e6d9 { u32(0x214d44) }
+				0xe9f6f0 { u32(0x203630) }
+				else { color }
+			}
+		}
+		items << ui.TextViewItem{ ...item, container: parent, grid_color: color }
 	}
 	return ui.TextViewLayout{ ...layout, items: items }
 }
@@ -31,6 +43,7 @@ fn (mut app Desktop) track_preview_scroll() {
 			return
 		}
 	}
+	previous_y := app.preview_y
 	app.preview_y = ui.scroll_offset(ui.text_view_scroll_id(preview_id))
 	height := app.content_frame(ui.bounds()).height
 	mut needs_pages := app.uses_reader_pages()
@@ -40,7 +53,14 @@ fn (mut app Desktop) track_preview_scroll() {
 		needs_pages = needs_pages && (app.preview_y < app.reader_mount_top
 			|| app.preview_y + height + height / 4 > app.reader_mount_bottom)
 	}
-	if needs_pages || math.abs(app.preview_y - app.preview_mount_y) > height / 2
+	// A layout pass can itself send a scroll notification. The ruler only
+	// moves horizontally, so a stationary viewport must not schedule itself.
+	ruler_moved := app.ruler_visible() && math.abs(app.horizontal_offset() - app.ruler_offset) > 0.25
+	if !ruler_moved && previous_y == app.preview_y && app.preview_mount_y == app.preview_y
+		&& app.horizontal_offset() == app.preview_mount_x { return }
+	insert_moved := app.table_insert_hover != ''
+		&& (app.preview_y != app.preview_mount_y || app.horizontal_offset() != app.preview_mount_x)
+	if ruler_moved || needs_pages || insert_moved || math.abs(app.preview_y - app.preview_mount_y) > height / 2
 		|| app.rendered_selection() != none {
 		$if windows {
 			ui.windows_repaint_scroll_on_refresh(ui.text_view_scroll_id(preview_id))

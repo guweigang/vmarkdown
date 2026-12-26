@@ -1,0 +1,46 @@
+--- a/appkit/ui_macos_darwin.v
++++ b/appkit/ui_macos_darwin.v
+@@ -727 +727 @@
+-	responder := macos.msg_id(st.window, 'firstResponder')
++	responder := macos.msg_id(key_window_or_main(), 'firstResponder')
+@@ -756 +756 @@
+-	responder := macos.msg_id(st.window, 'firstResponder')
++	responder := macos.msg_id(key_window_or_main(), 'firstResponder')
+@@ -1164,0 +1165,25 @@
++}
++
++// Auxiliary windows share the action registry with the application. Keep
++// parked tab subtrees alive without registering their controls as active.
++struct AuxiliaryContent {
++mut:
++	root NativeView
++	key string
++	parked map[string]bool
++	content Element
++}
++
++const auxiliary_content = &AuxiliaryContent{}
++
++pub fn set_auxiliary_content(root voidptr, key string, parked map[string]bool, content Element) {
++	mut aux := unsafe { auxiliary_content }
++	aux.root = NativeView(root)
++	aux.key = key
++	aux.parked = parked.clone()
++	aux.content = content
++}
++
++fn key_window_or_main() NativeView {
++	window := if native_is_nil(auxiliary_content.root) { state().window } else { macos.msg_id(auxiliary_content.root, 'window') }
++	return if !native_is_nil(window) && macos.msg_bool(window, 'isKeyWindow') { window } else { state().window }
+@@ -1198,0 +1224,11 @@
++	aux := auxiliary_content
++	if aux.parked.len > 0 {
++		for key, _ in st.nodes {
++			if key.starts_with('aux-') && key.all_before('/') in aux.parked {
++				active[key] = true
++			}
++		}
++	}
++	if !native_is_nil(aux.root) {
++		render_element(aux.root, aux.content, aux.key, mut active)
++	}

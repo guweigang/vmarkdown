@@ -21,12 +21,16 @@ fn outline_visible_rows(count int, height f64, offset f64) (int, int) {
 enum SidebarTab {
 	outline
 	review
+	styles
+	properties
 }
 
 fn (tab SidebarTab) scroll_id() string {
 	return match tab {
 		.outline { outline_scroll_id }
 		.review { review_scroll_id }
+		.styles { 'style-scroll' }
+		.properties { 'property-scroll' }
 	}
 }
 
@@ -75,6 +79,18 @@ fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarCo
 		theme:               sidebar_tab_theme(theme)
 		accessibility_label: tr(.sidebar)
 	}
+	$if macos {
+		mut items := config.items.clone()
+		items << ui.TabBarItem{ id: 'styles', icon: 'paintbrush', label: style_tab_title(), accessibility_label: style_tab_title() }
+		title := property_title()
+		items << ui.TabBarItem{ id: 'properties', icon: 'slider.horizontal.3', label: title, accessibility_label: title }
+		return fit_sidebar_tabs(ui.TabBarConfig{ ...config, items: items, min_tab_width: 26 }, [
+			'list.bullet',
+			'bubble.left',
+			'paintbrush',
+			'slider.horizontal.3',
+		])
+	}
 	return fit_sidebar_tabs(config, ['list.bullet', 'bubble.left'])
 }
 
@@ -82,6 +98,14 @@ fn fit_sidebar_tabs(config ui.TabBarConfig, icons []string) ui.TabBarConfig {
 	layout := ui.tab_bar_layout(config) or { return config }
 	if layout.length <= layout.strip.width {
 		return config
+	}
+	// Prefer short text labels to icon-only tabs when four translated names fit.
+	if config.items.len == 4 {
+		labels := config.items.map(ui.TabBarItem{ ...it, icon: '', tooltip: it.accessibility_label })
+		text_only := ui.TabBarConfig{ ...config, size: .small, items: labels }
+		if fit := ui.tab_bar_layout(text_only) {
+			if !fit.scrolls { return text_only }
+		}
 	}
 	mut compact := []ui.TabBarItem{cap: config.items.len}
 	for i, item in config.items {
@@ -91,6 +115,10 @@ fn fit_sidebar_tabs(config ui.TabBarConfig, icons []string) ui.TabBarConfig {
 			label:   ''
 			tooltip: item.accessibility_label
 		}
+	}
+	if compact.len == 4 && config.frame.width < 176 {
+		return ui.TabBarConfig{ ...config, items: compact, size: .small,
+			frame: ui.rect(6, 9, config.frame.width + 8, 26) }
 	}
 	return ui.TabBarConfig{ ...config, items: compact }
 }
@@ -104,21 +132,27 @@ fn (app &Desktop) sidebar(x f64, width f64, height f64, theme ui.ComponentTheme)
 	content := match app.sidebar_tab {
 		.outline { app.outline_content(content_width, content_height, theme) }
 		.review { app.review_content(content_width, content_height, theme) }
+		.styles { app.style_sidebar(content_width, content_height, theme) }
+		.properties {
+			$if macos { app.property_sidebar(content_width, content_height, theme) }
+			$else { app.outline_content(content_width, content_height, theme) }
+		}
 	}
 	mut children := [
 		ui.view('sidebar-content', ui.rect(divider_width, y, content_width, content_height),
 			ui.BoxStyle{ transparent: true }, [content]),
 	]
+	$if macos {
+		// The primary tabs sit above the selected pane, as in Studio.
+		children << ui.view('sidebar-tab-header', ui.rect(divider_width, 0, content_width, y - 4),
+			ui.BoxStyle{ bg: theme.background, border_bottom: 1, border_color: theme.border }, [])
+	}
 	if tabs := ui.tab_bar(config) {
-		$if !windows {
-			children << ui.view('toolbar-glass-sidebar-tabs',
-				ui.rect(config.frame.x - 2, config.frame.y - 2, config.frame.width + 4, config.frame.height + 4),
-				ui.BoxStyle{ transparent: true }, [])
-		}
+		// The tab bar owns its selected pill. No full-size native blur sibling.
 		children << tabs
 	}
-	return ui.view('right-sidebar', ui.rect(x, header_height, width, height),
-		ui.BoxStyle{ bg: theme.muted, border_left: 1, border_color: theme.border }, children)
+	return ui.Element{...ui.view('right-sidebar', ui.rect(x, header_height, width, height),
+		ui.BoxStyle{ bg: theme.muted, border_left: 1, border_color: theme.border }, children),key:'document-sidebar'}
 }
 
 fn (mut app Desktop) track_outline_scroll() {
@@ -155,6 +189,7 @@ fn (mut app Desktop) select_sidebar_tab(tab SidebarTab) {
 	} else {
 		ui.refresh()
 		app.restore_sidebar_scroll()
+		$if macos { (unsafe { desktop }).install_menus() }
 	}
 }
 
@@ -175,6 +210,10 @@ fn (mut window DesktopWindow) handle_sidebar_action(action string) bool {
 	if step.selected {
 		if step.state.selected == 'review' {
 			window.show_review_tab(mut app)
+		} else if step.state.selected == 'properties' {
+			app.select_sidebar_tab(.properties)
+		} else if step.state.selected == 'styles' {
+			app.select_sidebar_tab(.styles)
 		} else {
 			app.select_sidebar_tab(.outline)
 		}

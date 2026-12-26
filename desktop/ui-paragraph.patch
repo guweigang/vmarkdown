@@ -1,0 +1,200 @@
+--- a/core/component_textview_layout.v
++++ b/core/component_textview_layout.v
+@@ -73,10 +73,24 @@
+ 	name   string
+ 	height TextViewPluginHeightFn = unsafe { nil }
+ 	render TextViewPluginRenderFn = unsafe { nil }
++}
++
++pub struct TextViewParagraphStyle {
++pub:
++	accent bool
++	left f64
++	right f64
++	first f64
++	before f64
++	after f64
++	leading f64
++	size f64
++	tabs []f64
+ }
+ 
+ pub struct TextViewLayoutConfig {
+ pub:
++	paragraphs map[int]TextViewParagraphStyle
+ 	width     f64
+ 	style     TextViewStyle
+ 	size      ComponentSize = .medium
+@@ -209,6 +223,7 @@
+ 	width := if component_finite(config.width) { math.max(config.width, 0) } else { 0.0 }
+ 	em := font_em_pixels(style.font_size)
+ 	mut e := TvEngine{
++		paragraphs: config.paragraphs
+ 		style:   style
+ 		plugins: config.plugins
+ 		images:  config.images
+@@ -348,6 +363,7 @@
+ // ── Engine ──────────────────────────────────────────────────────────
+ 
+ struct TvEngine {
++	paragraphs map[int]TextViewParagraphStyle
+ 	style   TextViewStyle
+ 	plugins []TextViewBlockPlugin
+ 	images  TextViewImageFn = unsafe { nil }
+@@ -361,6 +377,8 @@
+ }
+ 
+ struct TvCtx {
++	first_offset f64
++	tabs []f64
+ 	x         f64
+ 	width     f64
+ 	role      TextViewRole
+@@ -597,7 +615,8 @@
+ 
+ // break_lines fills words into lines `width` wide, breaking at spaces. A word
+ // wider than a whole line is broken between characters.
+-fn (e &TvEngine) break_lines(frags []TvFrag, width f64) [][]TvPlaced {
++fn (e &TvEngine) break_lines(frags []TvFrag, normal_width f64, options ...TvCtx) [][]TvPlaced {
++	ctx := options[0] or { TvCtx{} }
+ 	mut lines := [][]TvPlaced{}
+ 	mut cur := []TvPlaced{}
+ 	mut x := 0.0
+@@ -607,6 +626,25 @@
+ 	mut i := 0
+ 	for i < frags.len {
+ 		f := frags[i]
++		offset := if lines.len==0 {ctx.first_offset}else{0.0}
++		width := normal_width-offset
++		if f.kind==4 {
++			mut stop := (math.floor((x+offset)/36)+1)*36
++			for t in ctx.tabs {
++				if t>x+offset+0.01 {stop=t;break}
++			}
++			if stop>=normal_width && cur.len>0 {
++				lines << cur
++				cur=[]TvPlaced{}
++				x=0
++				stop=0
++			}
++			cur << TvPlaced{TvFrag{...f,kind:0,w:math.max(0,stop-x-offset),pad_r:math.max(0,stop-x-offset)},x}
++			x=math.max(x,stop-offset)
++			space=TvFrag{kind:-1}
++			i++
++			continue
++		}
+ 		if f.kind == 2 {
+ 			lines << cur
+ 			cur = []TvPlaced{}
+@@ -642,8 +680,8 @@
+ 		space = TvFrag{
+ 			kind: -1
+ 		}
+-		if cur.len == 0 && ww > width + 0.01 {
+-			pieces := e.split_word(word, width)
++		if cur.len == 0 && ww > (if lines.len==0 {width}else{normal_width}) + 0.01 {
++			pieces := e.split_word(word, math.min(width,normal_width))
+ 			for k, piece in pieces {
+ 				for pf in piece {
+ 					cur << TvPlaced{pf, x}
+@@ -762,7 +800,7 @@
+ 		}
+ 		if runs.len > 0 {
+ 			last := runs.last()
+-			if last.kind == 0 && last.style == f.style && last.pad_r == 0 && f.pad_l == 0
++			if last.kind == 0 && last.text!='\t' && f.text!='\t' && last.style == f.style && last.pad_r == 0 && f.pad_l == 0
+ 				&& (last.rstart < 0 || f.rstart < 0 || last.rstart + last.text.len == f.rstart) {
+ 				runs[runs.len - 1].text += f.text
+ 				runs[runs.len - 1].pad_r = f.pad_r
+@@ -786,7 +824,7 @@
+ 			continue
+ 		}
+ 		r.x = x + r.pad_l
+-		r.adv = e.adv(r.text, r.style)
++		r.adv = if r.text=='\t' && r.pad_r>0 {0.0}else{e.adv(r.text, r.style)}
+ 		x = r.x + r.adv + r.pad_r
+ 	}
+ 	return runs
+@@ -944,9 +982,28 @@
+ 	}
+ 	e.measure(mut frags)
+ 	mut cy := y
+-	for line in e.break_lines(frags, ctx.width) {
+-		cy = e.emit_line(line, cy, ctx, align, st)
++	if ctx.tabs.len>0 {
++		mut parts:=[]TvFrag{}
++		for f in frags {
++			if f.kind!=0 || !f.text.contains('\t') {parts<<f;continue}
++			mut pos:=0
++			for j,piece in f.text.split('\t') {
++				if j>0 {
++					parts << TvFrag{...f,kind:4,text:'\t',rstart:f.rstart+pos,w:0,pad_l:0,pad_r:0}
++					pos++
++				}
++				if piece.len>0 {
++					parts << TvFrag{...f,text:piece,rstart:f.rstart+pos,w:e.adv(piece,f.style)}
++					pos+=piece.len
++				}
++			}
++		}
++		frags=parts.clone()
+ 	}
++	for i,line in e.break_lines(frags, ctx.width,ctx) {
++		dx:=if i==0 {ctx.first_offset}else{0.0}
++		cy = e.emit_line(line, cy, TvCtx{...ctx,x:ctx.x+dx,width:ctx.width-dx}, align, st)
++	}
+ 	return cy
+ }
+ 
+@@ -984,18 +1041,31 @@
+ fn (mut e TvEngine) paragraph(n TextViewNode, y f64, ctx TvCtx) f64 {
+ 	if lone := tv_lone_image(n.children) {
+ 		return e.block_image(lone.image, lone.link, y, ctx)
++	}
++	if fmt := e.paragraphs[n.source_start] {
++		left := math.min(fmt.left, math.max(0, ctx.width-2*e.em))
++		width := math.max(2*e.em, ctx.width-left-fmt.right)
++		first := math.max(-left, math.min(fmt.first, width-e.em))
++		body := e.body(if fmt.accent {TextViewRole.link}else{ctx.role})
++		style := TvRunStyle{...body, size: if fmt.size>0 {fmt.size}else{body.size}, lh: if fmt.leading>0 {fmt.leading}else{body.lh}}
++		box := TvCtx{...ctx,x:ctx.x+left,width:width,first_offset:first,tabs:fmt.tabs}
++		return e.inline(n.children,y+fmt.before,box,style,.auto)+fmt.after
+ 	}
+ 	return e.inline(n.children, y, ctx, e.body(ctx.role), .auto)
+ }
+ 
+ fn (mut e TvEngine) heading(n TextViewNode, y f64, ctx TvCtx) f64 {
++	fmt := e.paragraphs[n.source_start] or { TextViewParagraphStyle{} }
+ 	st := TvRunStyle{
+-		size: e.style.font_size * text_view_heading_scale(e.style, n.level)
++		size: if fmt.size>0 {fmt.size}else{e.style.font_size * text_view_heading_scale(e.style, n.level)}
+ 		bold: true
+-		role: if n.level >= 6 { TextViewRole.muted } else { ctx.role }
+-		lh:   1.3
++		role: if fmt.accent {TextViewRole.link}else if n.level >= 6 { TextViewRole.muted } else { ctx.role }
++		lh:   if fmt.leading>0 {fmt.leading}else{1.3}
+ 	}
+-	mut bottom := e.inline(n.children, y, ctx, st, .auto)
++	left:=math.min(fmt.left, math.max(0,ctx.width-2*e.em))
++	width:=math.max(2*e.em,ctx.width-left-fmt.right)
++	box:=TvCtx{...ctx,x:ctx.x+left,width:width,first_offset:math.max(-left,math.min(fmt.first,width-e.em)),tabs:fmt.tabs}
++	mut bottom := e.inline(n.children, y+fmt.before, box, st, .auto)+fmt.after
+ 	if bottom <= y {
+ 		bottom = y + math.ceil(font_em_pixels(st.size) * st.lh)
+ 	}
+@@ -1058,6 +1128,15 @@
+ 			bottom = top + e.lh
+ 		}
+ 		e.marker(n, item, k, ctx, marker_w, baseline)
++		// The marker is emitted after its children. Anchor ordered numbers
++		// to the first content line, never the next (possibly absent) line.
++		if n.ordered && item.task == .plain && e.items.len > 0 {
++			marker := e.items.last()
++			e.items[e.items.len - 1] = TextViewItem{
++				...marker
++				line: if first_line < e.lines.len { first_line } else { -1 }
++			}
++		}
+ 		cy = bottom
+ 	}
+ 	return cy

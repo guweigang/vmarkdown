@@ -20,11 +20,14 @@ mkdir -p "$scratch/modules/vjsx" "$app/Contents/Resources/web-import" "$app/Cont
 # the helper has only macOS system dependencies.
 for entry in "$vjsx"/*; do
   name="${entry##*/}"
-  [[ "$name" == host_websocket_io.c.v ]] && continue
+  [[ "$name" == host_websocket_io.c.v || "$name" == runtime_assets.v ]] && continue
   ln -sfn "$entry" "$scratch/modules/vjsx/$name"
 done
 cp "$root/desktop/web-import/vjsx-websocket.v.in" "$scratch/modules/vjsx/host_websocket_io.c.v"
 cp "$root/desktop/web-import/vmd_websocket_disabled.h" "$scratch/modules/vjsx/"
+# Keep QuickJS null pointers at the FFI boundary under the pinned V checker.
+cp "$vjsx/runtime_assets.v" "$scratch/modules/vjsx/runtime_assets.v"
+(cd "$scratch/modules/vjsx" && git apply "$root/desktop/web-import/vjsx-null-pointers.patch")
 
 quickjs="${VJS_QUICKJS_PATH:-}"
 if [[ -z "$quickjs" ]]; then

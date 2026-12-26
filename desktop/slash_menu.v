@@ -69,6 +69,7 @@ fn (mut app Desktop) update_slash_edit(before string, open_menu bool) {
 fn handle_slash_key(code ui.KeyCode, shift bool) bool {
 	mut window := unsafe { desktop }
 	mut app := window.current()
+	if code==.escape && app.paint_design!=none {app.paint_design=none ui.refresh() return true}
 	if menu := app.table_menu {
 		if step := ui.dropdown_menu_key(menu.cell.menu_items(), menu.state, ui.KeyEvent{ code: code, shift: shift }) {
 			window.update_table_menu(menu, step)
@@ -122,10 +123,14 @@ fn handle_slash_key(code ui.KeyCode, shift bool) bool {
 			return true
 		}
 	}
+	$if macos {
+		if shift && window.shift_table_range(code) { return true }
+	}
 	if code == .tab && app.snippet != none {
 		return app.advance_slash_field(shift)
 	}
 	if code == .tab {
+		if window.table_input(shift,'') { return true }
 		if shift_visual_list_item(shift) {
 			return true
 		}
@@ -136,6 +141,7 @@ fn handle_slash_key(code ui.KeyCode, shift bool) bool {
 				return blank.kind != .code_block
 			}
 			if block := app.preview.visual_blocks[app.visual.active] {
+				$if macos {if !shift && block.kind==.paragraph && app.insert_design_tab() {return true}}
 				return block.kind != .code_block
 			}
 			return true
@@ -294,7 +300,7 @@ fn (mut app Desktop) slash_overlay(frame ui.Rect, theme ui.ComponentTheme) ?ui.E
 	}
 	layout := app.preview_layout(frame.width)
 	line := layout.range_rect(slash, slash + 1)?
-	inset := reader_inset(frame.width)
+	inset := reader_inset(frame.width)-app.horizontal_offset()
 	top := frame.y + line.y - ui.scroll_offset(ui.text_view_scroll_id(preview_id))
 	bottom := top + line.height
 	if bottom < frame.y || top > frame.y + frame.height {

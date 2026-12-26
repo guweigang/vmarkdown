@@ -67,6 +67,7 @@ fn (mut window DesktopWindow) handle_review_draft(mut app Desktop, action string
 			if draft.kind == .replacement {
 				app.refresh_revision_projection()
 			}
+			app.review.clear_filters()
 			app.select_review_section(draft.section)
 			reveal_review_view('review-card:' + id)
 			return
@@ -102,7 +103,7 @@ fn (mut window DesktopWindow) handle_review_draft(mut app Desktop, action string
 		} else if action.starts_with('review:reply:') {
 			entry_id := action.all_after('review:reply:')
 			entry := app.review.entries[review_index(app.review.entries, entry_id)!]
-			if entry.kind.is_mark() {
+			if entry.kind.is_mark() || entry.resolved_by != '' {
 				return error(tr(.review_unavailable))
 			}
 			app.review.draft = ReviewDraft{ entry_id: entry_id, section: entry.kind.section() }
@@ -259,6 +260,6 @@ fn (app &Desktop) review_composer(draft ReviewDraft, x f64, y f64, width f64, th
 		return ui.view('review-draft-composer', frame, windows_panel_box(palette.card, palette.border, 8),
 			children)
 	}
-	children << post
+	children << primary_action_button(post, theme)
 	return ui.view('review-draft-composer', frame, ui.BoxStyle{ bg: theme.muted, radius: 9 }, children)
 }

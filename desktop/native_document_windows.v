@@ -275,13 +275,13 @@ $if desktop_native_document ? {
 		theme := desktop_theme()
 		mode := if app.mode == .source {
 			0
-		} else if app.mode == .edit {
+		} else if app.editing_surface() {
 			1
 		} else {
 			2
 		}
-		read_only := app.mode == .source && app.review.tracking
-		contents := if read_only { app.original.text } else { app.source }
+		read_only := app.read_only || (app.mode == .source && app.review.tracking)
+		contents := if app.mode == .source && app.review.tracking { app.original.text } else { app.source }
 		new_document := native.host != host || native.id != app.id
 		switched := new_document || native.mode != app.mode
 		changed := new_document || (switched && (native.mode == .source || app.mode == .source))
@@ -310,7 +310,7 @@ $if desktop_native_document ? {
 			color_windows_native_source()
 		} else {
 			rtf := native_document_rtf(app.preview, theme.foreground)
-			if !C.vmd_native_rich_set(rtf.str, app.mode == .preview) {
+			if !C.vmd_native_rich_set(rtf.str, app.reading_surface()) {
 				reject_windows_native_document(app)
 				return
 			}
@@ -358,7 +358,7 @@ $if desktop_native_document ? {
 		mut native := unsafe { windows_document }
 		is_source := app.mode == .source
 		text := windows_native_text(is_source)
-		if text == native.text || app.mode == .preview || (is_source && app.review.tracking) {
+		if text == native.text || app.read_only || app.mode == .preview || (is_source && app.review.tracking) {
 			windows_native_selection(mut app)
 			return true
 		}

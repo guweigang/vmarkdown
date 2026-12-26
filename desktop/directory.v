@@ -460,7 +460,11 @@ fn (mut window DesktopWindow) show_directory(path string) ! {
 	mut app := window.current()
 	width := ui.bounds().width
 	before := app.document_width(window.workspace_width(width))
+	previous_root := window.directory.root
 	window.directory.open(path)!
+	if previous_root != window.directory.root {
+		window.search.cancel_index_sync()
+	}
 	window.make_room_for_directory(mut app, width)
 	window.directory.select_file(window.directory.file_location(app))
 	window.install_menus()

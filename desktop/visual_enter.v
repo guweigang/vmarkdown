@@ -146,10 +146,27 @@ fn (mut app Desktop) erase_visual_block(block VisualBlock) bool {
 		return app.open_visual_blank(app.source[..body] + app.source[end..], body, exit_at)
 	}
 	patch := block.source_change(change) or { return false }
-	return app.open_visual_blank(app.source[..patch.start] + app.source[patch.end..], patch.start, -1)
+	next := app.source[..patch.start] + app.source[patch.end..]
+	if block.kind==.table_cell && app.source.contains(grid_prefix) {
+		cell:=visual_table_cell(app.source,first) or {return false}
+		if !grid_writable(app.source,first,cell){return false}
+		updated,at:=grid_refresh(next, patch.start, cell, patch.start) or {
+			app.record_grid_refresh_failure(first, err)
+			return false
+		}
+		return app.open_visual_blank(updated,at,-1)
+	}
+	return app.open_visual_blank(next, patch.start, -1)
 }
 
 fn handle_visual_key(key string) {
+	$if macos {
+		mut window := unsafe { desktop }
+		if window.handle_plugin_editor_key(key) {
+			ui.consume_text_key()
+			return
+		}
+	}
 	app := unsafe { desktop }.current()
 	editor := 'text:${app.visual_id()}'
 	enter := key == '${editor}:enter'
@@ -172,7 +189,7 @@ fn handle_visual_key(key string) {
 fn apply_visual_key(enter bool) bool {
 	mut window := unsafe { desktop }
 	mut app := window.current()
-	if app.mode != .edit || visual_has_marked_text() {
+	if !app.editing_surface() || visual_has_marked_text() {
 		return false
 	}
 	handled := if enter { app.enter_visual_block() } else { app.backspace_visual_blank() }
@@ -369,6 +386,19 @@ fn (mut app Desktop) split_structured_visual_block(block VisualBlock, index int)
 	prefix := app.block_prefix(start, end, first)
 	newline := markdown_newline(app.source, end)
 	if prefix.marker == '' && prefix.quote == '' {
+		if index == 0 && block.kind == .paragraph {
+			// Markdown omits empty paragraphs from the preview. Give Return
+			// at the start of a paragraph a layout row shared by the native
+			// field, the following text and any review decorations.
+			head := app.source[..start]
+			separator := if head != '' && !head.ends_with(newline.repeat(2)) {
+				newline
+			} else {
+				''
+			}
+			return app.open_visual_blank(head + separator + newline.repeat(2) +
+				app.source[start..], start + separator.len, -1)
+		}
 		return false
 	}
 	if index == 0 && prefix.marker != '' && line.marker != '' {

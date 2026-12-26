@@ -7,8 +7,13 @@ import ui
 
 struct VisualEditor {
 mut:
+	inspected_image         ?LocalObject
 	native_selection_active bool
+	native_selection_start u64
+	native_selection_length u64
+	native_selection_block int = -1
 	native_line_stable      bool
+	replaying_history       bool
 	initialized             bool
 	active                  int = -1
 	pending_lines           int
@@ -32,15 +37,21 @@ fn (mut app Desktop) set_source_caret(offset int) {
 }
 
 fn (mut app Desktop) set_source_selection(start int, end int) {
+	app.table_axis_selection = none
+	app.visual.inspected_image = none
+	anchor := app.source[..clamp_index(start, app.source.len)].len_utf8()
 	app.editor_selection = ui.TextSelection{
-		anchor: app.source[..clamp_index(start, app.source.len)].runes().len
-		caret:  app.source[..clamp_index(end, app.source.len)].runes().len
+		anchor: anchor
+		caret:  if end == start { anchor } else { app.source[..clamp_index(end, app.source.len)].len_utf8() }
 	}
 	app.visual.initialized = true
 }
 
 fn (app &Desktop) block_for_source() ?int {
-	source := app.source_caret()
+	return app.block_for_offset(app.source_caret())
+}
+
+fn (app &Desktop) block_for_offset(source int) ?int {
 	for i, block in app.preview.visual_blocks {
 		if source <= block.spans.last().source_end {
 			return i
@@ -70,6 +81,7 @@ fn (app &Desktop) sync_visual_editor_text() {
 }
 
 fn (mut app Desktop) use_visual_selection(commit_whitespace bool) {
+	if app.read_only { return }
 	id := app.visual_id()
 	before := app.visual_text()
 	after := ui.text(id)
@@ -226,6 +238,20 @@ fn (mut app Desktop) apply_visual_change(patch VisualChange, change VisualChange
 		if !commit_whitespace {
 			app.visual.pending_lines = change.text.count('\n') + 1
 			return
+		}
+	}
+	if kind==.table_cell && app.source.contains(grid_prefix) {
+		if pos,cell:=app.table_menu_target() {
+			if !grid_writable(app.source,pos,cell) {app.reject_visual_change(before) return}
+			updated,at:=grid_refresh(source, position, cell, position) or {
+				app.reject_visual_change(before)
+				app.record_grid_refresh_failure(pos, err)
+				return
+			}
+			if updated!=source {
+				source,position=updated,at
+				preview=app.edit_preview(source) or {app.reject_visual_change(before) return}
+			}
 		}
 	}
 	app.accept_visual_source(source, preview, position)
@@ -402,14 +428,22 @@ fn visual_text_style(item ui.TextViewItem, colors ui.TextViewColors) ui.TextStyl
 fn (mut app Desktop) visual_controls(lay ui.TextViewLayout, inset f64, frame ui.Rect, colors ui.TextViewColors, marks []ReviewDecoration) []ui.Element {
 	mut controls := []ui.Element{}
 	app.visual.metrics = VisualFieldMetrics{}
+	if app.active_table_axis_selection() != none { return controls }
 	if app.current_blank() != none {
 		if field := app.blank_field(lay, inset, colors) {
 			return [field]
 		}
 	}
-	if lay.document.text == '' && app.mode == .edit {
+	if lay.document.text == '' && app.editing_surface() {
 		// An image or thematic break can occupy the page without contributing
 		// any text. Place the insertion field below the rendered content.
+		if app.paged {
+			s := app.sheets
+			mut top := s.origin(math.max(0, s.count - 1)) + s.top
+			for item in lay.items { top = math.max(top, item.frame.y + item.frame.height) }
+			controls << ui.text_area_without_scroll(app.visual_id(), '', ui.rect(inset + s.left - 5, top, s.body_width + 10, 32), ui.BoxStyle{ transparent: true }, ui.TextStyle{ size: lay.style.font_size, color: colors.foreground, valign: .top, lines: 0 })
+			return controls
+		}
 		y := if lay.items.len > 0 { math.max(reader_padding, lay.height) } else { reader_padding }
 		controls << ui.Element{
 			...ui.text_area_without_scroll(app.visual_id(), '',
@@ -420,7 +454,7 @@ fn (mut app Desktop) visual_controls(lay ui.TextViewLayout, inset f64, frame ui.
 		}
 		return controls
 	}
-	if app.mode == .preview && app.search_highlight == none && app.visual.selection.range() == none
+	if app.reading_surface() && app.search_highlight == none && app.visual.selection.range() == none
 		&& !app.visual.selection.pressed {
 		if caret := app.rendered_caret() {
 			for item in lay.items {
@@ -436,7 +470,12 @@ fn (mut app Desktop) visual_controls(lay ui.TextViewLayout, inset f64, frame ui.
 		}
 	}
 	blocks := app.preview.visual_blocks
-	if app.mode == .edit && app.visual.selection.range() == none && !app.visual.selection.dragged {
+	$if macos {
+		if app.passage_input_available() {
+			controls << app.passage_input(lay, inset, frame, colors)
+		}
+	}
+	if app.editing_surface() && app.visual.selection.range() == none && !app.visual.selection.dragged {
 		if block := blocks[app.visual.active] {
 			if field := app.visual_field(block, lay, inset, colors, marks, frame.height) {
 				controls << field
@@ -513,7 +552,20 @@ fn (mut app Desktop) visual_field(block VisualBlock, lay ui.TextViewLayout, inse
 	}
 	line := lay.lines[first.line] or { return none }
 	text := lay.document.text[block.range.start..block.range.end]
-	indent := math.max(0, first.text_x - line.frame.x)
+	mut field_left:=line.frame.x
+	mut field_right:=field_left+line.frame.width
+	if block.kind==.paragraph && app.source.contains(format_prefix) {
+		for row in lay.lines[first.line..last.line+1] {
+			field_left=math.min(field_left,row.frame.x)
+			field_right=math.max(field_right,row.frame.x+row.frame.width)
+		}
+	}
+	// A right-aligned number can end exactly at a fractional column edge.
+	// Give TextKit room for glyph rounding without moving the first glyph.
+	if block.kind == .table_cell && first.line == last.line {
+		field_right = math.max(field_right, math.ceil(last.text_x + last.advance) + 2)
+	}
+	indent := math.max(0, first.text_x - field_left)
 	// The AppKit overlay and the rendered labels share the document's
 	// pixel-snapped baseline. Start the overlay on the same point grid.
 	field_y := $if macos { math.round(first.frame.y) } $else { first.frame.y }
@@ -530,7 +582,7 @@ fn (mut app Desktop) visual_field(block VisualBlock, lay ui.TextViewLayout, inse
 	app.visual.metrics = VisualFieldMetrics{
 		caret_rows:   caret_rows
 		glyphs:       visual_native_glyphs(geometry_items, colors, text, block.range.start,
-			first.line, line.frame.x - 5)
+			first.line, field_left - 5)
 		line_height:  line.frame.height
 		tab_interval: if block.kind == .code_block {
 			4 * code_layout_space_width(first.size, lay.style.code_family)
@@ -567,10 +619,23 @@ fn (mut app Desktop) visual_field(block VisualBlock, lay ui.TextViewLayout, inse
 	if deleted {
 		runs = review_deleted_text_runs(runs, block.range.start, marks, desktop_is_dark())
 	}
+	editor_id := app.visual_id()
+	// Fast typing can advance Markdown without rebuilding this field. If a
+	// later draft triggers a rebuild, keep the native text (including trailing
+	// whitespace) instead of replacing it with the last committed Markdown.
+	field_text := $if macos {
+		if app.visual.pending_lines > 0 && native_text_view(editor_id) != none {
+			ui.text(editor_id)
+		} else {
+			text
+		}
+	} $else {
+		text
+	}
 	return ui.Element{
-		...ui.rich_text_area_without_scroll(app.visual_id(), text, runs,
-			ui.rect(inset + line.frame.x - 5, field_y,
-				line.frame.width + 10, math.max(style.size * 1.5, last.frame.y + last.frame.height - field_y + f64(app.visual.pending_lines) * style.size * 1.5)),
+		...ui.rich_text_area_without_scroll(editor_id, field_text, runs,
+			ui.rect(inset + field_left - 5, field_y,
+				field_right - field_left + 10, math.max(style.size * 1.5, last.frame.y + last.frame.height - field_y + f64(app.visual.pending_lines) * style.size * 1.5)),
 			ui.BoxStyle{ transparent: true }, ui.TextStyle{
 				...style
 				// vlang/ui reapplies the declared paragraph style on refresh.
@@ -632,6 +697,7 @@ fn (mut app Desktop) reveal_visual_caret() {
 		}
 	}
 	caret := app.rendered_caret() or { return }
+	app.reveal_sheet_x(lay, caret, frame.width)
 	if offset := ui.text_view_reveal_offset(lay, caret, caret, 0, frame.height, ui.scroll_offset(scroll)) {
 		ui.scroll_to_offset(scroll, offset)
 	}
@@ -649,7 +715,7 @@ fn (app &Desktop) rendered_caret() ?int {
 			}
 		}
 	}
-	i := app.block_for_source()?
+	i := app.block_for_offset(source)?
 	block := app.preview.visual_blocks[i]
 	return block.rendered_position(source)
 }

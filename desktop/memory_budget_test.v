@@ -11,10 +11,17 @@ fn test_document_budget_rebuilds_evicted_preview_without_dropping_edits() {
 		app.source = '# Draft ${i}\n\nStill here.'
 		app.update_preview()!
 		app.set_source_caret(app.source.len)
+		app.visual.metrics = VisualFieldMetrics{ glyphs: [VisualGlyph{}] }
+		app.sheets = SheetLayout{ width: 650 }
+		app.chapter_drag = ChapterDrag{ source: app.source }
+		app.mode_focus_pending = app.editor_selection
 	}
 	assert window.documents.filter(!it.preview_suspended).len == desktop_warm_previews + 1
 	mut first := window.documents[0]
 	assert first.preview_suspended
+	assert first.visual.metrics.glyphs.len == 0 && first.sheets.width == 0
+	assert first.chapter_drag == none && first.mode_focus_pending == none
+	assert window.current().visual.metrics.glyphs.len == 1
 	assert first.preview.doc.text == ''
 	assert first.dirty()
 	assert first.source_caret() == first.source.len

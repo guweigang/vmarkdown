@@ -7,7 +7,7 @@ import vmarkdown
 // blank separators keep it independent of its neighbors. Verify the old
 // fragment against the installed preview before splicing the new one.
 fn (preview &DesktopPreview) structural_preview(source string, next string) ?DesktopPreview {
-	if source == next || preview.doc.root.children.len == 0 {
+	if source.contains(grid_prefix)||next.contains(grid_prefix)||source.contains(book_prefix) || next.contains(book_prefix) || source.contains(field_prefix) || next.contains(field_prefix) || source.contains(format_prefix) || next.contains(format_prefix) || source == next || preview.doc.root.children.len == 0 {
 		return none
 	}
 	start, before_end, after_end := changed_source_bounds(source, next)

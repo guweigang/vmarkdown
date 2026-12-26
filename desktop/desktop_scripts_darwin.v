@@ -1,7 +1,6 @@
 module main
 
 import json2
-import macos
 import net.urllib
 import os
 import rand
@@ -9,19 +8,29 @@ import ui
 
 #include "@VMODROOT/desktop/web_import_dialog_darwin.m"
 
-fn C.vmd_prompt_web_import_url(voidptr, &char, &char, &char, &char) macos.Id
+fn C.vmd_prompt_web_import_url(voidptr, &char, &char, &char, &char, fn (&char))
 
-fn web_import_prompt() ?string {
+fn web_import_prompt(completion fn (&char)) {
 	title := tr(.import_web)
 	hint := tr(.import_web_url)
 	action := tr(.import_web_action)
 	cancel := tr(.cancel)
-	answer := C.vmd_prompt_web_import_url(ui.native_window_handle(), title.str, hint.str,
-		action.str, cancel.str)
-	if answer == macos.Id(unsafe { nil }) {
-		return none
+	C.vmd_prompt_web_import_url(ui.native_window_handle(), title.str, hint.str, action.str,
+		cancel.str, completion)
+}
+
+fn prompt_desktop_web_import(_ voidptr) {
+	window := unsafe { desktop }
+	if !window.script_busy {
+		web_import_prompt(import_desktop_web_url)
 	}
-	return macos.utf8_string(answer)
+}
+
+fn import_desktop_web_url(raw &char) {
+	if raw != unsafe { nil } {
+		mut window := unsafe { desktop }
+		window.begin_web_import(unsafe { cstring_to_vstring(raw) })
+	}
 }
 
 fn (window &DesktopWindow) web_import_menu_items() []ui.MenuItem {
@@ -36,18 +45,26 @@ const desktop_script_limit = 2 * 1024 * 1024
 const web_import_html_limit = 5 * 1024 * 1024
 
 struct DesktopScriptRequest {
+	automation bool
 	input      string
 	script     string
 	command    string
 	typescript bool
+	parameters []string
 }
 
 struct DesktopScriptResponse {
+	output string
 	result string
 	error  string
 }
 
 struct DesktopScriptResult {
+	batch []MacroBatchItem
+	debug_source string
+	debug_tab int
+	trace MacroTrace
+	logs []string
 	origin         string
 	before         string
 	path           string
@@ -120,16 +137,22 @@ fn install_desktop_plugin(path string) ! {
 	if !is_desktop_plugin(path) {
 		return error(tr(.plugin_invalid))
 	}
-	code := os.read_file(path)!
+	install_desktop_plugin_code(os.read_file(path)!, os.file_ext(path))!
+}
+
+fn install_desktop_plugin_code(code string, extension string) ! {
+	if extension !in ['.js', '.ts'] || code.len > 128 * 1024 { return error(tr(.plugin_invalid)) }
 	manifest := desktop_plugin_manifest(code)!
 	root := desktop_plugin_directory()
 	os.mkdir_all(root, mode: 0o700)!
-	destination := os.join_path(root, manifest.id + os.file_ext(path))
+	destination := os.join_path(root, manifest.id + extension)
 	installed := desktop_plugin_files()
 	if os.exists(destination) || os.is_link(destination) || installed.len >= 32
 		|| installed.any(it.manifest.id == manifest.id) {
 		return error(tr(.plugin_install_conflict))
 	}
+	check_macro_shortcuts(manifest, installed)!
+	check_formula_conflict(manifest, installed)!
 	mut file := os.open_file(destination, 'wx', 0o600)!
 	defer { file.close() }
 	file.write_string(code) or {
@@ -144,6 +167,22 @@ fn (window &DesktopWindow) plugin_menu_items() []ui.MenuItem {
 		title:   tr(.plugin_studio)
 		enabled: !window.script_busy
 	}, ui.MenuItem{
+		id: 'plugin:formula'
+		title: tr(.studio_formula)
+		enabled: !window.script_busy
+	}, ui.MenuItem{
+		id:      'plugin:workbench'
+		title:   tr(.macro_workbench)
+		enabled: !window.script_busy
+	}, ui.MenuItem{
+		id:      'plugin-studio:templates'
+		title:   tr(.macro_templates)
+		enabled: !window.script_busy
+	}, ui.MenuItem{
+		id:      'plugin-studio:record'
+		title:   tr(.macro_record)
+		enabled: window.can_run_desktop_plugin()
+	}, ui.MenuItem{
 		id:      'plugin:install'
 		title:   tr(.plugin_install)
 		enabled: !window.script_busy
@@ -154,8 +193,9 @@ fn (window &DesktopWindow) plugin_menu_items() []ui.MenuItem {
 			commands << ui.MenuItem{
 				id:      'plugin:run:' + plugin.manifest.id + ':' + command.id
 				title:   command.name
+				shortcut: command.shortcut
 				enabled: window.can_run_desktop_plugin()
-					&& (!window.current().review.tracking || 'document.edit' !in command.writes)
+					&& (!window.current().review.tracking || command.writes.len == 0)
 			}
 		}
 		items << ui.MenuItem{
@@ -169,7 +209,7 @@ fn (window &DesktopWindow) plugin_menu_items() []ui.MenuItem {
 
 fn (window &DesktopWindow) can_run_desktop_plugin() bool {
 	app := window.current()
-	return !window.script_busy && !window.plugin_studio.open && !window.settings_open && !window.about_open && app.id != ''
+	return !window.script_busy && !studio_is_key() && !window.settings_open && !window.about_open && app.id != '' && !app.read_only
 }
 
 fn (mut window DesktopWindow) handle_desktop_script_action(action string) bool {
@@ -221,9 +261,8 @@ fn (mut window DesktopWindow) handle_desktop_script_action(action string) bool {
 		}
 		'import-web' {
 			if window.script_busy { return true }
-			if url := web_import_prompt() {
-				window.begin_web_import(url)
-			}
+			// Leave menu tracking before presenting the modal input.
+			C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, prompt_desktop_web_import)
 		}
 		else {
 			if !action.starts_with('plugin:run:') { return false }
@@ -248,7 +287,7 @@ fn (mut window DesktopWindow) handle_desktop_script_action(action string) bool {
 
 fn (mut window DesktopWindow) begin_desktop_plugin(plugin InstalledDesktopPlugin, command DesktopPluginCommand) {
 	mut app := window.current()
-	if !window.can_run_desktop_plugin() || (app.review.tracking && 'document.edit' in command.writes)
+	if !window.can_run_desktop_plugin() || (app.review.tracking && command.writes.len > 0)
 		|| app.visual.pending_lines > 0 || visual_has_marked_text() {
 		return
 	}
@@ -260,8 +299,16 @@ fn (mut window DesktopWindow) begin_desktop_plugin(plugin InstalledDesktopPlugin
 	app.capture_view()
 	selection := desktop_plugin_selection(app)
 	app.plugin_failure = none
+	before := app.source
+	script := installed_macro_source(plugin, command) or {
+		app.plugin_failure = plugin_run_failure(plugin.path, command.name, err.msg())
+		ui.refresh()
+		return
+	}
+	answers := window.macro_answers(script,command) or { ui.refresh() return }
+	if app.id != window.current().id || app.source != before || window.script_busy { return }
 	window.start_desktop_script(.plugin_running)
-	spawn desktop_plugin_job(plugin, command, app.id, app.path, app.source, selection)
+	spawn desktop_plugin_job(plugin, command, app.id, app.path, before, selection, script, answers)
 }
 
 fn (mut window DesktopWindow) begin_web_import(raw string) {
@@ -306,6 +353,12 @@ fn (mut window DesktopWindow) finish_desktop_script(result DesktopScriptResult) 
 			document.set_status(.none, '')
 		}
 	}
+	if result.batch.len > 0 {
+		window.finish_macro_batch(result.batch)
+		window.install_menus()
+		ui.refresh()
+		return
+	}
 	if result.studio {
 		window.finish_plugin_studio_run(result)
 		return
@@ -336,8 +389,8 @@ fn (mut window DesktopWindow) finish_desktop_script(result DesktopScriptResult) 
 			active.set_status(.desktop_script_failed, tr(.plugin_document_changed))
 			return
 		}
-		if result.outcome.edits.len > 0 {
-			active.apply_desktop_plugin_patches(result.outcome.edits) or {
+		if result.outcome.edits.len > 0 || result.outcome.reviews.len > 0 {
+			window.apply_plugin_outcome(mut active,result.outcome) or {
 				active.set_status(.desktop_script_failed, err.msg())
 				return
 			}
@@ -369,7 +422,7 @@ fn (mut window DesktopWindow) finish_desktop_script(result DesktopScriptResult) 
 	window.restore_active()
 }
 
-fn desktop_plugin_job(plugin InstalledDesktopPlugin, command DesktopPluginCommand, tab_id string, document_path string, before string, selection ?DesktopPluginSelection) {
+fn desktop_plugin_job(plugin InstalledDesktopPlugin, command DesktopPluginCommand, tab_id string, document_path string, before string, selection ?DesktopPluginSelection, script string, answers map[string]string) {
 	result := DesktopScriptResult{
 		plugin:         true
 		plugin_file:    plugin.path
@@ -378,40 +431,45 @@ fn desktop_plugin_job(plugin InstalledDesktopPlugin, command DesktopPluginComman
 		before:         before
 		path:           document_path
 	}
-	outcome := run_desktop_plugin(plugin, command.id, before, selection) or {
+	mut logs := []string{}
+	outcome := evaluate_desktop_plugin(script, os.file_ext(plugin.path) == '.ts', plugin.manifest,
+		command.id, before, selection, answers, mut logs) or {
 		post_desktop_script(DesktopScriptResult{ ...result, error: err.msg() })
 		return
 	}
 	post_desktop_script(DesktopScriptResult{ ...result, outcome: outcome })
 }
 
-fn run_desktop_plugin(plugin InstalledDesktopPlugin, command_id string, source string, selection ?DesktopPluginSelection) !DesktopPluginOutcome {
-	if !is_desktop_plugin(plugin.path) {
-		return error(tr(.plugin_invalid))
-	}
+// Use exactly the bytes that defined the form when running the command.
+fn installed_macro_source(plugin InstalledDesktopPlugin, command DesktopPluginCommand) !string {
+	if !is_desktop_plugin(plugin.path) { return error(tr(.plugin_invalid)) }
 	script := os.read_file(plugin.path)!
 	manifest := desktop_plugin_manifest(script)!
-	if manifest.id != plugin.manifest.id {
-		return error('Plugin ID changed. Reload the installed plugins.')
+	if manifest.id != plugin.manifest.id || !manifest.commands.any(it == command) {
+		return error('Plugin command changed. Reload the installed plugins.')
 	}
-	return evaluate_desktop_plugin(script, os.file_ext(plugin.path) == '.ts', manifest, command_id,
-		source, selection)
+	return script
 }
 
-fn evaluate_desktop_plugin(script string, typescript bool, manifest DesktopPluginManifest, command_id string, source string, selection ?DesktopPluginSelection) !DesktopPluginOutcome {
+fn evaluate_desktop_plugin(script string, typescript bool, manifest DesktopPluginManifest, command_id string, source string, selection ?DesktopPluginSelection, answers map[string]string, mut logs []string) !DesktopPluginOutcome {
 	for command in manifest.commands {
 		if command.id != command_id {
 			continue
 		}
 		snapshot := rand.uuid_v4()
-		data := desktop_plugin_context(command, source, selection, snapshot)!
-		result := run_desktop_script('plugin', DesktopScriptRequest{
+		data := desktop_plugin_context(command, source, selection, snapshot, answers)!
+		reply := desktop_script_reply('plugin', DesktopScriptRequest{
+			automation: command.automation
 			input:      data
 			script:     script
 			command:    command_id
 			typescript: typescript
 		})!
-		return desktop_plugin_outcome(command, result, snapshot)
+		logs << reply.output.split_into_lines()
+		if reply.error != '' { return error(reply.error) }
+		outcome := desktop_plugin_outcome(command, reply.result, snapshot)!
+		validate_macro_reviews(source,outcome.reviews)!
+		return outcome
 	}
 	return error('Plugin command no longer exists.')
 }
@@ -460,11 +518,13 @@ fn import_web_article(url string) !WebArticle {
 		return error('Expected an HTML page no larger than 5 MiB.')
 	}
 	data := json2.encode(WebImportInput{ html: response[..body_end], url: response[last + 1..] })
-	result := run_desktop_script('web', DesktopScriptRequest{ input: data })!
+	reply := desktop_script_reply('web', DesktopScriptRequest{ input: data })!
+	if reply.error != '' { return error(reply.error) }
+	result := reply.result
 	return json2.decode[WebArticle](result)
 }
 
-fn run_desktop_script(kind string, request DesktopScriptRequest) !string {
+fn desktop_script_reply(kind string, request DesktopScriptRequest) !DesktopScriptResponse {
 	helper := os.join_path(os.dir(os.executable()), 'markdocx-script')
 	if !os.is_file(helper) {
 		return error('The vjsx helper is missing from the application bundle.')
@@ -488,9 +548,5 @@ fn run_desktop_script(kind string, request DesktopScriptRequest) !string {
 	if process.code != 0 {
 		return error('The vjsx helper exited with status ' + process.code.str() + '.')
 	}
-	result := json2.decode[DesktopScriptResponse](response)!
-	if result.error != '' {
-		return error(result.error)
-	}
-	return result.result
+	return json2.decode[DesktopScriptResponse](response)
 }

@@ -2,8 +2,20 @@
 #import <QuartzCore/QuartzCore.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <objc/runtime.h>
+#include <errno.h>
+#include <stdio.h>
 #import "window_observers_darwin.h"
+#import "studio_window_darwin.h"
 #include <stdbool.h>
+#import "macro_authoring_darwin.h"
+#import "review_batch_darwin.h"
+#import "local_objects_darwin.h"
+#import "paste_darwin.h"
+
+static int vmd_publish_new_document(const char *temporary, const char *destination) {
+    if (renamex_np(temporary, destination, RENAME_EXCL) == 0) return 0;
+    return errno;
+}
 
 static void vmd_reveal_workspace_index(const char *path) {
     NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
@@ -69,6 +81,10 @@ typedef bool (*VMDEditHistory)(bool);
 typedef int (*VMDEditHistoryState)(bool);
 static VMDEditHistory VMDRunEditHistory;
 static VMDEditHistoryState VMDGetEditHistoryState;
+static bool (*VMDCanEditPassage)(void);
+static bool (*VMDRunPassageEdit)(int, bool);
+static bool (*VMDCanCopyDocumentSelection)(void);
+static bool (*VMDCanPasteTableSelection)(void);
 
 static NSUndoManager *vmd_text_history(NSResponder *responder) {
     return [responder isKindOfClass:[NSTextView class]] ? responder.undoManager : nil;
@@ -103,7 +119,29 @@ static bool vmd_run_text_history(NSResponder *responder, bool redo) {
         [NSApp sendAction:@selector(redo:) to:nil from:sender];
     }
 }
+- (void)cut:(id)sender {
+    if (!VMDRunPassageEdit || !VMDRunPassageEdit('x', false)) {
+        [NSApp sendAction:@selector(cut:) to:nil from:sender];
+    }
+}
+- (void)copy:(id)sender {
+    if (!VMDRunPassageEdit || !VMDRunPassageEdit('c', false)) {
+        [NSApp sendAction:@selector(copy:) to:nil from:sender];
+    }
+}
+- (void)paste:(id)sender {
+    if (!VMDRunPassageEdit || !VMDRunPassageEdit('v', false)) {
+        [NSApp sendAction:@selector(paste:) to:nil from:sender];
+    }
+}
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(copy:) || item.action == @selector(cut:) || item.action == @selector(paste:)) {
+        if (VMDCanEditPassage && VMDCanEditPassage()) return YES;
+        if (item.action == @selector(copy:) && VMDCanCopyDocumentSelection && VMDCanCopyDocumentSelection()) return YES;
+        if (item.action == @selector(paste:) && VMDCanPasteTableSelection && VMDCanPasteTableSelection()) return YES;
+        id target = [NSApp targetForAction:item.action to:nil from:item];
+        return [target respondsToSelector:@selector(validateMenuItem:)] ? [target validateMenuItem:item] : target != nil;
+    }
     int state = VMDGetEditHistoryState ? VMDGetEditHistoryState(item.action == @selector(redo:)) : -1;
     if (state >= 0) {
         return state == 1;
@@ -117,21 +155,23 @@ static bool vmd_run_text_history(NSResponder *responder, bool redo) {
 }
 @end
 
-static void vmd_insert_edit_menu(void *object) {
+static void vmd_insert_edit_menu(void *object, bool (*canEdit)(void), bool (*canCopy)(void), bool (*canPasteTable)(void), bool (*passageEdit)(int, bool)) {
     NSMenu *menu = object;
+    VMDCanEditPassage = canEdit;
+    VMDCanCopyDocumentSelection = canCopy;
+    VMDCanPasteTableSelection = canPasteTable;
+    VMDRunPassageEdit = passageEdit;
     static VMDEditHistoryMenu *historyMenu;
     if (!historyMenu) {
         historyMenu = [[VMDEditHistoryMenu alloc] init];
     }
     for (NSMenuItem *action in menu.itemArray) {
-        if (action.action == @selector(undo:) || action.action == @selector(redo:)) {
+        if (action.action == @selector(undo:) || action.action == @selector(redo:) ||
+            action.action == @selector(copy:) || action.action == @selector(cut:) || action.action == @selector(paste:)) {
             action.target = historyMenu;
         }
     }
-    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:menu.title action:NULL keyEquivalent:@""];
-    [NSApp.mainMenu insertItem:item atIndex:MIN(2, NSApp.mainMenu.numberOfItems)];
-    item.submenu = menu;
-    [item release];
+    [NSApp.mainMenu itemAtIndex:2].submenu = menu;
 }
 
 static void vmd_localize_app_menu(const char *helpTitle, const char *aboutTitle, const char *settingsTitle, const char *quitTitle, const char *downloadTitle) {
@@ -242,7 +282,7 @@ typedef bool (*VMDWorkspaceSearchKey)(int);
 
 static void vmd_observe_document_keys(void *object, void *handler, void *reviewHandler,
     void *slashHandler, void *formatHandler, void *tabHandler,
-    void *previewHistory, void *canPreviewHistory, void *searchHandler, void *editHistory, void *editHistoryState) {
+    void *previewHistory, void *canPreviewHistory, void *searchHandler, void *editHistory, void *editHistoryState, void *studioHandler) {
     VMDRunPreviewHistory = (VMDPreviewHistory)previewHistory;
     VMDCanRunPreviewHistory = (VMDPreviewHistory)canPreviewHistory;
     NSWindow *window = object;
@@ -268,20 +308,30 @@ static void vmd_observe_document_keys(void *object, void *handler, void *reviewH
         bool shift = (event.modifierFlags & NSEventModifierFlagShift) != 0;
         NSEventModifierFlags held = event.modifierFlags & modifiers;
         if (held) {
+            if (held == NSEventModifierFlagCommand && !shift && !composing &&
+                (event.keyCode == 36 || event.keyCode == 76) &&
+                ((VMDReviewShortcut)studioHandler)('\r')) return nil;
             if (held == NSEventModifierFlagCommand && (key == 'z' || key == 'Z')
                 && !composing && (VMDRunEditHistory(shift)
                     || vmd_run_text_history(responder, shift)
-                    || (![responder isKindOfClass:[NSTextView class]] && VMDRunPreviewHistory(shift)))) {
+                    || (window != VMDStudio && ![responder isKindOfClass:[NSTextView class]] && VMDRunPreviewHistory(shift)))) {
                 return nil;
             }
             if (held == NSEventModifierFlagControl && event.keyCode == 48 && !composing && cycleTab(shift)) {
                 return nil;
             }
-            if (held == NSEventModifierFlagCommand && !composing && format(key, shift)) {
+            if (window != VMDStudio && held == NSEventModifierFlagCommand && !composing && format(key, shift)) {
                 return nil;
             }
             return event;
         }
+        if (!composing && event.characters.length == 1 &&
+            [@"()[]{}'\"`" containsString:event.characters] &&
+            ((VMDReviewShortcut)studioHandler)([event.characters characterAtIndex:0])) {
+            return nil;
+        }
+        if (window != VMDStudio && !composing &&
+            (event.keyCode == 51 || event.keyCode == 117) && format(127, shift)) return nil;
         // These values are the corresponding vlang/ui KeyCode values.
         int navigationKey = 0;
         switch (event.keyCode) {
@@ -294,10 +344,10 @@ static void vmd_observe_document_keys(void *object, void *handler, void *reviewH
             case 126: navigationKey = 265; break;
         }
         if (!composing && navigationKey &&
-            ((!shift && search(navigationKey)) || slash(navigationKey, shift))) {
+            ((!shift && search(navigationKey)) || (window != VMDStudio && slash(navigationKey, shift)))) {
             return nil;
         }
-        if (shift) {
+        if (shift || window == VMDStudio) {
             return event;
         }
         if (!composing && (key == 27 || (key >= 'A' && key <= 'Z') ||
@@ -306,7 +356,7 @@ static void vmd_observe_document_keys(void *object, void *handler, void *reviewH
         }
         bool vertical = key == NSUpArrowFunctionKey || key == NSDownArrowFunctionKey;
         bool horizontal = key == NSLeftArrowFunctionKey || key == NSRightArrowFunctionKey;
-        if ((vertical || horizontal) &&
+        if (!composing && (vertical || horizontal) &&
             move(key == NSUpArrowFunctionKey || key == NSLeftArrowFunctionKey ? -1 : 1, vertical)) {
             return nil;
         }
@@ -658,6 +708,7 @@ static void vmd_update_toolbar_glass(void *object) {
             ![bar.identifier isEqualToString:@"document-footer"] &&
             ![bar.identifier isEqualToString:@"welcome-actions"] &&
             ![bar.identifier isEqualToString:@"workspace-search"] &&
+            ![bar.identifier isEqualToString:@"plugin-studio"] &&
             ![bar.identifier isEqualToString:@"table-menu-trigger"] &&
             ![bar.identifier isEqualToString:@"right-sidebar"]) {
             continue;
@@ -746,7 +797,20 @@ static NSInteger vmd_run_tab_context_menu(void *eventObject, void *menuObject) {
     NSMenu *menu = menuObject;
     VMDMenuSelection *selection = [[VMDMenuSelection alloc] init];
     vmd_bind_menu_selection(menu, selection);
-    [NSMenu popUpContextMenu:menu withEvent:event forView:event.window.contentView];
+    NSView *root=event.window.contentView;
+    NSPoint p=[root.superview convertPoint:event.locationInWindow fromView:nil];
+    for (NSView *hit=[root hitTest:p];hit && hit!=root;hit=hit.superview) {
+        if (![hit isKindOfClass:NSTextView.class]) continue;
+        NSMenu *standard=[hit menuForEvent:event];
+        if (standard.numberOfItems) {
+            [menu addItem:[NSMenuItem separatorItem]];
+            for (NSMenuItem *action in standard.itemArray) {
+                [menu addItem:[[action copy] autorelease]];
+            }
+        }
+        break;
+    }
+    [NSMenu popUpContextMenu:menu withEvent:event forView:root];
     NSInteger tag = selection->selectedTag;
     [selection release];
     return tag;

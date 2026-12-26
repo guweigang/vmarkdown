@@ -31,6 +31,7 @@ mut:
 	semantic                 bool
 	semantic_enabled         bool
 	semantic_busy            bool
+	semantic_cancel          chan bool = chan bool{cap: 1}
 	semantic_worker_started  bool
 	semantic_jobs            chan WorkspaceSemanticWork = chan WorkspaceSemanticWork{cap: 1}
 	semantic_release         chan bool                  = chan bool{cap: 1}
@@ -48,11 +49,6 @@ mut:
 
 fn handle_workspace_search_key(key ui.KeyCode) bool {
 	mut window := unsafe { desktop }
-	$if macos {
-		if window.plugin_studio.open {
-			return window.handle_plugin_completion_key(key)
-		}
-	}
 	if window.settings_open {
 		if key == .escape {
 			window.handle_settings_action('settings-close')
@@ -424,8 +420,43 @@ fn workspace_search_mode_button(id string, label string, frame ui.Rect, selected
 	}
 }
 
+fn workspace_search_width(width f64) f64 {
+	return math.max(240, math.min(width - 32, 640))
+}
+
+fn (pane &WorkspaceSearchPane) workspace_search_status(root string, width f64, theme ui.ComponentTheme) ui.Element {
+	status := if root == '' {
+		tr(.workspace_search_no_folder)
+	} else if pane.semantic && pane.running && (pane.semantic_indexing
+		|| pane.semantic_status_root != root || pane.semantic_progress.phase != 'ready') {
+		tr(.workspace_index_waiting)
+	} else if pane.running {
+		tr(.workspace_search_running)
+	} else if pane.semantic && pane.semantic_error != '' {
+		workspace_index_error(pane.semantic_error)
+	} else if pane.result.detail != '' {
+		match pane.result.detail {
+			'helper-missing' { tr(.workspace_semantic_helper_missing) }
+			'model-missing' { tr(.workspace_semantic_model_missing) }
+			'unsaved' { tr(.workspace_semantic_unsaved) }
+			else { diagnostic(.workspace_search_failed, pane.result.detail) }
+		}
+	} else if pane.result.hits.len > 0 {
+		tr(.workspace_search_count).replace('{count}', pane.result.hits.len.str() +
+			if pane.result.limited { '+' } else { '' })
+	} else if pane.query.trim_space() != '' {
+		tr(.workspace_search_empty)
+	} else if pane.semantic {
+		pane.index_caption(root)
+	} else {
+		root
+	}
+	return ui.with_tooltip(ui.label('workspace-search-status', status, ui.rect(16, 117, width - 32, 23),
+		ui.TextStyle{ color: theme.muted_foreground, size: 11 }), status)
+}
+
 fn (mut pane WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.ComponentTheme) ui.Element {
-	width := math.max(240, math.min(frame.width - 32, 640))
+	width := workspace_search_width(frame.width)
 	results_height := workspace_search_height(frame.height)
 	height := results_height + 158
 	input_height := $if windows { 30.0 } $else { 34.0 }
@@ -492,32 +523,7 @@ fn (mut pane WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.C
 		rows << ui.view('workspace-search-extent', ui.rect(0, y - 1, 1, 1),
 			ui.BoxStyle{ transparent: true }, [])
 	}
-	status := if root == '' {
-		tr(.workspace_search_no_folder)
-	} else if pane.semantic && pane.running && (pane.semantic_indexing
-		|| pane.semantic_status_root != root || pane.semantic_progress.phase != 'ready') {
-		tr(.workspace_index_waiting)
-	} else if pane.running {
-		tr(.workspace_search_running)
-	} else if pane.semantic && pane.semantic_error != '' {
-		workspace_index_error(pane.semantic_error)
-	} else if pane.result.detail != '' {
-		match pane.result.detail {
-			'helper-missing' { tr(.workspace_semantic_helper_missing) }
-			'model-missing' { tr(.workspace_semantic_model_missing) }
-			'unsaved' { tr(.workspace_semantic_unsaved) }
-			else { diagnostic(.workspace_search_failed, pane.result.detail) }
-		}
-	} else if pane.result.hits.len > 0 {
-		tr(.workspace_search_count).replace('{count}', pane.result.hits.len.str() +
-			if pane.result.limited { '+' } else { '' })
-	} else if pane.query.trim_space() != '' {
-		tr(.workspace_search_empty)
-	} else if pane.semantic {
-		pane.index_caption(root)
-	} else {
-		root
-	}
+
 	scope := workspace_index_scope(root)
 	mut panel_box := ui.BoxStyle{ bg: theme.muted, radius: 9, border_top: 1, border_bottom: 1, border_left: 1, border_right: 1, border_color: theme.border }
 	mut controls := []ui.Element{}
@@ -558,7 +564,7 @@ fn (mut pane WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.C
 		} else {
 			ui.Element{}
 		},
-		ui.with_tooltip(ui.label('', status, ui.rect(16, 117, width - 32, 23), muted), status),
+		pane.workspace_search_status(root, width, theme),
 	]
 	results_frame := ui.rect(14, 144, width - 28, results_height)
 	$if macos {

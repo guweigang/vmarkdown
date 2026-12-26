@@ -82,12 +82,24 @@ fn index_progress_fraction(progress WorkspaceIndexProgress) f64 {
 }
 
 fn (pane &WorkspaceSearchPane) index_activity(root string, frame ui.Rect, theme ui.ComponentTheme) ui.Element {
-	caption := pane.index_caption(root)
 	progress := pane.semantic_progress
 	height := frame.height
-	mut elements := [ui.label('semantic-index-progress', caption,
-		ui.rect(0, 0, frame.width, height - 6),
-		ui.TextStyle{ color: theme.primary, size: 12, align: .center, valign: .middle })]
+	show_passages := progress.phase == 'indexing' && progress.segments > 0
+	style := ui.TextStyle{ color: theme.primary, size: 11, align: .center, valign: .middle }
+	caption := pane.index_caption(root)
+	files := if progress.phase == 'indexing' && ui.measure_text_width(caption, style) + 4 > frame.width {
+		tr(.workspace_index_files_count).replace('{done}', progress.completed.str()).replace('{total}', progress.total.str())
+	} else {
+		caption
+	}
+	mut elements := [ui.label('semantic-index-progress', files,
+		ui.rect(0, 0, frame.width, if show_passages { 13.0 } else { height - 6 }),
+		style)]
+	if show_passages {
+		passages := tr(.workspace_index_passage_count).replace('{done}', progress.embedded.str()).replace('{total}', progress.segments.str())
+		elements << ui.label('semantic-index-passages', passages,
+			ui.rect(0, 13, frame.width, 13), ui.TextStyle{ ...style, color: theme.foreground })
+	}
 	if progress.total > 0 {
 		width := math.min(120.0, frame.width * 0.75)
 		start := (frame.width - width) / 2
@@ -109,7 +121,7 @@ fn (window &DesktopWindow) settings_index_file() ?string {
 		|| index.model_path != window.settings_model || !os.is_file(index.database) {
 		return none
 	}
-	stamp := workspace_model_stamp(window.settings_model) or { return none }
+	stamp := workspace_file_stamp(window.settings_model) or { return none }
 	if stamp != index.model_stamp {
 		return none
 	}
@@ -129,9 +141,25 @@ fn (window &DesktopWindow) semantic_settings_view(frame ui.Rect, theme ui.Compon
 		semantic_settings_button('settings-close', tr(.settings_close),
 			ui.rect(x + width - 80, top + 5, 80, 30), true, true, theme),
 		window.semantic_model_card(ui.rect(x, top + 62, width, model_height), has_model, theme),
-		window.semantic_index_card(ui.rect(x, top + 78 + model_height, width, 136),
-			has_model, theme),
+		window.settings_workspace_index_card(frame, theme),
 	])
+}
+
+fn (window &DesktopWindow) settings_workspace_index_card(frame ui.Rect, theme ui.ComponentTheme) ui.Element {
+	width := math.max(0.0, math.min(620.0, frame.width - 40))
+	model_height := if window.settings_error != '' { 184.0 } else { 144.0 }
+	return window.semantic_index_card(ui.rect((frame.width - width) / 2, 114 + model_height, width, 136),
+		os.is_file(window.settings_model), theme)
+}
+
+fn (window &DesktopWindow) empty_index_activity(frame ui.Rect, theme ui.ComponentTheme) ui.Element {
+	root := window.directory.root
+	return ui.view('semantic-empty-activity', frame, ui.BoxStyle{ transparent: true },
+		if window.search.show_index_activity(root) {
+			[window.search.index_activity(root, ui.rect(0, 0, frame.width, frame.height), theme)]
+		} else {
+			[]ui.Element{}
+		})
 }
 
 fn semantic_settings_card_style(theme ui.ComponentTheme) ui.BoxStyle {
@@ -161,7 +189,7 @@ fn semantic_settings_card_heading(title string, symbol string, width f64, theme 
 }
 
 fn semantic_settings_button(id string, label string, frame ui.Rect, primary bool, enabled bool, theme ui.ComponentTheme) ui.Element {
-	return ui.Element{
+	button := ui.Element{
 		...ui.button(id, label, frame,
 			ui.BoxStyle{
 				bg:     if primary { theme.primary } else { theme.background }
@@ -174,6 +202,7 @@ fn semantic_settings_button(id string, label string, frame ui.Rect, primary bool
 			})
 		enabled: enabled
 	}
+	return if primary { primary_action_button(button, theme) } else { button }
 }
 
 fn semantic_settings_path(path string) string {

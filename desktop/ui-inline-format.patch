@@ -1,0 +1,119 @@
+--- a/core/component_textview.v
++++ b/core/component_textview.v
+@@ -523,6 +523,14 @@
+ 			.text {
+ 				marks << b.highlight_boxes(item, ox, oy)
+ 				front << b.text(item, ox, oy)
++				if item.strike && item.advance > 0 {
++					if line := b.lay.lines[item.line] {
++						// Strike is an ink decoration, independent of native label attributes.
++						y := line.baseline - item.size * 0.28
++						front << view('', rect(item.text_x - ox, y - oy, item.advance,
++							math.max(1, item.size / 16)), BoxStyle{bg: b.colors.role_color(item.role)}, [])
++					}
++				}
+ 			}
+ 			.image {
+ 				front << b.image_el(item, ox, oy)
+--- a/appkit/text_label_baseline.h
++++ b/appkit/text_label_baseline.h
+@@ -5,7 +5,7 @@
+ #include <objc/message.h>
+ #include <objc/runtime.h>
+ 
+-static char ui2_line_baseline_key, ui2_line_inset_key;
++static char ui2_line_baseline_key, ui2_line_inset_key, ui2_line_italic_key;
+ 
+ static id ui2_baseline_object(id view, const char *name) {
+     return ((id (*)(id, SEL))objc_msgSend)(view, sel_registerName(name));
+@@ -86,6 +86,31 @@
+     return count;
+ }
+ 
++// Core Text may choose an upright fallback for a character missing from
++// the italic system face. Shear only those glyph runs, keeping their advances
++// and the original positions used by the caret and selection.
++static void ui2_draw_label_runs(CTLineRef line, CGContextRef cg, double x, double y, bool italic) {
++    if (!italic) {
++        CGContextSetTextPosition(cg, x, y);
++        CTLineDraw(line, cg);
++        return;
++    }
++    CFArrayRef runs = CTLineGetGlyphRuns(line);
++    for (CFIndex i = 0, count = CFArrayGetCount(runs); i < count; i++) {
++        CTRunRef run = CFArrayGetValueAtIndex(runs, i);
++        CTFontRef font = CFDictionaryGetValue(CTRunGetAttributes(run), kCTFontAttributeName);
++        CTFontSymbolicTraits traits = font ? CTFontGetSymbolicTraits(font) : kCTFontTraitItalic;
++        bool upright = !(traits & (kCTFontTraitItalic | kCTFontTraitColorGlyphs));
++        CGContextSaveGState(cg);
++        CGContextTranslateCTM(cg, x, y);
++        if (upright) CGContextConcatCTM(cg, CGAffineTransformMake(1, 0, -0.20, 1, 0, 0));
++        CGContextSetTextMatrix(cg, CGAffineTransformMakeScale(1, -1));
++        CGContextSetTextPosition(cg, 0, 0);
++        CTRunDraw(run, cg, CFRangeMake(0, 0));
++        CGContextRestoreGState(cg);
++    }
++}
++
+ static void ui2_draw_baseline_label(id view, SEL command, CGRect dirty) {
+     id value = objc_getAssociatedObject(view, &ui2_line_baseline_key);
+     if (!value) {
+@@ -113,13 +138,12 @@
+     CGPoint pixel = CGContextConvertPointToDeviceSpace(cg, CGPointMake(x, y));
+     pixel.x = round(pixel.x);
+     x = CGContextConvertPointToUserSpace(cg, pixel).x;
+-    CGContextSetTextPosition(cg, x, y);
+-    CTLineDraw(line, cg);
++    ui2_draw_label_runs(line, cg, x, y, objc_getAssociatedObject(view, &ui2_line_italic_key) != nil);
+     CGContextRestoreGState(cg);
+     CFRelease(line);
+ }
+ 
+-static void ui2_set_line_baseline(id view, double baseline, double inset) {
++static void ui2_set_line_baseline(id view, double baseline, double inset, bool italic) {
+     id previous = objc_getAssociatedObject(view, &ui2_line_baseline_key);
+     if (baseline < 0 && !previous) return;
+     if (baseline >= 0) {
+@@ -128,7 +152,8 @@
+         Method inherited = class_getInstanceMethod(type, draw);
+         class_addMethod(type, draw, (IMP)ui2_draw_baseline_label, method_getTypeEncoding(inherited));
+         if (previous && ui2_baseline_double(previous, "doubleValue") == baseline
+-            && ui2_baseline_double(objc_getAssociatedObject(view, &ui2_line_inset_key), "doubleValue") == inset) return;
++            && ui2_baseline_double(objc_getAssociatedObject(view, &ui2_line_inset_key), "doubleValue") == inset
++            && (objc_getAssociatedObject(view, &ui2_line_italic_key) != nil) == italic) return;
+     }
+     Class number = objc_getClass("NSNumber");
+     SEL make = sel_registerName("numberWithDouble:");
+@@ -136,6 +161,8 @@
+     id x = baseline < 0 ? nil : ((id (*)(Class, SEL, double))objc_msgSend)(number, make, inset);
+     objc_setAssociatedObject(view, &ui2_line_baseline_key, y, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+     objc_setAssociatedObject(view, &ui2_line_inset_key, x, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++    objc_setAssociatedObject(view, &ui2_line_italic_key, baseline >= 0 && italic ? y : nil,
++                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+     ((void (*)(id, SEL, bool))objc_msgSend)(view, sel_registerName("setNeedsDisplay:"), true);
+ }
+ 
+--- a/appkit/embedded_text_font_darwin.v
++++ b/appkit/embedded_text_font_darwin.v
+@@ -6,7 +6,7 @@
+ 	#flag -framework CoreText
+ 	#include "@VMODROOT/appkit/text_label_baseline.h"
+ 
+-	fn C.ui2_set_line_baseline(macos.Id, f64, f64)
++	fn C.ui2_set_line_baseline(macos.Id, f64, f64, bool)
+ 
+ 	fn C.ui2_text_line_spans(&u8, int, macos.Id, voidptr) int
+ 
+@@ -47,9 +47,10 @@
+ 				if style.line_frame_height > 0 {
+ 					frame := macos.msg_rect(target, 'frame')
+ 					macos.msg_void_rect(target, 'setFrame:', macos.rect(frame.x,
+-						frame.y + style.line_frame_offset, frame.width, style.line_frame_height))
++						frame.y + style.line_frame_offset,
++						frame.width + if style.italic { style.size * 0.22 } else { 0.0 }, style.line_frame_height))
+ 				}
+-				C.ui2_set_line_baseline(target, style.line_baseline, style.line_inset)
++				C.ui2_set_line_baseline(target, style.line_baseline, style.line_inset, style.italic)
+ 			}
+ 			.button {
+ 				if family == '' { return }

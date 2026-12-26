@@ -164,7 +164,7 @@ fn test_table_menu_glass_stays_behind_rows_when_hover_changes() ! {
 		state = step.state
 		popup := table_menu_popup(VisualTableMenu{ cell: cell, state: state }, anchor, window, theme)!
 		surface := popup.children.filter(it.accessibility_role == 'menu')[0]
-		assert surface.children.len == 7
+		assert surface.children.len == cell.menu_items().len+1
 		assert surface.children[0].id == 'table-menu-glass'
 		assert surface.children[0].action_id == ''
 		assert surface.children[index + 1].id == action

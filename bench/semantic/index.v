@@ -12,6 +12,8 @@ import vmarkdown
 
 // Covers the passage splitter, document prompt, and vector representation.
 const index_version = '1'
+const index_passage_batch = 8
+const index_passage_batch_time = 750 * time.millisecond
 const index_metadata_query = 'SELECT version, root, model, dimensions FROM metadata WHERE id = 1'
 
 struct SyncResult {
@@ -47,6 +49,8 @@ fn create_index_schema(db &sqlite.DB) ! {
 		'CREATE TABLE IF NOT EXISTS passages (id INTEGER PRIMARY KEY, path TEXT NOT NULL REFERENCES documents(path) ON DELETE CASCADE, start INTEGER NOT NULL, end INTEGER NOT NULL, line INTEGER NOT NULL, col INTEGER NOT NULL, vector_key TEXT NOT NULL REFERENCES vectors(key))',
 		'CREATE INDEX IF NOT EXISTS passages_path ON passages(path)',
 		'CREATE INDEX IF NOT EXISTS passages_vector ON passages(vector_key)',
+		'CREATE TABLE IF NOT EXISTS pending_passages (path TEXT NOT NULL, digest TEXT NOT NULL, ordinal INTEGER NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, line INTEGER NOT NULL, col INTEGER NOT NULL, vector_key TEXT NOT NULL REFERENCES vectors(key), PRIMARY KEY (path, digest, ordinal))',
+		'CREATE INDEX IF NOT EXISTS pending_passages_vector ON pending_passages(vector_key)',
 	] {
 		db.exec(statement)!
 	}
@@ -88,7 +92,10 @@ struct IndexProgress {
 }
 
 fn report_index_progress(path string, progress IndexProgress) {
-	if path != '' {
+	if path == '-' {
+		println(json2.encode(progress))
+		flush_stdout()
+	} else if path != '' {
 		os.write_file(path, json2.encode(progress)) or {}
 	}
 }
@@ -141,82 +148,167 @@ fn sync_index(engine voidptr, dims int, model string, root string, path string, 
 	mut stats := SyncResult{}
 	files := vmarkdown.semantic_workspace_files(root)!
 	mut indexed := map[string]bool{}
+	mut timer := time.new_stopwatch()
 	for i, file in files {
 		if index_owner_exited(owner_pid) {
 			return error('indexing interrupted because Desktop exited')
 		}
-		report_index_progress(progress_path, IndexProgress{ phase: 'indexing', completed: i, total: files.len, file: os.file_name(file) })
-		// Recheck the file and its indexed digest under the write lock, since
-		// a previous helper or another process may have committed it already.
-		db.exec('BEGIN IMMEDIATE')!
-		writing = true
+		if i == 0 || progress_path != '-' || timer.elapsed() >= 250 * time.millisecond {
+			report_index_progress(progress_path, IndexProgress{ phase: 'indexing', completed: i, total: files.len, file: os.file_name(file) })
+			timer.restart()
+		}
 		if !os.is_file(file) || os.real_path(file) != file {
-			db.exec('COMMIT')!
-			writing = false
 			continue
 		}
 		source := vmarkdown.read_markdown_file(file)!.text
 		digest := sha256.hexhash(source)
-		unchanged := db.exec_param2('SELECT 1 FROM documents WHERE path = ? AND digest = ?', file, digest)!
-		if unchanged.len > 0 {
-			db.exec('COMMIT')!
-			writing = false
+		if index_has_document(&db, file, digest)! {
 			indexed[file] = true
 			stats.unchanged_files++
 			continue
 		}
 		chunks := passages(source)!
-		db.exec_param('DELETE FROM documents WHERE path = ?', file)!
-		db.exec_param2('INSERT INTO documents VALUES (?, ?)', file, digest)!
-		mut timer := time.new_stopwatch()
-		for j, chunk in chunks {
-			if index_owner_exited(owner_pid) {
-				return error('indexing interrupted because Desktop exited')
-			}
-			if progress_path != '' && (j == 0 || timer.elapsed() >= 150 * time.millisecond) {
-				report_index_progress(progress_path, IndexProgress{'indexing', i, files.len, os.file_name(file), chunks.len, j})
-				timer.restart()
-			}
-			input := document_prompt(chunk)
-			key := sha256.hexhash(input)
-			existing := db.exec_param('SELECT 1 FROM vectors WHERE key = ?', key)!
-			if existing.len == 0 {
-				store_vector(&db, key, embed(engine, dims, input)!)!
-				stats.new_vectors++
-			} else {
-				stats.reused_vectors++
-			}
-			db.exec_param_many('INSERT INTO passages (path, start, end, line, col, vector_key) VALUES (?, ?, ?, ?, ?, ?)',
-				[file, chunk.start.str(), chunk.end.str(), chunk.line.str(), chunk.column.str(),
-					key])!
+		progress := IndexProgress{
+			phase:     'indexing'
+			completed: i
+			total:     files.len
+			file:      os.file_name(file)
+			segments:  chunks.len
 		}
-		// The digest becomes a resume checkpoint only when every passage and
-		// its vectors have been committed with it.
-		db.exec('COMMIT')!
-		writing = false
-		indexed[file] = true
-		stats.updated_files++
+		if sync_index_document(&db, engine, dims, file, digest, chunks, progress_path, progress,
+			owner_pid, mut stats)! {
+			indexed[file] = true
+		}
 	}
 	report_index_progress(progress_path, IndexProgress{ phase: 'committing', completed: files.len, total: files.len })
 	db.exec('BEGIN IMMEDIATE')!
 	writing = true
-	for row in db.exec('SELECT path FROM documents')! {
+	// A file may have reverted to its published digest after an interrupted
+	// edit. Recheck only paths with checkpoints under the writer lock so a
+	// concurrent sync of a newer on-disk version keeps its work.
+	for row in db.exec('SELECT DISTINCT p.path, d.digest FROM pending_passages p JOIN documents d ON d.path = p.path')! {
+		file, digest := row.vals[0], row.vals[1]
+		if indexed[file] && indexed_source_file(file, digest)! {
+			db.exec_param('DELETE FROM pending_passages WHERE path = ?', file)!
+		}
+	}
+	for row in db.exec('SELECT path FROM documents UNION SELECT path FROM pending_passages')! {
 		file := row.vals[0]
 		// Keep paths added after our scan, including a concurrent helper's
 		// newly indexed files. The next sync will check their digests.
 		if indexed[file] || (os.is_file(file) && os.real_path(file) == file) {
 			continue
 		}
+		db.exec_param('DELETE FROM pending_passages WHERE path = ?', file)!
 		db.exec_param('DELETE FROM documents WHERE path = ?', file)!
-		stats.removed_files++
+		stats.removed_files += db.get_affected_rows_count()
 	}
 	// Keep vectors available until all new paths have been indexed, so a
 	// renamed document can reuse its original embeddings across checkpoints.
-	db.exec('DELETE FROM vectors WHERE NOT EXISTS (SELECT 1 FROM passages WHERE vector_key = vectors.key)')!
+	db.exec('DELETE FROM vectors WHERE NOT EXISTS (SELECT 1 FROM passages WHERE vector_key = vectors.key) AND NOT EXISTS (SELECT 1 FROM pending_passages WHERE vector_key = vectors.key)')!
 	db.exec('COMMIT')!
 	writing = false
 	report_index_progress(progress_path, IndexProgress{ phase: 'ready', completed: files.len, total: files.len })
 	return stats
+}
+
+fn index_has_document(db &sqlite.DB, file string, digest string) !bool {
+	return db.exec_param2('SELECT 1 FROM documents WHERE path = ? AND digest = ?', file, digest)!.len > 0
+}
+
+fn sync_index_document(db &sqlite.DB, engine voidptr, dims int, file string, digest string, chunks []Passage, progress_path string, progress IndexProgress, owner_pid int, mut stats SyncResult) !bool {
+	mut writing := false
+	defer {
+		if writing {
+			db.exec('ROLLBACK') or {}
+		}
+	}
+	mut reported := -1
+	mut notice_timer := time.new_stopwatch()
+	for !index_owner_exited(owner_pid) {
+		db.exec('BEGIN IMMEDIATE')!
+		writing = true
+		if index_has_document(db, file, digest)! {
+			db.exec('COMMIT')!
+			writing = false
+			stats.unchanged_files++
+			return true
+		}
+		// The transaction owns the next contiguous ordinal and commits its
+		// vector with the passage. Other helpers can take over between batches.
+		rows := db.exec_param2('SELECT COALESCE(MAX(ordinal) + 1, 0) FROM pending_passages WHERE path = ? AND digest = ?', file, digest)!
+		start := rows[0].vals[0].int()
+		if start == chunks.len {
+			// The source may have changed while batches were being committed.
+			// Publish only the snapshot whose digest still matches the file.
+			if indexed_source_file(file, digest)! {
+				db.exec_param('DELETE FROM documents WHERE path = ?', file)!
+				db.exec_param2('INSERT INTO documents VALUES (?, ?)', file, digest)!
+				db.exec_param2('INSERT INTO passages (path, start, end, line, col, vector_key) SELECT path, start, end, line, col, vector_key FROM pending_passages WHERE path = ? AND digest = ? ORDER BY ordinal', file, digest)!
+				db.exec_param('DELETE FROM pending_passages WHERE path = ?', file)!
+				db.exec('COMMIT')!
+				writing = false
+				stats.updated_files++
+				return true
+			}
+			db.exec_param2('DELETE FROM pending_passages WHERE path = ? AND digest = ?', file, digest)!
+			db.exec('COMMIT')!
+			writing = false
+			return false
+		}
+		if start > chunks.len {
+			return error('index checkpoint is outside the document')
+		}
+		if reported < 0 || (start != reported && notice_timer.elapsed() >= 250 * time.millisecond) {
+			report_index_progress(progress_path, IndexProgress{ ...progress, embedded: start })
+			reported = start
+			notice_timer.restart()
+		}
+		mut end := start
+		timer := time.new_stopwatch()
+		for end < chunks.len && end - start < index_passage_batch {
+			if index_owner_exited(owner_pid) {
+				return error('indexing interrupted because Desktop exited')
+			}
+			chunk := chunks[end]
+			input := document_prompt(chunk)
+			key := sha256.hexhash(input)
+			if db.exec_param('SELECT 1 FROM vectors WHERE key = ?', key)!.len == 0 {
+				store_vector(db, key, embed(engine, dims, input)!)!
+				stats.new_vectors++
+			} else {
+				stats.reused_vectors++
+			}
+			db.exec_param_many('INSERT INTO pending_passages (path, digest, ordinal, start, end, line, col, vector_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+				[file, digest, end.str(), chunk.start.str(), chunk.end.str(), chunk.line.str(),
+					chunk.column.str(), key])!
+			end++
+			if timer.elapsed() >= index_passage_batch_time {
+				break
+			}
+		}
+		db.exec('COMMIT')!
+		writing = false
+		if end == chunks.len || notice_timer.elapsed() >= 250 * time.millisecond {
+			report_index_progress(progress_path, IndexProgress{ ...progress, embedded: end })
+			reported = end
+			notice_timer.restart()
+		}
+	}
+	return error('indexing interrupted because Desktop exited')
+}
+
+fn indexed_source_file(file string, digest string) !bool {
+	if !os.is_file(file) || os.real_path(file) != file {
+		return false
+	}
+	source := vmarkdown.read_markdown_file(file) or {
+		if !os.is_file(file) {
+			return false
+		}
+		return err
+	}
+	return sha256.hexhash(source.text) == digest
 }
 
 fn vector_score(bytes []u8, query []f32) !f64 {

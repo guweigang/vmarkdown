@@ -20,9 +20,16 @@
 
 @end
 
-static void *vmd_prompt_web_import_url(void *parentObject, const char *title, const char *hint,
-                                      const char *importTitle, const char *cancelTitle) {
+typedef void (*VMDWebImportCompletion)(const char *);
+
+static void vmd_prompt_web_import_url(void *parentObject, const char *title, const char *hint,
+                                      const char *importTitle, const char *cancelTitle,
+                                      VMDWebImportCompletion completion) {
     NSWindow *parent = parentObject;
+    if (!parent || parent.attachedSheet) {
+        completion(NULL);
+        return;
+    }
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = [NSString stringWithUTF8String:title];
     alert.informativeText = [NSString stringWithUTF8String:hint];
@@ -44,6 +51,7 @@ static void *vmd_prompt_web_import_url(void *parentObject, const char *title, co
     input.richText = NO;
     input.importsGraphics = NO;
     input.allowsUndo = YES;
+    input.insertionPointColor = NSColor.controlAccentColor;
     input.smartInsertDeleteEnabled = NO;
     input.automaticQuoteSubstitutionEnabled = NO;
     input.automaticDashSubstitutionEnabled = NO;
@@ -74,11 +82,30 @@ static void *vmd_prompt_web_import_url(void *parentObject, const char *title, co
     NSWindow *dialog = alert.window;
     [dialog recalculateKeyViewLoop];
     dialog.initialFirstResponder = input;
-    [dialog makeFirstResponder:input];
-    NSString *url = [alert runModal] == NSAlertFirstButtonReturn ? [[input.string copy] autorelease] : nil;
+    // A modal sheet keeps the application's normal event loop running, so
+    // NSTextView can update its insertion indicator as soon as the sheet opens.
+    __block BOOL focused = NO;
+    void (^focusInput)(void) = ^{
+        if (!focused && parent.attachedSheet == dialog && dialog.isKeyWindow) {
+            focused = [dialog makeFirstResponder:input];
+            if (focused) {
+                [input.layoutManager ensureLayoutForTextContainer:input.textContainer];
+                [input updateInsertionPointStateAndRestartTimer:YES];
+            }
+        }
+    };
+    NSNotificationCenter *notifications = NSNotificationCenter.defaultCenter;
+    id observer = [notifications addObserverForName:NSWindowDidBecomeKeyNotification
+        object:dialog queue:nil usingBlock:^(NSNotification *notification) {
+            dispatch_async(dispatch_get_main_queue(), focusInput);
+        }];
+    [alert beginSheetModalForWindow:parent completionHandler:^(NSModalResponse result) {
+        [notifications removeObserver:observer];
+        completion(result == NSAlertFirstButtonReturn ? input.string.UTF8String : NULL);
+    }];
+    dispatch_async(dispatch_get_main_queue(), focusInput);
 
     [input release];
     [scroll release];
     [alert release];
-    return url;
 }

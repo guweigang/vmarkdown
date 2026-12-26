@@ -4,6 +4,7 @@ import encoding.utf8
 import json2
 import net.urllib
 import strings
+import ui
 import vmarkdown
 
 struct PluginHeading {
@@ -21,7 +22,7 @@ struct DesktopPluginPatch {
 
 const desktop_plugin_manifest_prefix = '// markdocx-plugin:'
 const desktop_plugin_read_capabilities = ['document.text', 'document.selection', 'markdown.ast']
-const desktop_plugin_write_capabilities = ['document.edit']
+const desktop_plugin_write_capabilities = ['document.edit', 'review.write']
 
 struct InstalledDesktopPlugin {
 	path     string
@@ -32,10 +33,13 @@ struct DesktopPluginManifest {
 	api_version int                    @[json: 'apiVersion']
 	id          string                 @[required]
 	name        string                 @[required]
-	commands    []DesktopPluginCommand @[required]
+	commands    []DesktopPluginCommand
+	functions   []DesktopFormulaDeclaration
 }
 
 struct DesktopPluginCommand {
+	shortcut string @[omitempty]
+	automation bool @[json: 'macro']
 	id      string @[required]
 	name    string @[required]
 	reads   []string
@@ -75,6 +79,7 @@ struct DesktopPluginNode {
 }
 
 struct DesktopPluginOutcome {
+	reviews []MacroReview
 	snapshot string
 	edits    []DesktopPluginPatch
 	message  string
@@ -96,15 +101,36 @@ fn desktop_plugin_manifest(script string) !DesktopPluginManifest {
 		return error('Unsupported MarkDocX plugin API version.')
 	}
 	manifest := json2.decode[DesktopPluginManifest](declaration, strict: true)!
-	if !valid_desktop_plugin_id(manifest.id) || manifest.name.trim_space() == '' || manifest.commands.len == 0 {
-		return error('A plugin requires a stable ID, a name and at least one command.')
+	if !valid_desktop_plugin_id(manifest.id) || manifest.name.trim_space() == '' {
+		return error('A plugin requires a stable ID and a name.')
 	}
+	if manifest.functions.len > 0 {
+		if manifest.functions.len != 1 || manifest.commands.len != 0 {
+			return error('Declare one table function in a dedicated plugin.')
+		}
+		manifest.functions[0].signature()!
+	} else if manifest.commands.len == 0 {
+		return error('A plugin requires a command or a table function.')
+	}
+	mut shortcuts := map[string]bool{}
 	mut commands := map[string]bool{}
 	for command in manifest.commands {
 		if !valid_desktop_plugin_id(command.id) || command.name.trim_space() == '' || commands[command.id] {
 			return error('Each command requires a unique stable ID and a name.')
 		}
 		commands[command.id] = true
+		if command.shortcut != '' {
+			if !command.automation || !valid_macro_shortcut(command.shortcut) || shortcuts[command.shortcut] {
+				return error(tr(.macro_conflict))
+			}
+			shortcuts[command.shortcut] = true
+		}
+		if !command.automation && 'review.write' in command.writes {
+			return error('review.write requires macro: true.')
+		}
+		if command.automation && 'markdown.ast' in command.reads {
+			return error('Use document.text for macro collections, or run() for named AST queries.')
+		}
 		for capability in command.reads {
 			if capability !in desktop_plugin_read_capabilities {
 				return error('Unknown plugin read capability: ' + capability)
@@ -131,12 +157,18 @@ fn desktop_plugin_manifest(script string) !DesktopPluginManifest {
 	return manifest
 }
 
-fn desktop_plugin_context(command DesktopPluginCommand, source string, selection ?DesktopPluginSelection, snapshot string) !string {
+fn desktop_plugin_context(command DesktopPluginCommand, source string, selection ?DesktopPluginSelection, snapshot string, answers map[string]string) !string {
 	mut context := {
 		'snapshot': json2.Any(snapshot)
 	}
+	if command.automation && answers.len != 0 {
+		context['inputs'] = json2.decode[json2.Any](json2.encode(answers))!
+	}
 	if 'document.text' in command.reads {
 		context['source'] = json2.Any(source)
+		if command.automation {
+			context['model'] = json2.decode[json2.Any](json2.encode(macro_model(source)!))!
+		}
 	}
 	if 'document.selection' in command.reads {
 		context['selection'] = if selected := selection {
@@ -255,10 +287,14 @@ fn desktop_plugin_selection(app &Desktop) ?DesktopPluginSelection {
 
 fn desktop_plugin_outcome(command DesktopPluginCommand, result string, snapshot string) !DesktopPluginOutcome {
 	fields := json2.decode[map[string]json2.Any](result, strict: true)!
-	if fields.keys().any(it !in ['snapshot', 'edits', 'message']) {
+	if fields.keys().any(it !in ['snapshot', 'edits', 'message'] && !(it == 'reviews' && command.automation)) {
 		return error('Unknown plugin result field.')
 	}
 	outcome := json2.decode[DesktopPluginOutcome](result, strict: true)!
+	if outcome.reviews.len > 0 {
+		if !command.automation || 'review.write' !in command.writes {return error('Declare review.write to add comments or suggestions.')}
+		if outcome.snapshot != snapshot || outcome.edits.len > 0 {return error(tr(.plugin_patch_invalid))}
+	}
 	if outcome.edits.len > 0 {
 		if 'document.edit' !in command.writes {
 			return error('Plugin must declare document.edit to change the document.')
@@ -304,6 +340,7 @@ fn plugin_headings(headings []OutlineHeading) []PluginHeading {
 }
 
 fn (mut app Desktop) apply_desktop_plugin_patches(patches []DesktopPluginPatch) ! {
+	if app.read_only { return error(tr(.read_only_mode)) }
 	if app.review.tracking {
 		return error(tr(.plugin_patch_invalid))
 	}
@@ -367,6 +404,15 @@ fn (mut app Desktop) navigate_heading_fragment(fragment string) {
 
 struct DesktopPluginStudio {
 mut:
+	number int
+	pane string
+	log_lines []string
+	target string
+	target_source string
+	panel_hidden bool
+	search ui.CodeSearchState
+	caret int = -1
+	selection_pending bool
 	open       bool
 	text       string
 	saved_text string
@@ -375,6 +421,7 @@ mut:
 	selection  ?DesktopPluginSelection
 	sample     bool = true
 	test       ?DesktopPluginTrial
+	formula_input string = '[1200]'
 	error      string
 	line       int
 	failure    ?PluginRunFailure
@@ -391,6 +438,7 @@ struct PluginTypeDiagnostic {
 	start   int
 	length  int
 	line    int
+	column  int
 	code    int
 	message string
 }
@@ -404,12 +452,19 @@ struct PluginTypeCompletion {
 }
 
 struct PluginLanguageResult {
+	info string
+	formatted string
+	position int = -1
+	length int
 	diagnostics []PluginTypeDiagnostic
 	completions []PluginTypeCompletion
 }
 
 struct PluginLanguageState {
 mut:
+	inspect bool
+	info string
+	format bool
 	started     bool
 	timer       bool
 	running     bool

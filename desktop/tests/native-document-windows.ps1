@@ -102,12 +102,14 @@ try {
         [void](Wait-Until { [IO.File]::ReadAllText($fixture) -ceq $Expected } $Message)
     }
 
-    Wait-Mode 'preview'
+    Wait-Mode 'edit'
     $rich = Find-Editor 'RichEdit50W'
-    if (([NativeDocumentProbe]::GetWindowLongPtrW($rich, -16).ToInt64() -band 0x800) -eq 0) {
-        throw 'The loaded Read mode RichEdit is not read-only'
-    }
-    Write-Host 'PASS: RichEdit Read loaded the document in read-only mode.'
+    Press-Key '^2'
+    [void](Wait-Until {
+        ([NativeDocumentProbe]::GetWindowLongPtrW($rich, -16).ToInt64() -band 0x800) -ne 0
+    } 'The opened RichEdit did not switch to read-only')
+    Write-Host 'PASS: The shared RichEdit switched to read-only.'
+    Press-Key '^2'
     Press-Key '^3'
     Wait-Mode 'source'
     $source = Find-Editor 'Scintilla'
@@ -144,10 +146,10 @@ try {
     Remove-Item -LiteralPath $ready -ErrorAction SilentlyContinue
     $process = Start-Process -FilePath $binary -ArgumentList $launch -PassThru -Environment $probeEnvironment
     $root = Wait-Until { $process.Refresh(); $process.MainWindowHandle } 'The saved Markdown did not reopen'
-    Wait-Mode 'preview'
+    Wait-Mode 'edit'
     $null = Find-Editor 'RichEdit50W'
     if ([IO.File]::ReadAllText($fixture) -cne $afterSource) { throw 'The reopened Markdown lost the saved cell value' }
-    Write-Host 'PASS: packaged Scintilla Source and shared RichEdit Read/Edit, Unicode table caret, CRLF save, cross-mode undo/redo, close and reopen.'
+    Write-Host 'PASS: packaged Scintilla Source and shared RichEdit, Unicode table caret, CRLF save, cross-mode undo/redo, close and reopen.'
 } finally {
     if ($process -and !$process.HasExited) {
         Stop-Process -Id $process.Id -Force -ErrorAction Continue

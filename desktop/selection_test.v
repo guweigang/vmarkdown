@@ -128,6 +128,10 @@ fn test_selection_toolbar_uses_edit_or_preview_actions() {
 	edit_menu := app.selection_actions(frame, theme)?
 	assert edit_menu.children.filter(it.kind == .button).map(it.id) == edit_selection_actions.map(it.id)
 	assert edit_menu.children.all(it.enabled)
+	app.read_only = true
+	assert app.rendered_selection() != none
+	assert app.selection_actions(frame, theme) == none
+	app.read_only = false
 	app.mode = .preview
 	preview_menu := app.selection_actions(frame, theme)?
 	assert preview_menu.children.filter(it.kind == .button).map(it.id) == selection_action_keys.map(it.id)
@@ -197,4 +201,42 @@ fn test_edit_underline_renders_only_the_selected_text() {
 	assert fills.all(it.frame.x >= layout.items[0].frame.x)
 	masked := underline_preview_layout(layout, app.preview.underlines, block.range, colors)
 	assert masked.items.len == layout.items.len
+}
+
+fn test_italic_and_strike_handle_punctuation_and_complete_inline_runs() {
+	for format in [SelectionFormat.italic, .strike] {
+		for source, phrase in {'甲(乙)丙。': '(乙)', '先核对 `B2` 再保存。': '核对 B2 再'} {
+			mut app := Desktop{source: source, mode: .edit}
+			app.update_preview()!
+			at := app.preview.doc.text.index(phrase)?
+			range := ui.TextViewRange{start: at, end: at + phrase.len}
+			before := app.preview.doc.text
+			app.apply_selection_format(range, format)!
+			assert app.preview.doc.text == before
+			assert app.preview.selection_format_range(range, format)? == range
+			assert app.source.contains('`B2`') == source.contains('`B2`')
+			app.apply_selection_format(range, format)!
+			assert app.source == source
+		}
+	}
+}
+
+fn test_strikethrough_reader_draws_a_stroke_over_the_selected_run() {
+	mut app := Desktop{source: 'Before 中文 after.', mode: .edit}
+	app.update_preview()!
+	range := ui.TextViewRange{start: 'Before '.len, end: 'Before 中文'.len}
+	app.apply_selection_format(range, .strike)!
+	layout := app.preview_layout(800)
+	item := layout.items.filter(it.kind == .text && it.strike)[0]
+	assert item.text.trim_space() == '中文'
+	colors := ui.text_view_colors(desktop_theme())
+	reader := ui.rich_text_view(ui.TextViewConfig{
+		id: 'format-test'
+		frame: ui.rect(0, 0, layout.width, layout.height)
+		layout: layout
+		colors: colors
+	})!
+	assert reader.children.any(it.kind == .view && it.frame.x == item.text_x
+		&& it.frame.width == item.advance && it.frame.height >= 1
+		&& it.frame.y < layout.lines[item.line].baseline && it.frame.y > item.frame.y)
 }

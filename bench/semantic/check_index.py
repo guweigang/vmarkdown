@@ -59,7 +59,14 @@ def check_interrupted_sync(binary, model):
         with sqlite3.connect(database) as db:
             assert db.execute("SELECT path FROM documents").fetchall() == [(str(checkpoint),)]
             assert db.execute("SELECT count(*) FROM passages").fetchone() == (1,)
-            assert db.execute("SELECT count(*) FROM vectors").fetchone() == (1,)
+            ordinals = db.execute(
+                "SELECT ordinal FROM pending_passages WHERE path = ? ORDER BY ordinal",
+                (str(interrupted),),
+            ).fetchall()
+            checkpoint_count = len(ordinals)
+            assert checkpoint_count > 0
+            assert ordinals == [(i,) for i in range(checkpoint_count)]
+            assert db.execute("SELECT count(*) FROM vectors").fetchone()[0] > 1
 
         resumed = subprocess.run(
             [binary, model, "--sync", workspace, database],
@@ -72,9 +79,12 @@ def check_interrupted_sync(binary, model):
         assert counts["new_vectors"] > 0, counts
         with sqlite3.connect(database) as db:
             assert db.execute("SELECT count(*) FROM documents").fetchone() == (2,)
+            total = db.execute("SELECT count(*) FROM passages WHERE path = ?", (str(interrupted),)).fetchone()[0]
+            assert counts["new_vectors"] + counts["reused_vectors"] == total - checkpoint_count, counts
+            assert db.execute("SELECT count(*) FROM pending_passages").fetchone() == (0,)
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
             assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-        print(f"PASS: interrupted Desktop sync resumes from its committed file: {counts}")
+        print(f"PASS: interrupted Desktop sync skipped {checkpoint_count} committed passages: {counts}")
 
 
 def run_checks(binary, model, readme):
@@ -121,7 +131,15 @@ def run_checks(binary, model, readme):
 
         initial = cli("--sync")
         assert initial["updated_files"] == 2 and initial["new_vectors"] > 2, initial
+        # Simulate an interrupted version B followed by a revert to published A.
+        with sqlite3.connect(database) as db:
+            db.execute("INSERT INTO vectors VALUES ('abandoned', X'00')")
+            db.execute("INSERT INTO pending_passages VALUES (?, 'version-b', 0, 0, 1, 1, 1, 'abandoned')",
+                       (str(guide),))
         unchanged = cli("--sync")
+        with sqlite3.connect(database) as db:
+            assert not db.execute("SELECT 1 FROM pending_passages").fetchall()
+            assert not db.execute("SELECT 1 FROM vectors WHERE key = 'abandoned'").fetchall()
         assert unchanged["unchanged_files"] == 2 and unchanged["new_vectors"] == 0, unchanged
         assert any(
             hit["path"] == str(manual) and "systemd" in hit["text"]
@@ -171,9 +189,13 @@ def run_checks(binary, model, readme):
             assert db.execute(
                 "SELECT count(*) FROM passages WHERE path = ?", (str(renamed),)
             ).fetchone() == (4,)
+            assert db.execute(
+                "SELECT ordinal FROM pending_passages WHERE path = ? ORDER BY ordinal",
+                (str(renamed),),
+            ).fetchall() == [(0,), (1,)]
             db.execute("DROP TRIGGER fail_passage")
         updated = cli("--sync")
-        assert updated["updated_files"] == 1 and updated["new_vectors"] == 1, updated
+        assert updated["updated_files"] == 1 and updated["new_vectors"] == 0 and updated["reused_vectors"] == 0, updated
         guide_hit(renamed, "第三次修订")
 
         renamed.unlink()
@@ -185,7 +207,7 @@ def run_checks(binary, model, readme):
         assert query("vhttpd") == []
         with sqlite3.connect(database) as db:
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
-            for table in ("documents", "passages", "vectors"):
+            for table in ("documents", "passages", "pending_passages", "vectors"):
                 assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
 
         print("PASS: persistence across processes, no-op sync, incremental save, rename reuse, "

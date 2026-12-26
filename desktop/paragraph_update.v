@@ -63,14 +63,33 @@ fn (mut app Desktop) try_paragraph_update(source string, range ui.TextViewRange,
 }
 
 fn (mut app Desktop) install_paragraph_update(source string, cached ReaderLayout, updated ParagraphUpdate, range ui.TextViewRange, caret int) bool {
-	layout, stable_line := splice_paragraph_layout(cached.layout, updated, range) or { return false }
+	$if macos {
+		if app.source.contains('data-vmd-wrap') { return false }
+	}
+	if app.paged && (app.preview.figure_captions.len > 0
+		|| app.preview.doc.source.contains('<section class="footnotes">')) { return false }
+	if app.source.contains(grid_prefix) || app.source.contains(book_prefix) {return false}
+	if app.source.contains(format_prefix) {
+		block := app.preview.visual_blocks[app.visual.active] or {return false}
+		span := block.spans[0] or {return false}
+		if preceding_design(app.source, markdown_line_start(app.source, span.source_start)) != none {
+			return false
+		}
+	}
+	base := if flow := cached.flow { flow.layout } else { cached.layout }
+	if app.paged && (cached.flow == none || app.sheets.blank) { return false }
+	layout, stable_line := splice_paragraph_layout(base, updated, range) or { return false }
 	app.record_visual_edit(source, caret, none)
 	app.source = source
 	app.review.target = none
 	app.visual.pending_lines = 0
 	app.install_preview(updated.preview)
 	app.visual.native_line_stable = stable_line
-	app.reader_layout = ReaderLayout{ ...cached, layout: layout }
+	if flow := cached.flow {
+		app.cache_sheet(flow.patch(layout, updated, stable_line), cached)
+	} else {
+		app.reader_layout = ReaderLayout{ ...cached, layout: layout }
+	}
 	app.image_layout_doc = ui.TextViewDocument{}
 	if app.mermaid_images.len > 0 {
 		root := mermaid_display_node(updated.preview.empty_items.root, app.mermaid_images)

@@ -48,7 +48,8 @@ fn (window &DesktopWindow) about_view(frame ui.Rect, theme ui.ComponentTheme) ui
 	brand_left := (frame.width - logo - wordmark_width) / 2
 	date := about_release_date(window.preferences.chinese())
 	mut content := [
-		action_button('about-back', tr(.about_back), ui.rect(20, 16, 88, 30), false, theme),
+		navigation_back_button('about-back', tr(.about_back), tr(.about_back),
+			ui.rect(20, 16, 88, 30), theme),
 		ui.image('about-logo', about_logo_path(), ui.rect(brand_left, top, logo, logo)),
 		ui.label('about-wordmark', app_name,
 			ui.rect(brand_left + logo, top + 42 * scale, wordmark_width, 72 * scale), wordmark),

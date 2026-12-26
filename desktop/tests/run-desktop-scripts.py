@@ -12,8 +12,8 @@ import time
 import zlib
 
 
-def run_helper(helper, script, payload, mode="plugin", command="test", typescript=False):
-    request = json.dumps({"script": script, "input": json.dumps(payload), "command": command, "typescript": typescript})
+def run_helper(helper, script, payload, mode="plugin", command="test", typescript=False, automation=False, parameters=()):
+    request = json.dumps({"script": script, "input": json.dumps(payload), "command": command, "typescript": typescript, "automation": automation, "parameters": parameters})
     run = subprocess.run(
         [helper, mode], input=request + "\n", capture_output=True, check=True, text=True, timeout=8
     )
@@ -43,6 +43,12 @@ def check_helper(helper):
     assert "plugin.ts:2:" in reply["error"], reply
     print("PASS: TypeScript compiler reports source diagnostics and compiler globals stay outside the plugin session.")
 
+    reply = run_helper(helper, 'function run() { console.log("中🙂", {n:2}); console.warn("end"); throw Error("fail"); }', {})
+    assert '中🙂 {"n":2}' in reply["output"] and "end" in reply["output"] and "fail" in reply["error"], reply
+    reply = run_helper(helper, 'function run() { for(let i=0;i<500;i++) console.info(i); return {}; }', {})
+    assert len(reply["output"].splitlines()) == 40 and json.loads(reply["result"]) == {}, reply
+    print("PASS: Bounded console output stays separate from results and survives errors.")
+
     fixture = (Path(__file__).resolve().parent / "web_import.html").read_text(encoding="utf-8")
     fixture = fixture.replace("<article>", '<article id="js_content">')
     fixture = fixture.replace("</head>", '<meta property="og:title" content="WeChat Article"></head>')
@@ -51,6 +57,66 @@ def check_helper(helper):
     article = json.loads(reply["result"])
     assert article["title"] == "WeChat Article" and "## Notes" in article["markdown"], reply
     assert "unrelated page content" not in article["markdown"], reply
+
+
+def check_formula_helper(helper):
+    def formula(code, args=(), types=(), ts=False):
+        return run_helper(helper, code, args, mode="formula", typescript=ts, parameters=types)
+
+    example = Path(__file__).resolve().parents[2] / "examples" / "plugins" / "阶梯折扣.ts"
+    reply = formula(example.read_text(encoding="utf-8"), [1200], ["number"], ts=True)
+    assert reply["result"] == "96", reply
+    rectangle = {"rows": 2, "cols": 2, "cells": [None, 2, 3, 4]}
+    reply = formula("function formula(r) { return r.rows + r.cols + r.cells[2] + Number(r.cells[0] === null); }", [rectangle], ["range"])
+    assert reply["result"] == "8", reply
+    for code in ("return Infinity;", "return Promise.resolve(1);", "return '42';"):
+        reply = formula("function formula() {" + code + "}")
+        assert "finite number" in reply["error"], reply
+    reply = formula("function formula(n) { return n; }", ["3"], ["number"])
+    assert "argument 1" in reply["error"], reply
+    reply = formula("function formula() { for (;;) {} }")
+    assert "deadline" in reply["error"].lower(), reply
+    reply = formula("""
+        function formula() {
+            return [typeof fetch, typeof require, typeof os, typeof std, typeof process,
+                    typeof Date, typeof Math.random].filter(value => value === 'undefined').length;
+        }
+    """)
+    assert reply["result"] == "7", reply
+    print("PASS: Formula helper validates numeric and rectangular inputs, finite results, timeouts and isolated globals.")
+
+
+def check_automation(helper):
+    def macro(body, payload):
+        return run_helper(helper, "function main(ctx) {" + body + "}", payload, automation=True)
+
+    selection = dict(snapshot="token", selection=dict(start=10, end=17, text="中🙂"))
+    reply = macro('ctx.selection.text = "A"; return ctx.selection.text;', selection)
+    result = json.loads(reply["result"])
+    assert result["message"] == "中🙂" and result["edits"] == [dict(start=10, end=17, text="A")], reply
+    assert "document.text" in macro('return ctx.document.text;', selection)["error"]
+    assert "synchronously" in macro('return Promise.resolve("done");', selection)["error"]
+
+    source = "🙂登陆 `登陆` | 名称 | ![](x)"
+    raw = source.encode()
+    one, cell, image = (raw.index(word.encode()) for word in ["登陆", "名称", "![]"])
+    model = [dict(kind="text", start=0, end=one+6),
+             dict(kind="table", rows=[[dict(start=cell, end=cell+6)]]),
+             dict(kind="image", start=image, end=image+3, url="x")]
+    doc = dict(snapshot="token", source=source, model=model)
+    reply = macro('const d=ctx.document; d.replaceAll("登陆","登录"); d.tables[0].cell(1,1).text="标题";'
+                  'd.images[0].replace("示意图");', doc)
+    edits = json.loads(reply["result"])["edits"]
+    for edit in reversed(edits):
+        raw = raw[:edit["start"]] + edit["text"].encode() + raw[edit["end"]:]
+    assert raw.decode() == "🙂登录 `登陆` | 标题 | ![示意图](x)", reply
+    assert "pipe" in macro('ctx.document.tables[0].cell(1,1).text="a|b";', doc)["error"]
+    assert "Separate" in macro('ctx.document.range.comment("why");ctx.document.range.delete();', doc)["error"]
+    failed = macro('ctx.document.range.delete();throw Error("stop");', doc)
+    assert "stop" in failed["error"] and not failed["result"]
+    reviews = json.loads(macro('ctx.document.images[0].comment("alt");ctx.document.find("登陆")[0].suggest("登录");', doc)["result"])["reviews"]
+    assert [r["kind"] for r in reviews] == ["comment", "replacement"]
+    print("PASS: Macro selection isolation, UTF-8 edits, tables, image alt, review and failure rollback.")
 
 
 def check_language_service(helper):
@@ -67,11 +133,27 @@ def check_language_service(helper):
     wire = '\n'.join(json.dumps(dict(script=text, caret=caret)) for text, caret in [
         (dotted, position), (bad, -1), (good, -1), (bracket, bracket_position),
     ])
+    raw = '// 中文🙂\nfunction run(){const count=1;return count;}'
+    caret = len(raw[:raw.index('count')].encode("utf-16-le")) // 2
+    for js in [False, True]:
+        wire += "\n" + json.dumps(dict(script=raw, format=True, caret=caret, length=5, javascript=js))
+    offset = len(good[:good.index("count") + 1].encode("utf-16-le")) // 2
+    wire += "\n" + json.dumps(dict(script=good, inspect=True, caret=offset))
+    example = (Path(__file__).resolve().parents[2] / "examples/plugins/文档宏.ts").read_text()
+    wire += "\n" + json.dumps(dict(script=example, caret=-1))
     process = subprocess.run([helper, "language"], input=wire + "\n", check=True,
                              text=True, capture_output=True, timeout=12)
     replies = [json.loads(line) for line in process.stdout.splitlines()]
-    assert len(replies) == 4 and all(not item["error"] for item in replies), replies
-    first, second, third, fourth = (json.loads(item["result"]) for item in replies)
+    assert len(replies) == 8 and all(not item["error"] for item in replies), replies
+    first, second, third, fourth = (json.loads(item["result"]) for item in replies[:4])
+    assert "count: number" in json.loads(replies[6]["result"])["info"], replies[6]
+    assert not json.loads(replies[7]["result"])["diagnostics"], replies[7]
+    for reply in replies[4:6]:
+        result = json.loads(reply["result"])
+        assert "count = 1" in result["formatted"], result
+        start = result["position"] * 2
+        assert result["formatted"].encode('utf-16-le')[start:start + result["length"] * 2].decode('utf-16-le') == 'count', result
+    print("PASS: TypeScript and JavaScript formatting preserve UTF-16 selections.")
     snapshot = next(item for item in first["completions"] if item["name"] == "snapshot")
     assert (snapshot["start"], snapshot["length"], snapshot["text"]) == (position - 3, 3, "snapshot"), snapshot
     assert [item["code"] for item in second["diagnostics"]] == [2322], second
@@ -137,6 +219,8 @@ def main():
     binary, scratch = (Path(arg).resolve() for arg in sys.argv[1:])
     helper = binary.with_name("markdocx-script")
     check_helper(helper)
+    check_formula_helper(helper)
+    check_automation(helper)
     check_language_service(helper)
     fixture = scratch / "Plugin Check.md"
     fixture.write_text(

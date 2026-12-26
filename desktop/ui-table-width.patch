@@ -1,0 +1,14 @@
+diff --git a/core/component_textview_layout.v b/core/component_textview_layout.v
+--- a/core/component_textview_layout.v
++++ b/core/component_textview_layout.v
+@@ -1279,1 +1279,10 @@
++	// The document adapter can supply a preferred width on a header cell.
++	// Apply it before wrapping so hit testing and row heights stay in sync.
++	for c, cell in rows[0].children {
++		if cell.width > 0 {
++			target := math.max(2 * padx + e.em * 2, cell.width)
++			natural[c] = target
++			least[c] = target
++		}
++	}
+ 	mut widths := natural.clone()

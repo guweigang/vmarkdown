@@ -142,12 +142,12 @@ fn open_embedding_model(model string) !(voidptr, int) {
 	return engine, dims
 }
 
-fn desktop_request(args []string, owner_pid int) !DesktopSemanticResponse {
+fn desktop_request(args []string, owner_pid int, stream_progress bool) !DesktopSemanticResponse {
 	model := args[0]
 	root := os.real_path(args[1])
 	database := args[2]
 	query := args[4]
-	progress := args[3] + '.progress'
+	progress := if stream_progress { '-' } else { args[3] + '.progress' }
 	if args[5] == 'sync' {
 		report_index_progress(progress, IndexProgress{ phase: 'preparing' })
 	}
@@ -174,9 +174,9 @@ fn main() {
 		}
 		return
 	}
-	if os.args.len == 8 && os.args[1] == '--desktop' {
+	if os.args.len == 8 && os.args[1] in ['--desktop', '--desktop-events'] {
 		owner_pid := $if windows { 0 } $else { os.getppid() }
-		response := desktop_request(os.args[2..], owner_pid) or {
+		response := desktop_request(os.args[2..], owner_pid, os.args[1] == '--desktop-events') or {
 			DesktopSemanticResponse{ detail: err.msg() }
 		}
 		if index_owner_exited(owner_pid) {

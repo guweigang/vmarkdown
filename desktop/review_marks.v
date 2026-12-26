@@ -7,6 +7,7 @@ struct ReviewDecoration {
 	id       string
 	kind     ReviewKind
 	range    ui.TextViewRange
+	simple   bool
 	deletion bool
 }
 
@@ -45,7 +46,7 @@ fn review_tint(kind ReviewKind, dark bool) u32 {
 fn (app &Desktop) review_decorations() []ReviewDecoration {
 	mut result := []ReviewDecoration{}
 	for entry in app.review.entries {
-		if entry.state != .pending {
+		if entry.state != .pending || entry.resolved_by != '' {
 			continue
 		}
 		source := app.review_entry_range(entry) or { continue }
@@ -56,6 +57,7 @@ fn (app &Desktop) review_decorations() []ReviewDecoration {
 			app.preview.review_rendered_range(source) or { continue }
 		}
 		result << ReviewDecoration{
+			simple:   app.review.simple && !(deletion && app.review.tracking)
 			id:       entry.id
 			kind:     entry.kind
 			range:    range
@@ -88,7 +90,7 @@ fn (preview &DesktopPreview) review_deleted_range(source ui.TextViewRange) ?ui.T
 }
 
 fn review_deleted_text_runs(runs []ui.TextRun, start int, marks []ReviewDecoration, dark bool) []ui.TextRun {
-	deletions := marks.filter(it.deletion && it.range.start < it.range.end)
+	deletions := marks.filter(!it.simple && it.deletion && it.range.start < it.range.end)
 	if deletions.len == 0 {
 		return runs
 	}
@@ -109,7 +111,7 @@ fn review_deleted_text_runs(runs []ui.TextRun, start int, marks []ReviewDecorati
 			if left < right {
 				deleted := deletions.any(it.range.start <= left && it.range.end >= right)
 				result << ui.TextRun{
-					text: run.text[left - at..right - at]
+					text:  run.text[left - at..right - at]
 					style: if deleted {
 						ui.TextStyle{ ...run.style, color: review_deletion_accent(dark), strikethrough: true }
 					} else {
@@ -144,6 +146,12 @@ fn review_highlights(marks []ReviewDecoration, dark bool) []ui.TextViewHighlight
 fn draw_review_marks(marks []ReviewDecoration, lay ui.TextViewLayout, inset f64, colors ui.TextViewColors, dark bool) []ui.Element {
 	mut decorations := []ui.Element{}
 	for mark in marks {
+		if mark.simple {
+			if rail := review_block_rail(mark.range, lay, inset, review_accent(mark.kind, dark)) {
+				decorations << rail
+			}
+			continue
+		}
 		if mark.kind == .comment {
 			continue
 		}
@@ -246,8 +254,10 @@ fn review_block_rail(range ui.TextViewRange, lay ui.TextViewLayout, inset f64, c
 	mut top := math.inf(1)
 	mut bottom := -1.0
 	for line in lay.lines {
-		if line.container != -1 || line.rendered_start < 0 || line.rendered_end <= range.start
-			|| line.rendered_start >= range.end {
+		if line.container != -1 || line.rendered_start < 0 { continue }
+		if range.start == range.end {
+			if line.rendered_start > range.start || line.rendered_end < range.start { continue }
+		} else if line.rendered_end <= range.start || line.rendered_start >= range.end {
 			continue
 		}
 		left = math.min(left, line.frame.x)

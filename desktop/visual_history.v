@@ -12,6 +12,8 @@ struct EditBlankPosition {
 struct EditPosition {
 	selection ui.TextSelection
 	blank     ?EditBlankPosition
+	passage   ?VisualSelection
+	table     ?TableAxisSelection
 }
 
 struct VisualEditStep {
@@ -29,9 +31,11 @@ mut:
 }
 
 fn desktop_edit_history_state(redo bool) int {
+	$if macos { if studio_is_key() { return -1 } }
 	app := (unsafe { desktop }).current()
 	focus := ui.focused_text_area_id()
-	if app.id == '' || app.mode != .edit || (focus != '' && focus != app.visual_id())
+	passage_focused := $if macos { focus == app.passage_input_id() } $else { false }
+	if app.id == '' || !app.editing_surface() || (focus != '' && focus != app.visual_id() && !passage_focused)
 		|| visual_has_marked_text() || app.visual.pending_lines > 0 {
 		return -1
 	}
@@ -48,12 +52,30 @@ fn run_desktop_edit_history(redo bool) bool {
 	if state <= 0 {
 		return state == 0
 	}
-	window := unsafe { desktop }
+	mut window := unsafe { desktop }
 	mut app := window.current()
+	app.visual.replaying_history = true
+	defer {
+		app.visual.replaying_history = false
+	}
 	if app.review.tracking {
 		window.undo_review_edit(mut app, redo) or { app.set_status(.review_record_failed, err.msg()) }
 	} else {
+		stack := if redo { app.visual.history.redo } else { app.visual.history.undo }
+		passage := (stack[stack.len - 1] or { return true }).before.passage != none
+		$if macos {
+			clear_native_visual_undo(app.visual_id())
+		}
 		app.undo_visual_edit(redo) or { app.set_status(.preview_failed, err.msg()) }
+		if passage {
+			app.restore_passage_edit_view()
+			return true
+		}
+	}
+	if app.active_table_axis_selection() != none {
+		app.refresh_visual_at_scroll()
+		focus_document_preview()
+		return true
 	}
 	app.sync_visual_editor_text()
 	ui.refresh()
@@ -77,11 +99,40 @@ fn (mut app Desktop) record_document_edit(source string, caret int, blank ?EditB
 	if app.review.tracking || source == app.source {
 		return
 	}
-	before := app.source
+	position := source[..caret].len_utf8()
+	step := visual_edit_step(app.source, source, caret, EditPosition{
+		selection: app.editor_selection
+		table: app.table_selection_bookmark()
+		passage: if app.visual.selection.range() != none {
+			?VisualSelection(VisualSelection{
+				anchor: app.visual.selection.anchor
+				end: app.visual.selection.end
+			})
+		} else { none }
+		blank: if current := app.current_blank() {
+			?EditBlankPosition(edit_blank_position(current))
+		} else {
+			none
+		}
+	}, EditPosition{ selection: ui.TextSelection{ anchor: position, caret: position }, blank: blank })
+	app.visual.history.undo << step
+	app.visual.history.redo.clear()
+	app.trim_visual_history()
+}
+
+fn (mut app Desktop) trim_visual_history() {
+	first := retained_history_start(app.visual.history.undo.map(it.removed.len + it.added.len))
+	if first > 0 {
+		app.visual.history.undo.delete_many(0, first)
+	}
+}
+
+fn visual_edit_step(before string, source string, caret int, before_position EditPosition, after_position EditPosition) VisualEditStep {
 	// Compare bytes to keep ordinary typing on the fast path. Move both
 	// cuts to rune boundaries before storing the changed fragments.
 	mut start := 0
-	for start < math.min(caret, math.min(before.len, source.len)) && before[start] == source[start] {
+	prefix_limit := math.min(caret, math.min(before.len, source.len))
+	for start < prefix_limit && before[start] == source[start] {
 		start++
 	}
 	for start > 0 && start < before.len && before[start] & 0xc0 == 0x80 {
@@ -95,25 +146,12 @@ fn (mut app Desktop) record_document_edit(source string, caret int, blank ?EditB
 	for tail > 0 && before[before.len - tail] & 0xc0 == 0x80 {
 		tail--
 	}
-	position := utf8_str_len(source[..caret])
-	app.visual.history.undo << VisualEditStep{
-		start:   start
+	return VisualEditStep{
+		start: start
 		removed: before[start..before.len - tail].clone()
-		added:   source[start..source.len - tail].clone()
-		before:  EditPosition{
-			selection: app.editor_selection
-			blank:     if current := app.current_blank() {
-				?EditBlankPosition(edit_blank_position(current))
-			} else {
-				none
-			}
-		}
-		after:   EditPosition{ selection: ui.TextSelection{ anchor: position, caret: position }, blank: blank }
-	}
-	app.visual.history.redo.clear()
-	first := retained_history_start(app.visual.history.undo.map(it.removed.len + it.added.len))
-	if first > 0 {
-		app.visual.history.undo.delete_many(0, first)
+		added: source[start..source.len - tail].clone()
+		before: before_position
+		after: after_position
 	}
 }
 
@@ -136,14 +174,25 @@ fn (mut app Desktop) undo_visual_edit(redo bool) ! {
 	app.slash_menu = none
 	app.snippet = none
 	app.table_menu = none
+	app.grid_generation++
 	app.install_visual_source(source, preview, byte_offset(source, position.selection.caret))
 	app.editor_selection = position.selection
+	if passage := position.passage {
+		if range := passage.range() {
+			if ui.text_view_valid_range(preview.doc.text, range.start, range.end) {
+				app.visual.selection = passage
+			}
+		}
+	}
 	if blank := position.blank {
 		if restored := new_visual_blank_with_padding(source, preview.doc, blank.offset, blank.exit_at,
 			blank.padding, preview) {
 			app.visual.active = -1
 			app.visual.blank = restored
 		}
+	}
+	if table := position.table {
+		app.table_axis_selection = TableAxisSelection{ ...table, source: source }
 	}
 	if redo {
 		app.visual.history.undo << app.visual.history.redo.pop()

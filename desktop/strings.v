@@ -38,12 +38,65 @@ enum UiText {
 	plugin_install
 	plugin_studio
 	plugin_studio_title
+	plugin_studio_close
 	plugin_studio_new
 	plugin_studio_open
 	plugin_studio_save
+	studio_untitled
+	studio_close_tab
+	studio_rebind
+	studio_scripts
+	studio_console
+	studio_clear
+	studio_copy
+	studio_macro_api
+	studio_macro_snippet
+	studio_snippet
+	studio_types
+	studio_installed
+	studio_folder
+	studio_install
+	studio_opened
+	studio_empty
+	studio_api
+	studio_macro
+	studio_formula
+	studio_formula_arguments
+	formula_calculating
+	formula_failed
+	formula_recalculate
+	macro_record
+	macro_steps
+	macro_workbench
+	macro_save_template
+	macro_templates
+	macro_debug
+	macro_no_headings
+	macro_steps_unavailable
+	macro_properties
+	macro_conflict
+	macro_empty
+	macro_sample_selection
+	studio_submit_review
+	studio_code
+	studio_find
+	studio_replace
+	studio_next
+	studio_previous
+	studio_format
+	studio_info
+	studio_no_info
+	studio_panel
+	studio_comment
+	studio_indent
+	studio_outdent
+	studio_duplicate
+	studio_line
+	studio_conflict
 	plugin_studio_sample
 	plugin_studio_current
 	plugin_studio_result
+	plugin_studio_command
 	plugin_studio_run
 	plugin_studio_apply
 	plugin_studio_jump
@@ -84,6 +137,8 @@ enum UiText {
 	workspace_index_waiting
 	workspace_index_preparing
 	workspace_index_progress
+	workspace_index_files_count
+	workspace_index_passage_count
 	workspace_index_segments
 	workspace_index_committing
 	workspace_index_ready
@@ -114,7 +169,19 @@ enum UiText {
 	source
 	rendered_editor
 	visual_edit_source
+	passage_candidate_closed
 	read_mode
+	read_only_mode
+	table_insert_row_edge
+	table_insert_column_edge
+	table_insert_unavailable
+	table_select_row
+	table_select_column
+	read_only_short
+	review_tracking_short
+	review_unlock_tracking
+	draft_recovered
+	draft_recovered_copy
 	toggle_sidebar
 	back_to_reference
 	open_markdown
@@ -128,6 +195,13 @@ enum UiText {
 	discard_question
 	discard_details
 	discard_window_details
+	discard_tabs_details
+	save_close_question
+	save_and_close
+	discard_and_close
+	save_close_failed
+	save_close_single_details
+	save_close_tabs_details
 	discard
 	cancel
 	resize_sidebar
@@ -169,16 +243,86 @@ enum UiText {
 	undo
 	redo
 	cut
+	table_select_all
+	table_copy_contents
+	table_paste_contents
+	table_clear_contents
+	table_move_rows_up
+	table_move_rows_down
+	table_move_columns_left
+	table_move_columns_right
+	table_fill_boundary
+	table_fill_reference
+	table_fill_merge
+	table_fill_sequence_limit
+	table_fill_handle
+	table_fill_options
+	table_fill_auto
+	table_fill_values
+	table_fill_series
+	table_fill_formulas
+	table_fill_no_neighbor
+	table_fill_no_space
+	table_transfer_boundary
+	table_transfer_occupied
+	table_transfer_overlap
+	table_transfer_grip
+	table_transfer_merge
+	table_move_boundary
+	table_move_reference
+	table_move_merge
+	table_operation_failed
+	table_properties_data
+	table_paste_failed
+	table_paste_size
+	table_paste_protected
+	paged_preview
+	sheet_short
+	sheet_break
+	sheet_section
+	page_layout
+	insert_page_break
+	break_position
+	resize_picture
+	resize_column
+	object_boundary
+	object_missing
+	local_objects
 	paste
 	select_all
 	open_failed
 	save_failed
 	preview_failed
 	editor_failed
+	review_previous
+	review_next
+	review_all_markup
+	review_simple
+	review_original
+	review_final
+	review_resolve
+	review_reopen
+	review_reset_filter
+	review_no_match
+	review_resolved
+	review_draft_pending
+	revision_overlap
+	revision_batch
+	revision_batch_short
+	table_set_formula
+	formula_diagnostics
+	formula_dependencies
+	revision_undo
+	revision_redo
+	revision_empty
+	revision_reanchor
+	revision_cursor
+	revision_history_changed
 	review_title
 	review_show
 	review_tracking
 	review_tracking_label
+	passage_edit_tracked
 	review_accept_to_save
 	review_changes_saved
 	review_select_accepted
@@ -297,12 +441,65 @@ fn translated(key UiText, chinese bool) string {
 		.plugin_installed { Translation{'Plugin installed', '插件已安装'} }
 		.plugin_studio { Translation{'Plugin Development…', '插件开发…'} }
 		.plugin_studio_title { Translation{'Plugin Development', '插件开发'} }
+		.plugin_studio_close { Translation{'Close Plugin Development', '关闭插件开发'} }
 		.plugin_studio_new { Translation{'New from Template', '从模板新建'} }
 		.plugin_studio_open { Translation{'Open Script…', '打开脚本…'} }
 		.plugin_studio_save { Translation{'Save Script As…', '脚本另存为…'} }
+		.studio_untitled { Translation{'Untitled', '未命名'} }
+		.studio_close_tab { Translation{'Close Script', '关闭脚本'} }
+		.studio_rebind { Translation{'Document changed. Click Current Document to bind again.', '目标已变化，请点击「当前文档」重新绑定。'} }
+		.studio_scripts { Translation{'Scripts', '脚本'} }
+		.studio_console { Translation{'Console', '控制台'} }
+		.studio_copy { Translation{'Copy', '复制'} }
+		.studio_macro_api { Translation{'Read through ctx.document or ctx.selection. Set text to queue an edit. Use comment or suggest with review.write. Return a message or nothing.', '用 ctx.document 读取文档，ctx.selection 读取选区。给 text 赋值即可修改。批注和建议需要 review.write。可返回一条消息，也可省略返回值。'} }
+		.studio_macro_snippet { Translation{'Examples for main(ctx)', 'main(ctx) 内的示例'} }
+		.studio_snippet { Translation{'Examples for run()', 'run() 内的示例'} }
+		.studio_types { Translation{'Type declarations', '类型声明'} }
+		.studio_clear { Translation{'Clear', '清空'} }
+		.studio_installed { Translation{'Installed plugins', '已安装插件'} }
+		.studio_folder { Translation{'Show Plugins in Finder', '在访达中显示插件目录'} }
+		.studio_install { Translation{'Install This Script', '安装当前脚本'} }
+		.studio_opened { Translation{'Open scripts', '已打开的脚本'} }
+		.studio_empty { Translation{'Run a command to see its output.', '试运行后在这里查看输出。'} }
+		.studio_api { Translation{'Context fields require the corresponding reads permission. Edit ranges use UTF-8 bytes. Return the original snapshot with edits and declare document.edit.', '上下文字段需要相应读取权限。修改范围用 UTF-8 字节表示。提交修改时需声明 document.edit 并返回原始 snapshot。'} }
+		.macro_workbench { Translation{'Macro Workbench', '宏工作台'} }
+		.macro_save_template { Translation{'Save as Personal Template…', '保存为个人模板…'} }
+		.macro_templates { Translation{'Macro Templates', '宏模板中心'} }
+		.macro_debug { Translation{'Debug Steps', '逐步调试'} }
+		.macro_no_headings { Translation{'Choose a document with editable # headings.', '请选用带有可编辑井号标题的文档。'} }
+		.macro_steps { Translation{'Edit Steps…', '编辑步骤…'} }
+		.macro_steps_unavailable { Translation{'Only recordings saved with steps and unchanged generated code can be edited here. Start a new recording to create steps.', '只能编辑带步骤记录且生成代码未改动的宏。可用「录制宏」新建步骤，原代码会保留。'} }
+		.macro_record { Translation{'Record Macro', '录制宏'} }
+		.macro_properties { Translation{'Macro Properties', '宏属性'} }
+		.macro_conflict { Translation{'Invalid or duplicate macro shortcut.', '宏快捷键无效或已被占用。'} }
+		.macro_sample_selection { Translation{'Sample selection “Project   notes”', '示例选区「Project   notes」'} }
+		.macro_empty { Translation{'Select text in your document first.', '请先在文档中选择文字。'} }
+		.studio_formula { Translation{'New Table Function', '新建表格函数'} }
+		.studio_formula_arguments { Translation{'Test arguments (JSON array)', '试算参数（JSON 数组）'} }
+		.formula_calculating { Translation{'Calculating table formulas…', '正在计算表格公式…'} }
+		.formula_failed { Translation{'Formula results retained', '已保留上次公式结果'} }
+		.formula_recalculate { Translation{'Recalculate the table to update results', '请重新计算整表以更新结果'} }
+		.studio_macro { Translation{'New Macro', '新建宏'} }
+		.studio_submit_review { Translation{'Add to Review', '提交到审阅'} }
+		.studio_code { Translation{'Code', '代码'} }
+		.studio_find { Translation{'Find', '查找'} }
+		.studio_replace { Translation{'Find and Replace', '查找与替换'} }
+		.studio_next { Translation{'Find Next', '查找下一个'} }
+		.studio_previous { Translation{'Find Previous', '查找上一个'} }
+		.studio_info { Translation{'Show Type Information', '查看类型信息'} }
+		.studio_no_info { Translation{'Place the cursor on a symbol to see its type.', '请将光标移到标识符上查看类型。'} }
+		.studio_panel { Translation{'Toggle Inspector', '显示或隐藏检查器'} }
+		.studio_format { Translation{'Format Code', '格式化代码'} }
+		.studio_comment { Translation{'Toggle Line Comment', '切换行注释'} }
+		.studio_indent { Translation{'Indent', '增加缩进'} }
+		.studio_outdent { Translation{'Outdent', '减少缩进'} }
+		.studio_duplicate { Translation{'Duplicate Lines', '复制当前行或选中行'} }
+		.studio_line { Translation{'Select Line', '选择整行'} }
+		.studio_conflict { Translation{'Script changed on disk. Reopen it or use Save As to keep your draft.', '磁盘上的脚本已更改。请重新打开，或另存草稿。'} }
 		.plugin_studio_sample { Translation{'Sample document', '示例文档'} }
 		.plugin_studio_current { Translation{'Current document', '当前文档'} }
 		.plugin_studio_result { Translation{'Trial Result', '试运行结果'} }
+		.plugin_studio_command { Translation{'Command', '命令'} }
 		.plugin_studio_run { Translation{'Run', '试运行'} }
 		.plugin_studio_apply { Translation{'Apply to Document', '应用到文档'} }
 		.plugin_type_errors { Translation{'TypeScript Diagnostics', 'TypeScript 诊断'} }
@@ -373,6 +570,12 @@ fn translated(key UiText, chinese bool) string {
 		.workspace_index_progress {
 			Translation{'Indexing {done}/{total} files', '正在建立索引 · {done}/{total} 个文件'}
 		}
+		.workspace_index_files_count {
+			Translation{'{done}/{total} files', '{done}/{total} 个文件'}
+		}
+		.workspace_index_passage_count {
+			Translation{'{done}/{total} passages', '{done}/{total} 个片段'}
+		}
 		.workspace_index_segments {
 			Translation{'{file} · {done}/{total} passages', '{file} · {done}/{total} 个片段'}
 		}
@@ -428,6 +631,20 @@ fn translated(key UiText, chinese bool) string {
 		.visual_edit_source {
 			Translation{'Use Source to edit this Markdown structure.', '请在源码视图中修改这处 Markdown 结构。'}
 		}
+		.passage_candidate_closed {
+			Translation{'The input method closed its candidates. Type again to replace the selection.', '输入法已关闭候选词，原选区已保留，请重新输入。'}
+		}
+		.read_only_mode { Translation{'Read Only', '只读'} }
+		.table_insert_row_edge { Translation{'Insert Row', '插入行'} }
+		.table_insert_column_edge { Translation{'Insert Column', '插入列'} }
+		.table_insert_unavailable { Translation{'Cannot insert at this table boundary', '无法在此表格边界插入'} }
+		.table_select_row { Translation{'Select row {mark}', '选择第 {mark} 行'} }
+		.table_select_column { Translation{'Select column {mark}', '选择 {mark} 列'} }
+		.read_only_short { Translation{'Read', '只读'} }
+		.review_tracking_short { Translation{'Track', '修订'} }
+		.review_unlock_tracking { Translation{'Turn off Read Only to change Track Changes', '关闭只读后可切换修订'} }
+		.draft_recovered { Translation{'Unsaved draft recovered', '已恢复未保存草稿'} }
+		.draft_recovered_copy { Translation{'Recovered draft of {name}', '{name} 的恢复草稿'} }
 		.read_mode { Translation{'Read', '浏览'} }
 		.toggle_sidebar { Translation{'Toggle Right Sidebar', '切换右侧面板'} }
 		.back_to_reference { Translation{'Back to Reference', '返回脚注引用'} }
@@ -449,6 +666,23 @@ fn translated(key UiText, chinese bool) string {
 		}
 		.discard_window_details {
 			Translation{'These documents have unsaved changes:\n\n{names}', '以下文档有未保存的更改。\n\n{names}'}
+		}
+		.discard_tabs_details {
+			Translation{'{action} relative to “{anchor}” ({count} tabs). Unsaved changes in these documents will be discarded.\n\n{names}',
+				'以「{anchor}」为基准，{action}（共 {count} 个）。以下文档的未保存更改将被丢弃。\n\n{names}'}
+		}
+		.save_close_question { Translation{'Save unsaved changes before closing?', '关闭前要保存未保存的更改吗？'} }
+		.save_and_close { Translation{'Save and Close', '保存并关闭'} }
+		.discard_and_close { Translation{'Discard and Close', '丢弃并关闭'} }
+		.save_close_failed {
+			Translation{'All tabs are still open. Files already saved keep their changes.', '所有标签都已保留。已成功保存的文件保留本次更改。'}
+		}
+		.save_close_single_details {
+			Translation{'“{name}” has unsaved changes.', '「{name}」有未保存的更改。'}
+		}
+		.save_close_tabs_details {
+			Translation{'{action} relative to “{anchor}” ({count} tabs). These documents have unsaved changes.\n\n{names}',
+				'以「{anchor}」为基准，{action}（共 {count} 个）。以下文档有未保存的更改。\n\n{names}'}
 		}
 		.discard { Translation{'Discard', '丢弃'} }
 		.cancel { Translation{'Cancel', '取消'} }
@@ -478,7 +712,7 @@ fn translated(key UiText, chinese bool) string {
 		.unsaved_tab { Translation{'Unsaved', '未保存'} }
 		.character_count { Translation{'{count} characters', '{count} 个字符'} }
 		.edit { Translation{'Edit', '编辑'} }
-		.reference { Translation{'↶ Reference', '↶ 返回引用'} }
+		.reference { Translation{'Reference', '返回引用'} }
 		.no_headings { Translation{'No headings', '没有标题'} }
 		.outline { Translation{'Outline', '大纲'} }
 		.sidebar { Translation{'Right Sidebar', '右侧面板'} }
@@ -491,16 +725,88 @@ fn translated(key UiText, chinese bool) string {
 		.undo { Translation{'Undo', '撤销'} }
 		.redo { Translation{'Redo', '重做'} }
 		.cut { Translation{'Cut', '剪切'} }
+		.paged_preview { Translation{'Page View', '分页视图'} }
+		.sheet_short { Translation{'Pages','分页'} }
+		.sheet_section { Translation{'Section Break (Next Page)','分节符（下一页）'} }
+		.sheet_break { Translation{'Page Break','分页符'} }
+		.page_layout { Translation{'Page Layout & Print…', '页面布局与打印…'} }
+		.insert_page_break { Translation{'Insert Page Break', '插入分页符'} }
+		.break_position { Translation{'Place the caret in a paragraph in Edit or Source, with Track Changes off.', '请关闭修订跟踪，在编辑或源码模式下将光标放在正文段落中。'} }
+		.resize_picture { Translation{'Drag to resize proportionally (HTML)', '拖动等比缩放图片（使用 HTML）'} }
+		.resize_column { Translation{'Drag to resize column', '拖动调整列宽'} }
+		.object_boundary { Translation{'Keep the closing delimiter outside the content. Check the formula, fence or image width.', '请检查公式、围栏或图片宽度，内容不能提前闭合。'} }
+		.object_missing { Translation{'No editable image, formula or fenced code here. Use Source for complex markup.', '没有可局部编辑的图片、公式或围栏代码。复杂标记请在源码中编辑。'} }
+		.local_objects { Translation{'Edit Image, Formula or Code…', '编辑图片、公式或代码…'} }
+		.table_select_all { Translation{'Select Entire Table', '选中整张表格'} }
+		.table_copy_contents { Translation{'Copy Cells', '复制单元格'} }
+		.table_paste_contents { Translation{'Paste Cells', '粘贴单元格'} }
+		.table_clear_contents { Translation{'Clear Cell Contents', '清空单元格内容'} }
+		.table_move_rows_up { Translation{'Move Rows Up', '上移行'} }
+		.table_move_rows_down { Translation{'Move Rows Down', '下移行'} }
+		.table_move_columns_left { Translation{'Move Columns Left', '左移列'} }
+		.table_move_columns_right { Translation{'Move Columns Right', '右移列'} }
+		.table_fill_reference { Translation{'A filled formula would reference outside the table.', '填充后的公式引用超出表格范围。'} }
+		.table_fill_merge { Translation{'Split merged cells in the selection and destination before filling.', '选区或目标含有合并单元格，请先拆分。'} }
+		.table_fill_boundary { Translation{'Fill within the data rows of the same table.', '请在当前表格的数据行内填充。'} }
+		.table_fill_sequence_limit { Translation{'The sequence extends beyond its supported range.', '序列已超出可填充范围。'} }
+		.table_fill_handle { Translation{'Drag to fill, double-click to fill down, or right-click for options', '拖动填充，双击向下填充，右键查看填充选项'} }
+		.table_fill_options { Translation{'Fill Options', '填充选项'} }
+		.table_fill_auto { Translation{'Automatic', '自动判断'} }
+		.table_fill_values { Translation{'Copy Values', '复制值'} }
+		.table_fill_series { Translation{'Continue Series', '延续序列'} }
+		.table_fill_formulas { Translation{'Fill Formulas', '填充公式'} }
+		.table_fill_no_neighbor { Translation{'No adjacent data to fill down alongside.', '相邻列没有连续数据可供向下填充。'} }
+		.table_fill_no_space { Translation{'The next row contains data, a formula, or a merged cell.', '下一行的目标范围已有数据、公式或合并单元格。'} }
+		.table_transfer_boundary { Translation{'Drag the selection within the data rows of the same table.', '请将选区放在当前表格的数据行内。'} }
+		.table_transfer_occupied { Translation{'The destination contains data or a formula.', '目标区域有数据或公式。'} }
+		.table_transfer_overlap { Translation{'The copy destination overlaps the original selection.', '复制目标和原选区重叠。'} }
+		.table_transfer_merge { Translation{'Split merged cells before moving or copying this selection.', '选区或目标包含合并单元格，请先拆分。'} }
+		.table_transfer_grip { Translation{'Drag to move. Hold Option to copy.', '拖动以移动，按住 Option 以复制。'} }
+		.table_move_boundary { Translation{'The selection cannot move past the table edge or the header row.', '选区无法移到表格外或表头上方。'} }
+		.table_move_reference { Translation{'The move would break a formula range.', '移动会打断公式引用的范围。'} }
+		.table_move_merge { Translation{'The move would split a merged region.', '移动会拆开合并区域。'} }
+		.table_properties_data { Translation{'Table & Data…', '表格属性与数据…'} }
+		.table_operation_failed { Translation{'Table operation could not be completed.', '表格操作未完成。'} }
+		.table_paste_failed { Translation{'Paste a rectangular grid within the table bounds.', '请粘贴行列整齐且不超出表格范围的数据。'} }
+		.table_paste_size { Translation{'Paste a single value or data that matches the selected rows and columns.', '请粘贴一个值，或粘贴行列数与选区一致的数据。'} }
+		.table_paste_protected { Translation{'The destination includes a formula or merged cell.', '粘贴区域包含公式或合并单元格。'} }
 		.paste { Translation{'Paste', '粘贴'} }
 		.select_all { Translation{'Select All', '全选'} }
 		.open_failed { Translation{'Could not open the file', '无法打开文件'} }
 		.save_failed { Translation{'Could not save the file', '无法保存文件'} }
 		.preview_failed { Translation{'Could not render the document', '无法渲染文档'} }
 		.editor_failed { Translation{'Could not display the editor', '无法显示编辑器'} }
+		.review_previous { Translation{'Previous change', '上一处'} }
+		.review_next { Translation{'Next change', '下一处'} }
+		.review_all_markup { Translation{'All Markup', '全部标记'} }
+		.review_simple { Translation{'Simple', '简单标记'} }
+		.review_original { Translation{'Original', '查看原稿'} }
+		.review_final { Translation{'Final Preview', '预览最终稿'} }
+		.review_resolve { Translation{'Resolve', '解决'} }
+		.review_reopen { Translation{'Reopen', '重开'} }
+		.review_reset_filter { Translation{'Clear filters', '清除筛选'} }
+		.review_no_match { Translation{'No matching items', '没有匹配的条目'} }
+		.review_resolved { Translation{'Resolved', '已解决'} }
+		.review_draft_pending { Translation{'Post or cancel your draft reply first.', '请先发送或取消当前回复。'} }
+		.revision_overlap { Translation{'Overlapping change', '与其他修订重叠'} }
+		.revision_batch { Translation{'Review in Batch…', '批量处理…'} }
+		.table_set_formula { Translation{'Set Formula…', '设置公式…'} }
+		.formula_diagnostics { Translation{'Formula Diagnostics…', '公式诊断…'} }
+		.formula_dependencies { Translation{'Formula Dependencies…', '查看公式依赖…'} }
+		.revision_batch_short { Translation{'Batch…', '批量处理…'} }
+		.revision_undo { Translation{'Undo Review', '撤销审阅'} }
+		.revision_redo { Translation{'Redo Review', '重做审阅'} }
+		.revision_empty { Translation{'No pending changes match these filters.', '当前筛选中没有待处理的修订。'} }
+		.revision_reanchor { Translation{'Relocate to Selection…', '重新定位到选区…'} }
+		.revision_cursor { Translation{'Place the caret in Source at the new insertion point.', '请在源码中把光标放到新的插入位置。'} }
+		.revision_history_changed { Translation{'The document or discussion changed. This review step can no longer be restored.', '正文或讨论已变化，无法安全恢复这一步。'} }
 		.review_title { Translation{'Review', '审阅'} }
 		.review_show { Translation{'Show Review', '显示审阅'} }
 		.review_tracking { Translation{review_tracking_en, '修订模式'} }
 		.review_tracking_label { Translation{review_tracking_en, '修订'} }
+		.passage_edit_tracked {
+			Translation{'Turn off Track Changes before editing this multi-paragraph selection.', '请关闭修订跟踪后再编辑此跨段选区。'}
+		}
 		.review_select_accepted {
 			Translation{'Select the accepted text in Read mode to review this passage.', '请在浏览模式中选中已接受的文字进行审阅。'}
 		}

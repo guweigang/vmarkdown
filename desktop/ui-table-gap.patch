@@ -1,0 +1,29 @@
+--- a/core/component_textview_layout.v
++++ b/core/component_textview_layout.v
+@@ -25,6 +25,7 @@
+ 	code_scale  f64    = 0.9  // code size relative to font_size
+ 	line_height f64    = 1.55 // body line height, in ems
+ 	block_gap   f64    = 0.85 // space between blocks, in ems
++	min_table_gap f64 // minimum gap before a table, in layout points
+ 	// heading_scales sizes headings 1 to 6 relative to font_size; empty uses
+ 	// 1.75, 1.45, 1.25, 1.1, 1 and 0.9.
+ 	heading_scales []f64
+@@ -221,7 +222,7 @@
+ 
+ fn tv_layout_key(config TextViewLayoutConfig) string {
+ 	s := config.style
+-	return '${config.width}|${config.size}|${config.max_lines}|${config.code_header}|${text_measurement_exact()}|${s.font_size}|${s.font_family}|${s.code_family}|${s.code_scale}|${s.line_height}|${s.block_gap}|${s.heading_scales}|${s.padding}|${s.image_width}|${s.image_height}|${s.wrap_code}|${config.plugins.len}'
++	return '${config.width}|${config.size}|${config.max_lines}|${config.code_header}|${text_measurement_exact()}|${s.font_size}|${s.font_family}|${s.code_family}|${s.code_scale}|${s.line_height}|${s.block_gap}|${s.min_table_gap}|${s.heading_scales}|${s.padding}|${s.image_width}|${s.image_height}|${s.wrap_code}|${config.plugins.len}'
+ }
+ 
+ // text_view_layout lays a document out for a width.
+@@ -490,6 +491,9 @@
+ 	if n.kind == .heading {
+ 		return math.round(if n.level <= 2 { gap * 1.7 } else { gap * 1.35 })
+ 	}
++	if n.kind == .table {
++		return math.round(math.max(gap, e.style.min_table_gap))
++	}
+ 	return math.round(gap)
+ }
+ 

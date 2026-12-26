@@ -7,7 +7,7 @@ import ui
 #include "@VMODROOT/desktop/document_window_darwin.m"
 
 fn C.vmd_configure_document_window(voidptr, f64, f64, voidptr)
-fn C.vmd_insert_edit_menu(macos.Id)
+fn C.vmd_insert_edit_menu(macos.Id, fn () bool, fn () bool, fn () bool, fn (int, bool) bool)
 fn C.vmd_localize_app_menu(&char, &char, &char, &char, &char)
 fn C.vmd_update_toolbar_glass(voidptr)
 fn C.vmd_update_review_glass(voidptr)
@@ -15,7 +15,7 @@ fn C.vmd_run_workspace_menu(voidptr, macos.Id, f64, f64) i64
 fn C.vmd_forward_text_key_down(voidptr) bool
 fn C.vmd_focus_document_preview(voidptr)
 fn C.vmd_reveal_workspace_index(&char)
-fn C.vmd_observe_document_keys(voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr)
+fn C.vmd_observe_document_keys(voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr, voidptr)
 fn C.vmd_observe_table_pointer(voidptr, voidptr)
 fn C.vmd_observe_tab_context_clicks(voidptr, voidptr)
 fn C.vmd_run_tab_context_menu(voidptr, macos.Id) i64
@@ -28,10 +28,32 @@ fn configure_document_window() {
 	C.vmd_configure_document_window(ui.native_window_handle(), 550, 330,
 		voidptr(confirm_workspace_close))
 	C.vmd_observe_table_pointer(ui.native_window_handle(), voidptr(update_table_pointer))
-	C.vmd_observe_document_keys(ui.native_window_handle(), voidptr(move_macos_between_blocks),
+	observe_editor_keys(ui.native_window_handle())
+}
+
+fn observe_editor_keys(handle voidptr) {
+	// Route by the window that owns the event, even during a key-window change.
+	search_handler := if handle == C.vmd_studio_window() {
+		voidptr(handle_studio_navigation_key)
+	} else {
+		voidptr(handle_workspace_search_key)
+	}
+	C.vmd_observe_document_keys(handle, voidptr(move_macos_between_blocks),
 		voidptr(handle_review_shortcut), voidptr(handle_slash_key), voidptr(handle_selection_format_shortcut),
 		voidptr(cycle_macos_tab), voidptr(run_preview_task_history), voidptr(can_run_preview_task_history),
-		voidptr(handle_workspace_search_key), voidptr(run_desktop_edit_history), voidptr(desktop_edit_history_state))
+		search_handler, voidptr(run_desktop_edit_history), voidptr(desktop_edit_history_state),
+		voidptr(handle_document_typing))
+}
+
+// AppKit can deliver Command-Return to the field editor before menu dispatch.
+fn handle_document_typing(key int) bool {
+	if key != 13 || studio_is_key() { return handle_plugin_typing(key) }
+	app := (unsafe { desktop }).current()
+	if app.id == '' || app.read_only || app.mode == .preview || ui.focused_text_area_id() !in [app.visual_id(), app.editor_text_id()] {
+		return false
+	}
+	on_action('paper:break')
+	return true
 }
 
 fn move_macos_between_blocks(direction i32, vertical bool) bool {
@@ -51,6 +73,11 @@ fn focus_document_preview() {
 }
 
 fn cycle_macos_tab(backward bool) bool {
+	if studio_is_key() {
+		mut window := unsafe { desktop }
+		window.cycle_script(backward)
+		return true
+	}
 	return run_document_menu_key(ui.KeyEvent{ code: .tab, ctrl: true, shift: backward })
 }
 
@@ -61,7 +88,7 @@ fn handle_native_text_shortcut(event ui.KeyEvent) {
 	}
 	if event.cmd && !event.ctrl && !event.alt
 		&& event.code in [.left, .right, .up, .down, .backspace, .delete] {
-		if C.vmd_forward_text_key_down(ui.native_window_handle()) {
+		if C.vmd_forward_text_key_down(active_native_window()) {
 			ui.consume_key()
 		}
 	}
@@ -73,6 +100,22 @@ fn update_review_glass(_ voidptr) {
 
 fn update_toolbar_glass(_ voidptr) {
 	C.vmd_update_toolbar_glass(ui.native_window_handle())
+	if (unsafe { desktop }).plugin_studio.open { C.vmd_update_toolbar_glass(C.vmd_studio_window()) }
+}
+
+fn (mut window DesktopWindow) queue_tab_reveal() {
+	if !window.tab_reveal_pending {
+		window.tab_reveal_pending = true
+		C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, reveal_tab_after_refresh)
+	}
+}
+
+fn reveal_tab_after_refresh(_ voidptr) {
+	mut window := unsafe { desktop }
+	window.tab_reveal_pending = false
+	if !window.settings_open && !window.about_open {
+		window.reveal_active_tab()
+	}
 }
 
 fn update_window_edited(edited bool) {
@@ -124,7 +167,7 @@ fn install_native_edit_menu() {
 		macos.msg_void1(menu, 'addItem:', item)
 		macos.release(item)
 	}
-	C.vmd_insert_edit_menu(menu)
+	C.vmd_insert_edit_menu(menu, can_edit_passage, can_copy_document_selection, can_paste_table_selection, handle_passage_edit_shortcut)
 }
 
 fn (window &DesktopWindow) workspace_menu_items() []ui.MenuItem {
@@ -161,6 +204,13 @@ fn observe_tab_context_clicks() {
 
 fn show_tab_context_menu(event voidptr, identifier macos.Id) bool {
 	action := macos.utf8_string(identifier)
+	if action.starts_with('table:axis:') || action.starts_with('table:insert:') || action.starts_with('size:')
+		|| action.starts_with('table:fill-handle:')
+		|| action == ui.text_view_scroll_id(preview_id) {
+		mut window := unsafe { desktop }
+		if window.table_context(event, action) { return true }
+		if action == ui.text_view_scroll_id(preview_id) { return window.document_context(event) }
+	}
 	ui.component_action_part(tabs_id, action) or { return false }
 	mut window := unsafe { desktop }
 	for index, document in window.documents {
@@ -171,15 +221,14 @@ fn show_tab_context_menu(event voidptr, identifier macos.Id) bool {
 		menu := macos.msg_id(macos.alloc('NSMenu'), 'init')
 		defer { macos.release(menu) }
 		scopes := [TabCloseScope.tab, .others, .left, .right]
-		labels := [UiText.close_tab, .close_other_tabs, .close_tabs_left, .close_tabs_right]
 		mut commands := []ui.MenuItem{}
-		for i, scope in scopes {
+		for scope in scopes {
 			if scope == .others {
 				commands << ui.MenuItem{ separator: true }
 			}
 			commands << ui.MenuItem{
 				id:      scope.str()
-				title:   tr(labels[i])
+				title:   tr(scope.label())
 				enabled: window.tab_close_targets(index, scope).len > 0
 			}
 		}
@@ -226,6 +275,7 @@ fn append_native_menu_commands(menu macos.Id, commands []ui.MenuItem, mut action
 			actions << command.id
 			macos.msg_void_u64(native, 'setTag:', u64(actions.len))
 		}
+		if command.checked { macos.msg_void_u64(native, 'setState:', 1) }
 		macos.msg_void_bool(native, 'setEnabled:', command.enabled)
 		macos.msg_void1(menu, 'addItem:', native)
 		macos.release(native)

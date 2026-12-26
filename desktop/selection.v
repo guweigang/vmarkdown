@@ -27,6 +27,8 @@ const edit_selection_actions = [
 	SelectionAction{ key: `u`, id: 'format:underline', label: .selection_text_underline, format: .underline },
 	SelectionAction{ key: `x`, id: 'format:strike', label: .selection_strike, format: .strike },
 	SelectionAction{ key: `e`, id: 'format:code', label: .selection_code, format: .code },
+	SelectionAction{ id: 'review:comment', label: .selection_comment, review: .comment },
+	SelectionAction{ id: 'review:suggest', label: .selection_suggest, review: .replacement },
 	SelectionAction{ key: `c`, id: 'selection:copy', label: .selection_copy },
 ]
 
@@ -38,6 +40,14 @@ mut:
 	dragged bool
 	x       f64
 	y       f64
+}
+
+struct VisualDragScroll {
+mut:
+	document_id string
+	timer       ui.TimerId
+	x           f64
+	y           f64
 }
 
 fn (selection VisualSelection) range() ?ui.TextViewRange {
@@ -186,6 +196,10 @@ fn link_at_item(lay ui.TextViewLayout, item ui.TextViewItem, x f64, y f64) ?stri
 
 fn (mut window DesktopWindow) handle_visual_pointer(action string) bool {
 	event := ui.parse_pointer_event(action) or { return false }
+	return window.handle_visual_pointer_event(event)
+}
+
+fn (mut window DesktopWindow) handle_visual_pointer_event(event ui.PointerEvent) bool {
 	mut app := window.current()
 	if !event.action.starts_with(selection_hit_id) || app.mode == .source {
 		return false
@@ -197,20 +211,58 @@ fn (mut window DesktopWindow) handle_visual_pointer(action string) bool {
 	if event.phase !in ['down', 'drag', 'up'] {
 		return true
 	}
+	cleared_axis := event.phase == 'down' && app.active_table_axis_selection() != none
+	if cleared_axis { app.table_axis_selection = none }
 	if event.phase == 'down' && app.mode == .edit && app.visual.pending_lines > 0 && !app.review.tracking {
 		app.use_visual_selection(true)
 	}
 	frame := app.content_frame(ui.bounds())
 	lay := app.reader_display_layout(frame)
-	x := event.x - frame.x - reader_inset(frame.width)
-	y := event.y - frame.y + ui.scroll_offset(ui.text_view_scroll_id(preview_id))
+	x := event.x - frame.x - reader_inset(frame.width) + app.horizontal_offset()
+	mut viewport_y := event.y - frame.y
+	$if macos {
+		if app.mode == .edit && event.phase != 'down' {
+			viewport_y = math.clamp(viewport_y, 0.0, frame.height - 1)
+		}
+	}
+	y := viewport_y + ui.scroll_offset(ui.text_view_scroll_id(preview_id))
+	$if macos {
+		if event.phase == 'down' {
+			app.table_range_drag = app.table_pointer_seed(lay, x, y)
+		} else if window.extend_table_drag(lay, frame, event.x, event.y, event.phase == 'up') {
+			return true
+		}
+	}
+	$if macos {
+		if window.sheet_pointer(event, x, y) {
+			if cleared_axis { app.refresh_visual_at_scroll() }
+			return true
+		}
+	}
+	table_hit := if app.mode == .edit {
+		table_focus_pointer_item(lay, app.preview.visual_blocks, x, y)
+	} else {
+		none
+	}
 	if event.phase == 'down' && app.mode == .edit {
-		if event.action.starts_with(selection_hit_id + ':' + empty_table_hit_prefix) {
-			offset := event.action.all_after(empty_table_hit_prefix).int()
+		empty_hit := if hit := table_hit {
+			hit.alt
+		} else {
+			event.action.all_after(selection_hit_id + ':')
+		}
+		if empty_hit == visual_blank_id && app.current_blank() != none {
+			if cleared_axis { app.refresh_visual_at_scroll() }
+			ui.focus(app.visual_id())
+			return true
+		}
+		if empty_hit.starts_with(empty_table_hit_prefix) {
+			offset := empty_hit.all_after(empty_table_hit_prefix).int()
 			if app.focus_empty_table_cell(offset) {
+				app.search_highlight = none
 				app.slash_menu = none
 				app.snippet = none
 				app.refresh_visual_at_scroll()
+				ui.focus(app.visual_id())
 				app.restore_visual_selection()
 				return true
 			}
@@ -227,7 +279,14 @@ fn (mut window DesktopWindow) handle_visual_pointer(action string) bool {
 			}
 		}
 	}
-	item := visual_pointer_item(lay, x, y, app.mode == .edit) or { return true }
+	item := if hit := table_hit {
+		if is_visual_navigation_text(hit) { hit } else { app.sheet_pointer_item(lay, x, y) or { return true } }
+	} else {
+		app.sheet_pointer_item(lay, x, y) or {
+			if cleared_axis { app.refresh_visual_at_scroll() }
+			return true
+		}
+	}
 	position := visual_pointer_offset(lay, item, x, ui.text_view_colors(desktop_theme()))
 	if event.phase == 'down' {
 		app.search_highlight = none
@@ -247,25 +306,32 @@ fn (mut window DesktopWindow) handle_visual_pointer(action string) bool {
 	}
 	if event.phase == 'drag' {
 		if app.visual.selection.dragged {
+			$if macos {
+				if app.mode == .edit { window.track_drag_scroll(app.id, frame, event.x, event.y) }
+			}
 			app.refresh_visual_at_scroll()
 		}
 		return true
 	}
+	$if macos { window.stop_drag_scroll() }
 	app.visual.selection.pressed = false
 	if app.visual.selection.dragged {
-		if app.mode == .edit && app.activate_selected_block() {
-			app.refresh_visual_at_scroll()
-			app.restore_visual_selection()
-		} else {
-			app.refresh_visual_at_scroll()
-		}
+		app.finish_visual_drag()
 		return true
 	}
+
 	app.visual.selection = VisualSelection{}
-	if app.mode == .preview {
+	if app.mode != .source {
 		if url := link_at_item(lay, item, x, y) {
 			window.navigate_url(url)
 			ui.refresh()
+			return true
+		}
+	}
+	if app.reading_surface() && app.review.entries.len > 0 {
+		theme := desktop_theme()
+		if mark := review_card_at(app.review_decorations(), lay, x, y, ui.text_view_colors(theme), app.review.selected_id) {
+			app.reveal_review_card(mark, ui.bounds(), theme)
 			return true
 		}
 	}
@@ -281,18 +347,35 @@ fn (mut window DesktopWindow) handle_visual_pointer(action string) bool {
 	})
 	if app.mode == .edit {
 		app.visual.active = i
+		$if macos {if app.apply_painter() {return true}}
 	}
 	app.refresh_visual_at_scroll()
 	if app.mode == .edit {
+		if block.kind == .table_cell { ui.focus(app.visual_id()) }
 		app.restore_visual_selection()
 	}
 	return true
+}
+
+fn (mut app Desktop) finish_visual_drag() {
+	$if macos {if app.apply_painter() {return}}
+	activated := app.editing_surface() && app.activate_selected_block()
+	app.refresh_visual_at_scroll()
+	if activated { app.restore_visual_selection() }
 }
 
 fn (mut app Desktop) activate_selected_block() bool {
 	range := app.visual.selection.range() or { return false }
 	index := block_at_rendered(app.preview.visual_blocks, range.start, range.end) or { return false }
 	block := app.preview.visual_blocks[index]
+	$if macos {
+		// A native range that crosses inline Markdown delimiters cannot be
+		// replaced in a single source span. Keep it as a document selection.
+		change := VisualChange{ start: range.start - block.range.start, end: range.end - block.range.start }
+		if block.source_change(change) == none {
+			return false
+		}
+	}
 	start := block.source_position_after_boundary(range.start)
 	end := block.source_position(range.end)
 	if app.visual.selection.anchor > app.visual.selection.end {
@@ -306,7 +389,7 @@ fn (mut app Desktop) activate_selected_block() bool {
 }
 
 fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?ui.Element {
-	if app.snippet != none || app.slash_menu != none || app.visual.selection.pressed
+	if app.read_only || visual_has_marked_text() || app.snippet != none || app.slash_menu != none || app.visual.selection.pressed
 		|| (app.review.draft != none && app.sidebar_visible && app.sidebar_tab == .review) {
 		return none
 	}
@@ -323,37 +406,14 @@ fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?
 	if bottom < frame.y || top > frame.y + frame.height {
 		return none
 	}
-	window_width := math.max(ui.bounds().width, frame.x + frame.width)
-	available := window_width - 16
+	available := frame.width - 16
 	if available < 135 {
 		return none
 	}
 	actions := if app.mode == .edit { edit_selection_actions } else { selection_action_keys }
-	mut preferred := 0.0
-	mut widths := []f64{cap: actions.len}
-	mut labels := []string{cap: actions.len}
-	for action in actions {
-		shortcut := if app.mode == .edit {
-			modifier := if desktop_uses_appkit { '⌘' } else { 'Ctrl+' }
-			shift := if action.key == `x` {
-				if desktop_uses_appkit { '⇧' } else { 'Shift+' }
-			} else {
-				''
-			}
-			modifier + shift + action.key.ascii_str().to_upper()
-		} else {
-			action.key.ascii_str()
-		}
-		label := '${tr(action.label)} (${shortcut})'
-		labels << label
-		button_width := ui.measure_text_width(label, ui.TextStyle{ size: 12 }) + 16
-		widths << button_width
-		preferred += button_width
-	}
-	width := math.min(math.max(math.min(390.0, frame.width - 16), preferred + 12), available)
+	width := math.min(available, 12 + f64(actions.len) * 38)
 	toolbar_height := 36.0
-	scale := math.min(1.0, (width - 12) / preferred)
-	extra := math.max(0, (width - 12 - preferred) / f64(actions.len))
+	button_width := (width - 12) / actions.len
 	mut picked_x := line.x
 	colors := ui.text_view_colors(theme)
 	for item in lay.items {
@@ -372,13 +432,9 @@ fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?
 			break
 		}
 	}
-	left_bound := if width + 16 <= frame.width { frame.x + 8 } else { 8.0 }
-	right_bound := if width + 16 <= frame.width {
-		frame.x + frame.width - 8
-	} else {
-		window_width - 8
-	}
-	x := math.max(left_bound, math.min(frame.x + reader_inset(frame.width) + picked_x,
+	left_bound := frame.x + 8
+	right_bound := frame.x + frame.width - 8
+	x := math.max(left_bound, math.min(frame.x + reader_inset(frame.width) - app.horizontal_offset() + picked_x,
 		right_bound - width))
 	y := if bottom + toolbar_height + 6 < frame.y + frame.height {
 		math.max(frame.y + 3, bottom + 6)
@@ -387,15 +443,51 @@ fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?
 	}
 	background := ui.BoxStyle{ transparent: true }
 	mut buttons := [
-		ui.view('selection-actions-glass', ui.rect(0, 0, width, toolbar_height), background, []),
+		ui.Element{ ...ui.view('selection-actions-glass', ui.rect(0, 0, width, toolbar_height), background, []), key: 'selection-material' },
 	]
 	format_target := app.selection_format_target(range)
 	mut button_x := 6.0
+	if desktop_uses_appkit && button_width >= 28 {
+		for boundary in if app.mode == .edit { [5,7] } else { [1,3] } {
+			buttons << ui.view('',ui.rect(6+boundary*button_width,9,1,18),ui.BoxStyle{bg:theme.border},[])
+		}
+	}
+	symbols := if app.mode == .edit {
+		['B', 'I', 'U', 'S', '‹›', '✎', '⇄', '⧉']
+	} else {
+		['⧉', '✎', '⇄', 'U', '▌']
+	}
+	names := if app.mode == .edit {
+		['bold', 'italic', 'underline', 'strikethrough', 'chevron.left.forwardslash.chevron.right',
+			'text.bubble', 'square.and.pencil', 'doc.on.doc']
+	} else {
+		['doc.on.doc', 'text.bubble', 'square.and.pencil', 'underline', 'bookmark']
+	}
 	for index, action in actions {
-		w := widths[index] * scale + extra
-		button := selection_action_button(action.id, labels[index], ui.rect(button_x, 4, w, 28),
-			12 * scale, theme)
-		button_x += w
+		key := if action.review != none && app.mode == .edit {
+			if action.id == 'review:comment' { '⌥⌘M' } else { '⌥⌘R' }
+		} else if app.mode == .edit {
+			(if action.key == 120 { '⇧' } else { '' }) + (if desktop_uses_appkit {
+				'⌘'
+			} else {
+				'Ctrl+'
+			}) + action.key.ascii_str().to_upper()
+		} else {
+			action.key.ascii_str()
+		}
+		label := tr(action.label)
+		button := ui.Element{
+			...selection_action_button(action.id, if desktop_uses_appkit {
+				''
+			} else {
+				symbols[index]
+			}, ui.rect(button_x + 1, 4, button_width - 2, 28), 13, theme)
+			image_path:          if desktop_uses_appkit { 'symbol:' + names[index] } else { '' }
+			button_image_size:   14
+			tooltip:             label + ' (' + key + ')'
+			accessibility_label: label
+		}
+		button_x += button_width
 		if kind := action.review {
 			app.review_selection(kind) or {
 				buttons << ui.with_tooltip(ui.Element{ ...button, enabled: false }, err.msg())
@@ -407,7 +499,7 @@ fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?
 				if app.preview.selection_format_range(target.rendered, format) != none {
 					buttons << ui.Element{
 						...button
-						box: ui.BoxStyle{ bg: theme.foreground, radius: 14, opacity: 0.12 }
+						box: ui.BoxStyle{ bg: theme.primary, radius: 6, opacity: 0.18 }
 					}
 					continue
 				}
@@ -429,7 +521,8 @@ fn selection_action_button(id string, label string, frame ui.Rect, size f64, the
 
 fn (mut app Desktop) dismiss_rendered_selection() bool {
 	focused := ui.focused_text_area_id()
-	if focused != '' && focused != app.visual_id() {
+	passage_focused := $if macos { focused == app.passage_input_id() } $else { false }
+	if focused != '' && focused != app.visual_id() && !passage_focused {
 		return false
 	}
 	range := app.rendered_selection() or { return false }
@@ -466,6 +559,34 @@ fn handle_review_shortcut(key int) bool {
 	}
 	mut app := unsafe { desktop }.current()
 	if key == 27 {
+		$if macos {
+			if app.image_move != none {
+				window.cancel_image_move()
+				return true
+			}
+			if app.table_block_drag != none {
+				window.cancel_table_block_drag()
+				return true
+			}
+			if app.table_axis_drag != none {
+				window.cancel_table_axis_drag()
+				return true
+			}
+		}
+		if app.active_table_axis_selection() != none {
+			$if macos { window.stop_drag_scroll() }
+			app.table_range_drag = none
+			app.table_axis_selection = none
+			app.refresh_visual_at_scroll()
+			ui.focus(app.visual_id())
+			app.restore_visual_selection()
+			return true
+		}
+		if app.object_drag != none {
+			app.object_drag = none
+			ui.refresh()
+			return true
+		}
 		if draft := app.review.draft {
 			if app.sidebar_visible && app.sidebar_tab == .review && app.review.section == draft.section {
 				app.cancel_review_draft()

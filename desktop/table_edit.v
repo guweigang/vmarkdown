@@ -11,6 +11,10 @@ enum TableEditAction {
 	delete_column
 }
 
+fn (action TableEditAction) inserts() bool {
+	return action in [.row_above, .row_below, .column_left, .column_right]
+}
+
 struct TableSourceLine {
 	start   int
 	end     int
@@ -185,7 +189,7 @@ fn table_edit_source(source string, position int, cell VisualTableCell, action T
 			}
 		}
 	}
-	mut updated := source[..start]
+	mut updated := grid_structure(source,start,cell,action)?
 	mut caret := start
 	mut cell_end := start
 	mut blank := false
@@ -206,6 +210,19 @@ fn table_edit_source(source string, position int, cell VisualTableCell, action T
 
 fn (mut app Desktop) apply_table_edit(position int, cell VisualTableCell, action TableEditAction) bool {
 	result := table_edit_source(app.source, position, cell, action) or { return false }
+	$if macos {
+		if action.inserts() && !app.grid_applying {
+			app.grid_applying = true
+			installed := app.install_table_edit(result)
+			app.grid_applying = false
+			if installed { app.queue_grid_edit(app.source_caret(), true) }
+			return installed
+		}
+	}
+	return app.install_table_edit(result)
+}
+
+fn (mut app Desktop) install_table_edit(result TableEditResult) bool {
 	preview := app.edit_preview(result.source) or { return false }
 	if result.blank {
 		blank := new_visual_blank_with_padding(result.source, preview.doc, result.caret, -1, '', preview) or { return false }

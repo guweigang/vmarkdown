@@ -38,6 +38,7 @@ fn read_workspace_index_progress(path string) ?WorkspaceIndexProgress {
 }
 
 struct WorkspaceSemanticJob {
+	cancel chan bool = chan bool{cap: 1}
 	root            string
 	query           string
 	generation      int
@@ -117,15 +118,15 @@ fn workspace_semantic_model(directory string) string {
 fn workspace_semantic_stamp(root string) !string {
 	mut data := strings.new_builder(1024)
 	for path in vmarkdown.semantic_workspace_files(root)! {
-		stat := os.stat(path) or { continue }
-		data.write_string('${path.len}:${path}:${stat.inode}:${stat.size}:${stat.mtime}:${stat.ctime}\n')
+		stamp := workspace_file_stamp(path)!
+		data.write_string('${path.len}:${path}:${stamp}\n')
 	}
 	return sha256.hexhash(data.str())
 }
 
-fn workspace_model_stamp(path string) !string {
+fn workspace_file_stamp(path string) !string {
 	$if macos {
-		return workspace_model_stamp_macos(path)
+		return workspace_file_stamp_macos(path)
 	} $else {
 		stat := os.stat(path)!
 		return '${stat.dev}:${stat.inode}:${stat.size}:${stat.mtime}:${stat.ctime}'
@@ -139,7 +140,7 @@ fn run_workspace_semantic(job WorkspaceSemanticJob, mut session WorkspaceSemanti
 		return error('helper-missing')
 	}
 	model := workspace_semantic_model(directory)
-	model_stamp := workspace_model_stamp(model) or { return error('model-missing') }
+	model_stamp := workspace_file_stamp(model) or { return error('model-missing') }
 	root := os.real_path(job.root)
 	model_digest := if model == job.index.model_path && model_stamp == job.index.model_stamp {
 		job.index.model_digest
@@ -171,8 +172,10 @@ fn run_workspace_semantic(job WorkspaceSemanticJob, mut session WorkspaceSemanti
 	os.mkdir_all(directory)!
 	output := job.output
 	progress_path := output + '.progress'
-	if needs_sync {
-		os.write_file(progress_path, json2.encode(WorkspaceIndexProgress{ phase: 'preparing' })) or {}
+	$if !macos {
+		if needs_sync {
+			os.write_file(progress_path, json2.encode(WorkspaceIndexProgress{ phase: 'preparing' })) or {}
+		}
 	}
 	defer {
 		os.rm(output) or {}
@@ -180,10 +183,17 @@ fn run_workspace_semantic(job WorkspaceSemanticJob, mut session WorkspaceSemanti
 	}
 	args := ['--desktop', model, root, database, output, job.query,
 		if needs_sync { 'sync' } else { 'search' }]
+	mut index_progress := WorkspaceIndexProgress{}
 	response := if needs_sync {
 		// Run indexing with one model in memory, even when a search session was warm.
 		session.close()
-		run_workspace_semantic_once(helper, args)!
+		$if macos {
+			reply, latest := run_workspace_index_stream(helper, args, job, 2 * time.minute)!
+			index_progress = latest
+			reply
+		} $else {
+			run_workspace_semantic_once(helper, args)!
+		}
 	} else {
 		$if macos {
 			session.search(helper, model, identity, [root, database, job.query]) or {
@@ -197,7 +207,7 @@ fn run_workspace_semantic(job WorkspaceSemanticJob, mut session WorkspaceSemanti
 	if response.detail != '' {
 		return error(response.detail)
 	}
-	if (workspace_model_stamp(model) or { '' }) != model_stamp {
+	if (workspace_file_stamp(model) or { '' }) != model_stamp {
 		session.close()
 		return error('embedding model changed during search')
 	}
@@ -218,8 +228,12 @@ fn run_workspace_semantic(job WorkspaceSemanticJob, mut session WorkspaceSemanti
 	return WorkspaceSemanticUpdate{
 		index:    index
 		changed:  needs_sync
-		progress: read_workspace_index_progress(progress_path) or {
-			WorkspaceIndexProgress{ phase: if needs_sync { 'ready' } else { '' } }
+		progress: if index_progress.phase != '' {
+			index_progress
+		} else {
+			read_workspace_index_progress(progress_path) or {
+				WorkspaceIndexProgress{ phase: if needs_sync { 'ready' } else { '' } }
+			}
 		}
 		result:   WorkspaceSearchResult{
 			hits: hits
@@ -279,7 +293,11 @@ fn workspace_semantic_worker(jobs chan WorkspaceSemanticWork, release chan bool)
 		update := run_workspace_semantic(work.job, mut session) or {
 			WorkspaceSemanticUpdate{ index: work.job.index, result: WorkspaceSearchResult{ detail: err.msg() } }
 		}
-		work.done <- update
+		$if macos {
+			deliver_workspace_semantic_completion(work.job, update)
+		} $else {
+			work.done <- update
+		}
 	}
 }
 
@@ -311,6 +329,7 @@ fn (mut window DesktopWindow) set_workspace_semantic_model(path string) ! {
 	window.settings_model = model
 	window.settings_error = ''
 	window.search.semantic_enabled = true
+	window.search.cancel_index_sync()
 	window.search.semantic_config_revision++
 	window.search.semantic_error = ''
 	if window.search.visible && window.search.semantic {
@@ -318,6 +337,14 @@ fn (mut window DesktopWindow) set_workspace_semantic_model(path string) ! {
 	} else {
 		schedule_semantic_poll(0.01)
 		ui.refresh()
+	}
+}
+
+fn (mut pane WorkspaceSearchPane) cancel_index_sync() {
+	$if macos {
+		if pane.semantic_busy {
+			pane.semantic_cancel.try_push(true)
+		}
 	}
 }
 
@@ -330,11 +357,15 @@ fn schedule_semantic_poll(delay f64) {
 	window.search.semantic_timer = true
 	window.search.semantic_ticket++
 	ticket := window.search.semantic_ticket
-	ui.after(delay, fn [ticket] () {
-		if (unsafe { desktop }).search.semantic_ticket == ticket {
-			poll_workspace_semantic()
-		}
-	})
+	$if macos {
+		schedule_workspace_semantic_macos(delay, ticket)
+	} $else {
+		ui.after(delay, fn [ticket] () {
+			if (unsafe { desktop }).search.semantic_ticket == ticket {
+				poll_workspace_semantic()
+			}
+		})
+	}
 }
 
 fn poll_workspace_semantic() {
@@ -370,45 +401,69 @@ fn poll_workspace_semantic() {
 		config_revision: pane.semantic_config_revision
 		output:          os.join_path(directory, 'response-' + rand.uuid_v4() + '.json')
 	}
-	done := chan WorkspaceSemanticUpdate{cap: 1}
+	pane.semantic_cancel = job.cancel
 	pane.semantic_busy = true
 	if !pane.semantic_worker_started {
 		pane.semantic_worker_started = true
 		spawn workspace_semantic_worker(pane.semantic_jobs, pane.semantic_release)
 	}
-	pane.semantic_jobs <- WorkspaceSemanticWork{job, done}
-	collect_workspace_semantic(job, done)
+	$if macos {
+		pane.semantic_jobs <- WorkspaceSemanticWork{ job: job }
+	} $else {
+		done := chan WorkspaceSemanticUpdate{cap: 1}
+		pane.semantic_jobs <- WorkspaceSemanticWork{job, done}
+		collect_workspace_semantic(job, done)
+	}
 }
 
 fn collect_workspace_semantic(job WorkspaceSemanticJob, done chan WorkspaceSemanticUpdate) {
-	mut window := unsafe { desktop }
-	mut pane := &window.search
-	current := job.root == window.directory.root && job.config_revision == pane.semantic_config_revision
 	mut update := WorkspaceSemanticUpdate{}
 	if done.try_pop(mut update) != .success {
-		if current {
-			if progress := read_workspace_index_progress(job.output + '.progress') {
-				if progress != pane.semantic_progress {
-					if !pane.semantic_indexing {
-						pane.semantic_started = time.ticks()
-					}
-					pane.semantic_progress = progress
-					pane.semantic_indexing = progress.phase != 'ready'
-					pane.semantic_error = ''
-					if window.settings_open {
-						ui.refresh()
-					}
-				}
-			}
+		if progress := read_workspace_index_progress(job.output + '.progress') {
+			apply_workspace_index_progress(job, progress)
 		}
 		ui.after(if job.generation >= 0 { 0.02 } else { 0.10 }, fn [job, done] () {
 			collect_workspace_semantic(job, done)
 		})
 		return
 	}
+	finish_workspace_semantic(job, update)
+}
+
+fn apply_workspace_index_progress(job WorkspaceSemanticJob, progress WorkspaceIndexProgress) {
+	mut window := unsafe { desktop }
+	mut pane := &window.search
+	if !pane.semantic_busy || job.root != window.directory.root
+		|| job.config_revision != pane.semantic_config_revision || progress == pane.semantic_progress {
+		return
+	}
+	starting := !pane.semantic_indexing && progress.phase != 'ready'
+	if starting {
+		pane.semantic_started = time.ticks()
+	}
+	pane.semantic_progress = progress
+	pane.semantic_indexing = progress.phase != 'ready'
+	pane.semantic_error = ''
+	$if macos {
+		if starting {
+			schedule_workspace_index_reveal()
+		}
+		refresh_workspace_index_chrome()
+	} $else {
+		if window.settings_open {
+			ui.refresh()
+		}
+	}
+}
+
+fn finish_workspace_semantic(job WorkspaceSemanticJob, update WorkspaceSemanticUpdate) {
+	mut window := unsafe { desktop }
+	mut pane := &window.search
+	current := job.root == window.directory.root && job.config_revision == pane.semantic_config_revision
 	pane.semantic_busy = false
 	pane.semantic_indexing = false
 	previous_error := pane.semantic_error
+	mut results_changed := false
 	if current && job.revision == pane.semantic_revision {
 		pane.semantic_index = update.index
 		if update.changed {
@@ -423,6 +478,8 @@ fn collect_workspace_semantic(job WorkspaceSemanticJob, done chan WorkspaceSeman
 			&& (pane.generation == job.generation
 				|| (job.generation < 0 && !pane.running && update.changed)
 				|| job.query == '') {
+			results_changed = pane.running || update.changed || job.generation >= 0
+				|| pane.result.hits.len > 0 || pane.result.detail != update.result.detail
 			pane.result = update.result
 			pane.running = false
 			pane.selected = 0
@@ -430,9 +487,19 @@ fn collect_workspace_semantic(job WorkspaceSemanticJob, done chan WorkspaceSeman
 			ui.scroll_to_offset(workspace_results_id, 0)
 		}
 	}
-	if pane.visible || pane.semantic_started != 0
-		|| (window.settings_open && current && (update.changed || pane.semantic_error != previous_error)) {
-		ui.refresh()
+	chrome_changed := pane.semantic_started != 0 || (current
+		&& (update.changed || pane.semantic_error != previous_error))
+	$if macos {
+		if chrome_changed {
+			refresh_workspace_index_chrome()
+		}
+		if results_changed && !window.settings_open {
+			refresh_workspace_semantic_results()
+		}
+	} $else {
+		if pane.visible || chrome_changed {
+			ui.refresh()
+		}
 	}
 	pane.semantic_started = 0
 	pending := pane.visible && pane.semantic && pane.running

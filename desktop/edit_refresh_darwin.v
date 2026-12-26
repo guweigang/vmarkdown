@@ -1,5 +1,6 @@
 module main
 
+import macos
 import math
 import os
 import ui
@@ -22,12 +23,22 @@ fn (window &DesktopWindow) can_split_visual_edit(app &Desktop) bool {
 			return false
 		}
 	}
+	if app.visual.active >= 0 && app.has_paragraph_controls() {
+		block := app.preview.visual_blocks[app.visual.active] or { return false }
+		if block.kind != .paragraph || block.spans.len != 1 || !block.spans[0].verbatim {
+			return false
+		}
+	}
 	return app.visual.active >= 0 && app.reader_layout != none && app.visual.blank == none
 		&& app.slash_menu == none && app.snippet == none && app.table_menu == none
 		&& app.table_hover < 0 && !window.search.visible && app.search_highlight == none
 		&& app.visual.selection.range() == none && !app.visual.native_selection_active
 		&& !app.review.tracking && app.review.target == none && app.review.draft == none
-		&& (!app.sidebar_visible || app.sidebar_tab == .outline)
+		&& (!app.sidebar_visible || app.sidebar_tab in [.outline, .properties])
+}
+
+fn (app &Desktop) has_paragraph_controls() bool {
+	return app.ruler_visible() || (app.sidebar_visible && app.sidebar_tab == .properties)
 }
 
 fn (window &DesktopWindow) visual_edit_chrome(app &Desktop) VisualEditChrome {
@@ -40,23 +51,28 @@ fn (window &DesktopWindow) visual_edit_chrome(app &Desktop) VisualEditChrome {
 		dirty:    app.dirty()
 		status:   app.footer_status()
 		selected: app.selected
-		headings: if app.sidebar_visible { app.headings() } else { []OutlineHeading{} }
+		headings: if app.sidebar_visible && app.sidebar_tab == .outline { app.headings() } else { []OutlineHeading{} }
 	}
 }
 
 fn (mut app Desktop) update_native_visual_edit(window &DesktopWindow, before string, chrome VisualEditChrome) {
+	editor_id := app.visual_id()
 	app.visual.native_line_stable = false
 	app.apply_visual_input(window, before)
+	if app.source != before {
+		clear_native_visual_undo(editor_id)
+	}
 	if app.review.tracking {
 		// NSTextView can still be finishing its deletion command when it
 		// notifies the delegate. Restore retained glyphs after it returns.
 		C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, refresh_native_review_edit)
 		return
 	}
-	mut native_caret := false
-	if chrome.split && window.can_split_visual_edit(app) && app.visual.active == chrome.active
-		&& ui.focused_text_area_id() == app.visual_id() {
-		native_caret = app.has_current_native_line()
+	same_editor := chrome.split && window.can_split_visual_edit(app) && app.visual.active == chrome.active
+		&& ui.focused_text_area_id() == app.visual_id()
+	native_caret := same_editor && app.has_current_native_line()
+	// A reflow may change the ruler or inspector even in the same editor.
+	if same_editor && (native_caret || !app.has_paragraph_controls()) {
 		if !native_caret {
 			frame := app.content_frame(ui.bounds())
 			ui.refresh_element(ui.text_view_scroll_id(preview_id), app.document_view(frame, desktop_theme()))
@@ -64,7 +80,7 @@ fn (mut app Desktop) update_native_visual_edit(window &DesktopWindow, before str
 		queue_edit_chrome(EditChromeChanges{
 			header:  chrome.dirty != app.dirty()
 			footer:  chrome.status != app.footer_status() || chrome.dirty != app.dirty()
-			outline: app.sidebar_visible && (chrome.selected != app.selected
+			outline: app.sidebar_visible && app.sidebar_tab == .outline && (chrome.selected != app.selected
 				|| !same_outline_rows(chrome.headings, app.headings()))
 		})
 	} else {
@@ -75,6 +91,18 @@ fn (mut app Desktop) update_native_visual_edit(window &DesktopWindow, before str
 			app.restore_visual_selection()
 		}
 		app.reveal_visual_caret()
+	}
+}
+
+fn clear_native_visual_undo(id string) {
+	if editor := native_text_view(id) {
+		manager := macos.msg_id(editor, 'undoManager')
+		if !macos.msg_bool(manager, 'isUndoing') && !macos.msg_bool(manager, 'isRedoing') {
+			// Committed edits are in Markdown history. AppKit should only undo text
+			// that has not reached the document yet, such as a trailing space.
+			macos.msg_void(editor, 'breakUndoCoalescing')
+			macos.msg_void(manager, 'removeAllActions')
+		}
 	}
 }
 
