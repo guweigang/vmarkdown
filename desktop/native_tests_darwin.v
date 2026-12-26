@@ -162,6 +162,10 @@ $if desktop_ui_test ? {
 			after_native_test(check_stability)
 			return
 		}
+		if os.getenv('VMD_TEST_CASE') == 'workbench-batch-undo' {
+			after_native_test(check_native_workbench_batch_undo)
+			return
+		}
 		if os.getenv('VMD_TEST_CASE') == 'desktop-scripts' {
 			after_native_test(check_native_desktop_scripts)
 			return
@@ -1972,21 +1976,42 @@ $if desktop_ui_test ? {
 			window.activate_tab(0)
 			assert window.current().source == original
 			println('PASS: Both installed commands work in a newly opened Read tab. One Command-Z restores only that file.')
-			C.vmd_test_workbench(0)
-			assert C.vmd_test_run_plugin(tr(.macro_workbench).str)
-			shelf, _ := read_shelf(shelf_path()) or { panic(err) }
-			assert shelf.favorites == ['builtin.demote']
-			C.vmd_test_workbench(1)
-			assert C.vmd_test_run_plugin(tr(.macro_workbench).str)
-			wait_for_workbench(original, second, false)
+			begin_native_workbench_batch(original, second)
 		})
+	}
+
+	fn check_native_workbench_batch_undo() {
+		handle := ui.native_window_handle()
+		if !C.vmd_test_window_ready(handle) {
+			after_native_test(check_native_workbench_batch_undo)
+			return
+		}
+		mut window := unsafe { desktop }
+		original := window.current().source
+		path := os.getenv('VMD_TEST_PLUGIN_SECOND_FILE')
+		window.open_tab(path) or { panic(err) }
+		window.restore_active()
+		second := window.current().source
+		window.activate_tab(0)
+		after_native_test(fn [original, second] () { begin_native_workbench_batch(original, second) })
+	}
+
+	fn begin_native_workbench_batch(original string, second string) {
+		C.vmd_test_workbench(0)
+		assert C.vmd_test_run_plugin(tr(.macro_workbench).str)
+		shelf, _ := read_shelf(shelf_path()) or { panic(err) }
+		assert shelf.favorites == ['builtin.demote']
+		C.vmd_test_workbench(1)
+		assert C.vmd_test_run_plugin(tr(.macro_workbench).str)
+		wait_for_workbench(original, second, false)
 	}
 
 	fn wait_for_workbench(original string, second string, applied bool) {
 		after_native_test(fn [original, second, applied] () {
 			mut window := unsafe { desktop }
-			if window.script_busy || C.vmd_test_in_modal() {
-				wait_for_workbench(original,second,applied)
+			handle := ui.native_window_handle()
+			if window.script_busy || C.vmd_test_in_modal() || !C.vmd_test_window_ready(handle) {
+				wait_for_workbench(original, second, applied)
 				return
 			}
 			assert window.active == 0
@@ -1994,21 +2019,45 @@ $if desktop_ui_test ? {
 				assert window.current().source == original && window.documents[1].source == second
 				C.vmd_test_workbench(5)
 				assert C.vmd_test_run_plugin(tr(.macro_workbench).str)
-				wait_for_workbench(original,second,true)
+				wait_for_workbench(original, second, true)
 				return
 			}
 			assert window.current().source.starts_with('## 中文目录')
 			assert window.documents[1].source.starts_with('## Second')
+			assert window.documents.all(it.visual.history.undo.len == 1)
+			assert os.read_file(window.documents[0].path) or { panic(err) } == original
 			assert os.read_file(window.documents[1].path) or { panic(err) } == second
-			C.vmd_test_press_command(ui.native_window_handle(),c'z',6)
-			assert window.current().source == original && window.documents[1].dirty()
+			second_edited := window.documents[1].source
+			assert desktop_edit_history_state(false) == 1, 'The first tab has no available undo action.'
+			C.vmd_test_press_command(handle, c'z', 6)
+			assert window.current().source == original && !window.current().dirty(), 'Command-Z did not restore the first tab.'
+			assert window.current().visual.history.undo.len == 0
+			assert window.documents[1].source == second_edited && window.documents[1].dirty()
+			assert window.documents[1].visual.history.undo.len == 1
 			window.activate_tab(1)
-			C.vmd_test_press_command(ui.native_window_handle(),c'z',6)
-			assert window.current().source == second
-			window.activate_tab(0)
-			println('PASS: Workbench favorite, batch cancellation, preview, two independent undo operations and unchanged file.')
-			check_native_plugin_studio(original)
+			// Let AppKit route the next keyboard event to the newly active editor.
+			after_native_test(fn [original, second] () { undo_second_workbench_tab(original, second) })
 		})
+	}
+
+	fn undo_second_workbench_tab(original string, second string) {
+		handle := ui.native_window_handle()
+		if !C.vmd_test_window_ready(handle) {
+			after_native_test(fn [original, second] () { undo_second_workbench_tab(original, second) })
+			return
+		}
+		mut window := unsafe { desktop }
+		assert window.active == 1 && desktop_edit_history_state(false) == 1
+		C.vmd_test_press_command(handle, c'z', 6)
+		assert window.current().source == second && !window.current().dirty()
+		assert window.current().visual.history.undo.len == 0 && window.documents[0].source == original
+		assert os.read_file(window.current().path) or { panic(err) } == second
+		window.activate_tab(0)
+		println('PASS: Workbench favorites, canceled preview, batch edits, one Command-Z per tab, and both files unchanged on disk.')
+		if os.getenv('VMD_TEST_CASE') == 'workbench-batch-undo' {
+			exit(0)
+		}
+		check_native_plugin_studio(original)
 	}
 
 	fn capture_studio_snapshot(name string) {
