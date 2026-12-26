@@ -50,7 +50,7 @@ ggml="$scratch/build/ggml/src"
 libs=("$scratch/build/src/libllama.a" "$ggml/libggml.a" "$ggml/libggml-cpu.a"
   "$ggml/ggml-blas/libggml-blas.a" "$ggml/libggml-base.a")
 for lib in "${libs[@]}"; do test -f "$lib"; done
-helper="$app/Contents/MacOS/vmarkdown-semantic"
+helper="$app/Contents/MacOS/markdocx-semantic"
 MACOSX_DEPLOYMENT_TARGET="$minimum" "$compiler" -prod -cc clang -cflags "-I$scratch/bridge" \
   -ldflags "$scratch/bridge.o ${libs[*]} -lc++ -framework Accelerate -Wl,-dead_strip" \
   -o "$helper" bench/semantic

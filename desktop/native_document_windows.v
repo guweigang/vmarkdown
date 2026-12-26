@@ -61,7 +61,7 @@ $if desktop_native_document ? {
 		if native.enabled {
 			ui.windows_on_rendered(schedule_windows_native_document)
 		} else {
-			eprintln('VMarkdown: the Windows native document experiment could not load Scintilla and RichEdit.')
+			eprintln('MarkDocX: the Windows native document experiment could not load Scintilla and RichEdit.')
 		}
 	}
 

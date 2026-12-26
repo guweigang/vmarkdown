@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)][string]$Archive,
     [string]$CaptureDirectory,
     [switch]$DocumentFlows,
@@ -288,7 +288,7 @@ function Test-DocumentFlows($Executable, $Scratch) {
         [void][SearchProbe]::Message($reviewer, 0x00B1, [IntPtr]::Zero, [IntPtr](-1))
         [void][SearchProbe]::PutText($reviewer, 0x00C2, [IntPtr]1, 'Windows 审阅者')
         [Windows.Forms.SendKeys]::SendWait('{ENTER}')
-        $preferences = Join-Path $profile 'vmd/preferences.json'
+        $preferences = Join-Path $profile 'MarkDocX/preferences.json'
         [void](Wait-Until {
             (Get-Content -LiteralPath $preferences -Raw | ConvertFrom-Json).review_author -eq 'Windows 审阅者'
         } 'Windows did not persist the Unicode reviewer name.')
@@ -444,8 +444,8 @@ function Test-SearchPaint($Root, $Theme, $SecondSelected, $Path) {
 function Test-ReviewPanel($Executable, $Scratch, $CaptureDirectory) {
     $workspace = (New-Item -ItemType Directory "$Scratch/Design workspace").FullName
     $nested = (New-Item -ItemType Directory "$workspace/Notes").FullName
-    $profile = (New-Item -ItemType Directory "$Scratch/review-profile/vmd").Parent.FullName
-    '{"language":"english"}' | Set-Content "$profile/vmd/preferences.json" -Encoding utf8NoBOM
+    $profile = (New-Item -ItemType Directory "$Scratch/review-profile/MarkDocX").Parent.FullName
+    '{"language":"english"}' | Set-Content "$profile/MarkDocX/preferences.json" -Encoding utf8NoBOM
     $fixture = Join-Path $nested 'Review.md'
     $other = Join-Path $workspace 'Overview.md'
     $source = "# Design review`n`nThe project uses a local cache for quick navigation.`n`nKeep the document readable while reviewing changes."
@@ -575,7 +575,7 @@ function Test-DocumentMemory($Executable, $Scratch) {
         $sample = {
             param($Stage, $Round)
             $proc.Refresh()
-            if ($proc.HasExited) { throw "VMarkdown exited during the $Stage sample." }
+            if ($proc.HasExited) { throw "MarkDocX exited during the $Stage sample." }
             $measurement = [pscustomobject]@{
                 privateMiB = [Math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
                 workingMiB = [Math]::Round($proc.WorkingSet64 / 1MB, 1)
@@ -646,7 +646,7 @@ function Test-DocumentMemory($Executable, $Scratch) {
             throw 'Windows private memory continued growing across repeated close cycles.'
         }
         if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(10000) -or $proc.ExitCode -ne 0) {
-            throw 'VMarkdown did not exit cleanly after the memory stress test.'
+            throw 'MarkDocX did not exit cleanly after the memory stress test.'
         }
         Write-Host 'PASS: 72 Markdown opens and closes, three document modes, bounded GUI handles, and clean exit.'
     } finally {
@@ -662,7 +662,7 @@ $scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmd-search-" + [guid]::NewGuid
 New-Item -ItemType Directory $scratch | Out-Null
 try {
     Expand-Archive -LiteralPath $Archive -DestinationPath "$scratch/extracted"
-    $exe = "$scratch/extracted/VMarkdown-Desktop-windows-x64/VMarkdown-Desktop.exe"
+    $exe = "$scratch/extracted/MarkDocX-windows-x64/MarkDocX.exe"
     if ($MemoryBudget) {
         Test-DocumentMemory $exe $scratch
         return

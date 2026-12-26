@@ -26,7 +26,7 @@ fn compile_plugin_typescript(source string) !CompiledPlugin {
 		global := ctx.js_global()
 		defer { global.free() }
 		global.set('__vmd_ts_source', source)
-		return ctx.js_eval(plugin_ts_compiler.to_string(), 'vmarkdown-compiler.js', vjsx.type_global)
+		return ctx.js_eval(plugin_ts_compiler.to_string(), 'markdocx-compiler.js', vjsx.type_global)
 	}
 	result := compiler.run_turn(vjsx.RuntimeSessionTurnOptions{ kind: 'plugin-transpile' }, compile)!
 	defer { result.free() }
@@ -36,8 +36,8 @@ fn compile_plugin_typescript(source string) !CompiledPlugin {
 fn plugin_runtime_error(message string, compiled CompiledPlugin) IError {
 	for frame in message.all_after('\n').split('\n') {
 		stack := frame.trim_space()
-		if !stack.starts_with('at ') || !stack.contains('vmarkdown-plugin.js:') { continue }
-		position := stack.all_after('vmarkdown-plugin.js:')
+		if !stack.starts_with('at ') || !stack.contains('markdocx-plugin.js:') { continue }
+		position := stack.all_after('markdocx-plugin.js:')
 		field := position.split_any(':) ')[0] or { continue }
 		line := field.int()
 		if line > 0 && line <= compiled.lines.len && compiled.lines[line - 1] > 0 {

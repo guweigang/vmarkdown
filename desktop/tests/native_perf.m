@@ -285,8 +285,8 @@ static void vmd_perf_start(void *handle, const char *mode, int count, int interv
     vmdPerf.pending = [NSMutableArray array];
     Method method = class_getInstanceMethod([NSApp class], @selector(sendEvent:));
     vmdPerfSendEvent = (void (*)(NSApplication *, SEL, NSEvent *))method_setImplementation(method, (IMP)vmd_perf_send_event);
-    vmdPerf.captureQueue = dispatch_queue_create("org.vmarkdown.perf.frames", DISPATCH_QUEUE_SERIAL);
-    vmdPerf.inputQueue = dispatch_queue_create("org.vmarkdown.perf.input", DISPATCH_QUEUE_SERIAL);
+    vmdPerf.captureQueue = dispatch_queue_create("app.markdocx.perf.frames", DISPATCH_QUEUE_SERIAL);
+    vmdPerf.inputQueue = dispatch_queue_create("app.markdocx.perf.input", DISPATCH_QUEUE_SERIAL);
     [vmdPerf.window makeKeyAndOrderFront:nil];
     [vmdPerf installMarker];
     [SCShareableContent getCurrentProcessShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *error) {

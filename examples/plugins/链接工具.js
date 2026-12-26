@@ -1,4 +1,4 @@
-// vmarkdown-plugin: {"apiVersion":3,"id":"org.vmarkdown.links","name":"链接工具","commands":[{"id":"count","name":"统计链接","reads":["markdown.ast"],"writes":[],"queries":{"links":{"kinds":["link","wiki_link"]}}},{"id":"organize","name":"整理链接","reads":["document.text","document.selection","markdown.ast"],"writes":["document.edit"],"queries":{"links":{"kinds":["link"]},"selected-links":{"kinds":["link"],"scope":"selection"}}}]}
+// markdocx-plugin: {"apiVersion":3,"id":"app.markdocx.links","name":"链接工具","commands":[{"id":"count","name":"统计链接","reads":["markdown.ast"],"writes":[],"queries":{"links":{"kinds":["link","wiki_link"]}}},{"id":"organize","name":"整理链接","reads":["document.text","document.selection","markdown.ast"],"writes":["document.edit"],"queries":{"links":{"kinds":["link"]},"selected-links":{"kinds":["link"],"scope":"selection"}}}]}
 
 function run(command, { source, selection, ast, snapshot }) {
   if (command === 'count') {

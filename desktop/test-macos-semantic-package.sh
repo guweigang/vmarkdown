@@ -19,9 +19,9 @@ cleanup() {
 trap cleanup EXIT
 
 ditto -x -k "$1" "$scratch"
-app="$scratch/VMarkdown-Desktop.app"
+app="$scratch/MarkDocX.app"
 codesign --verify --deep --strict "$app"
-test -x "$app/Contents/MacOS/vmarkdown-semantic"
+test -x "$app/Contents/MacOS/markdocx-semantic"
 test -z "$(find "$app" -iname '*.gguf' -print -quit)"
 
 home="$scratch/home"
@@ -39,8 +39,8 @@ done
 printf '# Network links\n\n海底光缆承载全球互联网流量。\n' > "$workspace/Optics.md"
 
 swiftc -module-cache-path "$scratch/swift-cache" "$root/desktop/tests/semantic-package.swift" -o "$scratch/verify"
-env -i PATH=/usr/bin:/bin HOME="$home" CFFIXED_USER_HOME="$home" VMARKDOWN_SEMANTIC_DIR="$cache" \
-  "$app/Contents/MacOS/VMarkdown-Desktop" "$workspace" "$workspace/Recipes.md" > "$scratch/app.log" 2>&1 &
+env -i PATH=/usr/bin:/bin HOME="$home" CFFIXED_USER_HOME="$home" MARKDOCX_SEMANTIC_DIR="$cache" \
+  "$app/Contents/MacOS/MarkDocX" "$workspace" "$workspace/Recipes.md" > "$scratch/app.log" 2>&1 &
 app_pid=$!
 if ! "$scratch/verify" "$app_pid" "$cache" "$model"; then
   cat "$scratch/app.log" >&2

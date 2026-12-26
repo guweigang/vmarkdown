@@ -63,7 +63,7 @@ fn run() !string {
 	} else {
 		request.script
 	}
-	filename := if is_web { 'vmarkdown-script.js' } else { 'vmarkdown-plugin.js' }
+	filename := if is_web { 'markdocx-script.js' } else { 'markdocx-plugin.js' }
 	evaluate := fn [entry, filename, request, is_web] (ctx &vjsx.Context) !vjsx.Value {
 		global := ctx.js_global()
 		defer { global.free() }

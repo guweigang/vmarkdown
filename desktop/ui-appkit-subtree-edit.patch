@@ -1,7 +1,9 @@
 diff --git a/appkit/ui_macos_darwin.v b/appkit/ui_macos_darwin.v
+index 35a5d52..9f568ad 100644
 --- a/appkit/ui_macos_darwin.v
 +++ b/appkit/ui_macos_darwin.v
-@@ -1391,5 +1391,10 @@
+@@ -1434,6 +1434,11 @@ fn render_element(parent NativeView, source Element, key string, mut active map[
+ 		}
  		.text_area {
  			tv := text_area_text_view(native, el.disable_scroll)
 +			// Partial reconciliation unregisters retained views before

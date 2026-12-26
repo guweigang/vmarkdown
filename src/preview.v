@@ -56,7 +56,7 @@ fn preview_with_markdown_file(source MarkdownFile, mode PreviewMode, source_labe
 		hide_cursor:    true
 		capture_events: true
 		mouse_enabled:  true
-		window_title:   'vmarkdown preview'
+		window_title:   'MarkDocX preview'
 	)
 	app.tui.run()!
 }
@@ -79,7 +79,7 @@ pub fn preview_terminal_buffer(rendered string, source_label string) ! {
 		hide_cursor:    true
 		capture_events: true
 		mouse_enabled:  true
-		window_title:   'vmarkdown preview'
+		window_title:   'MarkDocX preview'
 	)
 	app.tui.run()!
 }

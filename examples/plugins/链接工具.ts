@@ -1,8 +1,8 @@
-// vmarkdown-plugin: {"apiVersion":3,"id":"org.vmarkdown.links","name":"链接工具","commands":[{"id":"count","name":"统计链接","reads":["markdown.ast"],"writes":[],"queries":{"links":{"kinds":["link","wiki_link"]}}},{"id":"organize","name":"整理链接","reads":["document.text","document.selection","markdown.ast"],"writes":["document.edit"],"queries":{"links":{"kinds":["link"]},"selected-links":{"kinds":["link"],"scope":"selection"}}}]}
+// markdocx-plugin: {"apiVersion":3,"id":"app.markdocx.links","name":"链接工具","commands":[{"id":"count","name":"统计链接","reads":["markdown.ast"],"writes":[],"queries":{"links":{"kinds":["link","wiki_link"]}}},{"id":"organize","name":"整理链接","reads":["document.text","document.selection","markdown.ast"],"writes":["document.edit"],"queries":{"links":{"kinds":["link"]},"selected-links":{"kinds":["link"],"scope":"selection"}}}]}
 
 type LinkQuery = 'links' | 'selected-links';
 
-function run(command: 'count' | 'organize', context: VMarkdown.AstContext<LinkQuery>): VMarkdown.Result {
+function run(command: 'count' | 'organize', context: MarkDocX.AstContext<LinkQuery>): MarkDocX.Result {
   const { source, selection, ast, snapshot } = context;
   if (command === 'count') {
     return { message: '链接数：' + ast.queries.links.length };
@@ -13,7 +13,7 @@ function run(command: 'count' | 'organize', context: VMarkdown.AstContext<LinkQu
     ? ast.queries["selected-links"]
     : ast.queries.links;
   const sourceBytes = unescape(encodeURIComponent(source));
-  const edits: VMarkdown.Edit[] = [];
+  const edits: MarkDocX.Edit[] = [];
 
   for (const { start, end, attributes } of links) {
     // Preserve destinations, Markdown formatting and reference link labels.

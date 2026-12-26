@@ -8,7 +8,7 @@ proc fail {message} {
 }
 
 if {$argc != 3} {
-    puts stderr "usage: preview_editor_pty.exp <vmarkdown-binary> <fixture.md> <shift.md>"
+    puts stderr "usage: preview_editor_pty.exp <markdocx-binary> <fixture.md> <shift.md>"
     exit 2
 }
 
@@ -16,7 +16,7 @@ set binary [lindex $argv 0]
 set fixture [lindex $argv 1]
 set shift_fixture [lindex $argv 2]
 set timeout 15
-if {[info exists env(VMARKDOWN_PTY_LOG)]} {
+if {[info exists env(MARKDOCX_PTY_LOG)]} {
     log_user 1
 } else {
     log_user 0
@@ -72,7 +72,7 @@ expect {
 
 send -- "?"
 expect {
-    -re {vmarkdown preview help} {}
+    -re {markdocx preview help} {}
     eof { fail "preview exited while opening help" }
     timeout { fail "help overlay was not rendered" }
 }

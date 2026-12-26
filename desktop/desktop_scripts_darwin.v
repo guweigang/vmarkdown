@@ -465,7 +465,7 @@ fn import_web_article(url string) !WebArticle {
 }
 
 fn run_desktop_script(kind string, request DesktopScriptRequest) !string {
-	helper := os.join_path(os.dir(os.executable()), 'vmarkdown-script')
+	helper := os.join_path(os.dir(os.executable()), 'markdocx-script')
 	if !os.is_file(helper) {
 		return error('The vjsx helper is missing from the application bundle.')
 	}

@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)][string]$Archive,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$FastDragOnly,
@@ -61,8 +61,8 @@ public static class WindowCapture {
     public static void OpenAbout(IntPtr window) {
         var menu = GetMenu(window);
         var help = GetSubMenu(menu, MenuPosition(menu, "Help"));
-        var index = MenuPosition(help, "About VMarkdown");
-        if (index < 0) throw new InvalidOperationException("About VMarkdown menu item not found.");
+        var index = MenuPosition(help, "About MarkDocX");
+        if (index < 0) throw new InvalidOperationException("About MarkDocX menu item not found.");
         SendMessageW(window, 0x111, (UIntPtr)GetMenuItemID(help, index), IntPtr.Zero);
     }
     public static Rect FirstMenuBounds(IntPtr window) {
@@ -505,8 +505,8 @@ function Test-RapidDocumentScroll([string]$exe, [string]$workspace, [string]$fal
     $kinds = if ($FallbackOnly -or $CanvasOnly) { @('fallback') } else { @('richedit', 'fallback') }
     foreach ($kind in $kinds) {
       $fixture = if ($kind -eq 'richedit') { $rich } else { $fallback }
-      $profile = (New-Item -ItemType Directory "$scratch/profile-$theme-$kind/vmd" -Force).Parent.FullName
-      @{appearance=$theme; language='en'} | ConvertTo-Json | Set-Content "$profile/vmd/preferences.json" -Encoding utf8NoBOM
+      $profile = (New-Item -ItemType Directory "$scratch/profile-$theme-$kind/MarkDocX" -Force).Parent.FullName
+      @{appearance=$theme; language='en'} | ConvertTo-Json | Set-Content "$profile/MarkDocX/preferences.json" -Encoding utf8NoBOM
       $ready = Join-Path $profile 'mode'
       $app = Start-Process $exe -ArgumentList ('"' + $fixture + '"') -Environment @{APPDATA=$profile; VMD_NATIVE_DOCUMENT_READY=$ready} -PassThru
       try {
@@ -618,11 +618,11 @@ function Test-CanvasEditInput([string]$exe, [string]$scratch) {
   }
 }
 
-$scratch = Join-Path ([IO.Path]::GetTempPath()) ("vmarkdown-visual-" + [guid]::NewGuid())
+$scratch = Join-Path ([IO.Path]::GetTempPath()) ("markdocx-visual-" + [guid]::NewGuid())
 New-Item -ItemType Directory $scratch | Out-Null
 try {
 Expand-Archive -LiteralPath $Archive -DestinationPath "$scratch/extracted"
-$exe = (Resolve-Path $scratch/extracted/VMarkdown-Desktop-windows-x64/VMarkdown-Desktop.exe).Path
+$exe = (Resolve-Path $scratch/extracted/MarkDocX-windows-x64/MarkDocX.exe).Path
 $workspace = (New-Item -ItemType Directory "$scratch/samples").FullName
 New-Item -ItemType Directory "$workspace/Notes" | Out-Null
 $image = [Drawing.Bitmap]::new(64, 48)
@@ -657,7 +657,7 @@ Edit, read, and review Markdown in the same workspace.
 | Edit | Ctrl+1 |
 | Read | Ctrl+2 |
 
-Try `vmarkdown preview README.md` in the terminal.
+Try `markdocx preview README.md` in the terminal.
 '@ | Set-Content $fixture -Encoding utf8NoBOM
 1..65 | ForEach-Object { "`n## Section $_ · Scroll tracking`n`nRendered row $_ uses **bold text**, inline ``code_$_``, and normal text. The surrounding empty rows help reveal stale pixels." } |
     Add-Content $fixture -Encoding utf8NoBOM
@@ -684,8 +684,8 @@ if ($FastDragOnly) {
 }
 foreach ($theme in @('light', 'dark')) {
   $profile = (New-Item -ItemType Directory "$scratch/profile-$theme").FullName
-  New-Item -ItemType Directory "$profile/vmd" | Out-Null
-  @{appearance=$theme; language='en'} | ConvertTo-Json | Set-Content "$profile/vmd/preferences.json" -Encoding utf8NoBOM
+  New-Item -ItemType Directory "$profile/MarkDocX" | Out-Null
+  @{appearance=$theme; language='en'} | ConvertTo-Json | Set-Content "$profile/MarkDocX/preferences.json" -Encoding utf8NoBOM
   $proc = Start-Process $exe -ArgumentList ('"' + $fixture + '"') -Environment @{APPDATA=$profile} -PassThru
   try {
     $until = [DateTime]::UtcNow.AddSeconds(20)

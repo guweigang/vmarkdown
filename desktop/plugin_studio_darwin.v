@@ -113,7 +113,7 @@ fn (mut window DesktopWindow) clear_plugin_trial() {
 }
 
 fn (mut window DesktopWindow) new_plugin_draft() {
-	template := plugin_studio_template.to_string().replace_once('"id":"org.vmarkdown.links"',
+	template := plugin_studio_template.to_string().replace_once('"id":"app.markdocx.links"',
 		'"id":"local.plugin.' + rand.uuid_v4() + '"')
 	window.plugin_studio = DesktopPluginStudio{
 		selection:  window.plugin_studio.selection
@@ -213,7 +213,7 @@ fn (mut window DesktopWindow) save_plugin_draft() {
 }
 
 fn write_plugin_draft(path string, text string) ! {
-	temporary := os.join_path(os.dir(path), '.vmarkdown-plugin-' + rand.uuid_v4())
+	temporary := os.join_path(os.dir(path), '.markdocx-plugin-' + rand.uuid_v4())
 	defer { os.rm(temporary) or {} }
 	mut file := os.open_file(temporary, 'wx', 0o600)!
 	if _ := file.write_string(text) {

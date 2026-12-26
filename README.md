@@ -1,16 +1,18 @@
-# vmarkdown
+# MarkDocX
 
-![vmarkdown brand](assets/vmarkdown_brand.png)
+![MarkDocX brand](assets/vmarkdown_brand.png)
 
-`vmarkdown` is a source-aware Markdown engine for V. It wraps
+**[MarkDocX](https://markdocx.app)** is a Markdown desktop workspace and terminal
+editor powered by `vmarkdown`, a source-aware Markdown engine for V. It wraps
 [md4c](https://github.com/mity/md4c) with a typed AST, validation, traversal,
 rewrites, linting, stable identities, and multiple renderers.
 
-The library-facing Markdown pipeline is the project core. The bundled CLI,
-interactive preview, legacy file encodings, Mermaid support, and generic
-terminal diagrams are application layers built on that core. See
-[ROADMAP.md](ROADMAP.md) for the product boundary and [CHANGELOG.md](CHANGELOG.md)
-for release history. The persisted AST format is documented separately in
+The library-facing `vmarkdown` Markdown pipeline is the project core. The
+desktop app (**MarkDocX**), bundled CLI (`markdocx`), interactive preview,
+legacy file encodings, Mermaid support, and generic terminal diagrams are
+application layers built on that core. See [ROADMAP.md](ROADMAP.md) for the
+product boundary and [CHANGELOG.md](CHANGELOG.md) for release history. The
+persisted AST format is documented separately in
 [BINARY_FORMAT.md](BINARY_FORMAT.md).
 
 ## Install and run
@@ -20,11 +22,11 @@ For the command-line tool, download the archive for your platform from the
 it, and verify the binary before use:
 
 ```sh
-./vmarkdown --version
-./vmarkdown --help
+./markdocx --version
+./markdocx --help
 ```
 
-Windows archives contain `vmarkdown.exe`. Release archives also include the
+Windows archives contain `markdocx.exe`. Release archives also include the
 changelog, roadmap, VMDA format specification, and license notices.
 
 The release matrix supports prebuilt CLI archives for Linux x64, Linux ARM64,
@@ -677,9 +679,9 @@ Try the standalone diagram example with:
 
 ```sh
 v run examples/ascii_diagrams.v
-vmarkdown diagrams-demo
-vmarkdown diagram dependency
-vmarkdown diagram org
+markdocx diagrams-demo
+markdocx diagram dependency
+markdocx diagram org
 ```
 
 You can also pass a JSON file to `diagram`.
@@ -712,15 +714,15 @@ The Mermaid bridge now routes these diagram kinds through the shared `Diagram AS
 - `timeline`
 
 ```sh
-vmarkdown diagram timeline examples/diagrams/timeline.json
-vmarkdown diagram org examples/diagrams/org.json
-vmarkdown diagram dependency examples/diagrams/dependency.json
-vmarkdown diagram dependency examples/diagrams/dependency.json --width 56
-vmarkdown diagram validate org examples/diagrams/org.json
-vmarkdown diagram diff timeline before.json after.json
-vmarkdown diagram diff-preview timeline before.json after.json
-vmarkdown diagram schema all
-vmarkdown diagram schema org
+markdocx diagram timeline examples/diagrams/timeline.json
+markdocx diagram org examples/diagrams/org.json
+markdocx diagram dependency examples/diagrams/dependency.json
+markdocx diagram dependency examples/diagrams/dependency.json --width 56
+markdocx diagram validate org examples/diagrams/org.json
+markdocx diagram diff timeline before.json after.json
+markdocx diagram diff-preview timeline before.json after.json
+markdocx diagram schema all
+markdocx diagram schema org
 ```
 
 `diagram diff` compares two payloads after decode/validation and reports path-level semantic changes such as:
@@ -755,17 +757,17 @@ Available example payloads for the `vmarkdown` diagram schema:
 - [pipeline.json](/Users/guweigang/Source/vmarkdown/examples/diagrams/pipeline.json)
 - [state.json](/Users/guweigang/Source/vmarkdown/examples/diagrams/state.json)
 
-## VMarkdown for macOS
+## MarkDocX for macOS
 
-[VMarkdown](desktop/README.md) uses vlang/ui for tabbed Markdown
+[MarkDocX](desktop/README.md) ([markdocx.app](https://markdocx.app)) uses vlang/ui for tabbed Markdown
 editing with syntax highlighting, a preview, a heading outline, and footnote
 navigation.
 
-**VMarkdown-Desktop releases are available for macOS 15.0 or later.** Choose the ZIP for your Mac
+**MarkDocX releases are available for macOS 15.0 or later.** Choose the ZIP for your Mac
 from [GitHub Releases](https://github.com/guweigang/vmarkdown/releases).
 
-- **Apple Silicon (M-series)** — `VMarkdown-Desktop-macos-arm64.zip`
-- **Intel** — `VMarkdown-Desktop-macos-x64.zip`
+- **Apple Silicon (M-series)** — `MarkDocX-macos-arm64.zip`
+- **Intel** — `MarkDocX-macos-x64.zip`
 
 ## Interactive Preview
 
@@ -808,16 +810,16 @@ View switching uses a source map rather than reusing display coordinates. Headin
 CLI examples:
 
 ```sh
-vmarkdown preview README.md
-vmarkdown terminal README.md
-vmarkdown ast README.md
-vmarkdown preview legacy.md --encoding gbk
-vmarkdown mermaid examples/sample.mmd
-vmarkdown mermaid diff before.mmd after.mmd
-vmarkdown mermaid diff-preview before.mmd after.mmd
-vmarkdown mermaid-preview examples/sample.mmd
-vmarkdown diagram preview dependency examples/diagrams/dependency.json --width 72
-vmarkdown diagram diff-preview dependency before.json after.json
+markdocx preview README.md
+markdocx terminal README.md
+markdocx ast README.md
+markdocx preview legacy.md --encoding gbk
+markdocx mermaid examples/sample.mmd
+markdocx mermaid diff before.mmd after.mmd
+markdocx mermaid diff-preview before.mmd after.mmd
+markdocx mermaid-preview examples/sample.mmd
+markdocx diagram preview dependency examples/diagrams/dependency.json --width 72
+markdocx diagram diff-preview dependency before.json after.json
 ```
 
 ### File encodings

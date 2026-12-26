@@ -15,11 +15,11 @@ fn plugin_type_libraries() !string {
 	directory := os.join_path(os.dir(os.dir(os.executable())), 'Resources', 'plugin-types')
 	mut libraries := map[string]string{}
 	for name in os.ls(directory)! {
-		if name == 'vmarkdown.d.ts' || (name.starts_with('lib.') && name.ends_with('.d.ts')) {
+		if name == 'markdocx.d.ts' || (name.starts_with('lib.') && name.ends_with('.d.ts')) {
 			libraries['/' + name] = os.read_file(os.join_path(directory, name))!
 		}
 	}
-	if '/vmarkdown.d.ts' !in libraries || '/lib.esnext.d.ts' !in libraries {
+	if '/markdocx.d.ts' !in libraries || '/lib.esnext.d.ts' !in libraries {
 		return error('The TypeScript declaration libraries are missing from the application bundle.')
 	}
 	return json2.encode(libraries)
@@ -40,7 +40,7 @@ fn run_language_service() ! {
 		global := ctx.js_global()
 		defer { global.free() }
 		global.set('__vmd_type_libraries', libraries)
-		return ctx.js_eval(plugin_language_source.to_string(), 'vmarkdown-language.js', vjsx.type_global)
+		return ctx.js_eval(plugin_language_source.to_string(), 'markdocx-language.js', vjsx.type_global)
 	}
 	initial := session.run_turn(vjsx.RuntimeSessionTurnOptions{ kind: 'language-init' }, initialize)!
 	initial.free()

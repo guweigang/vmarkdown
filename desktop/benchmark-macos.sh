@@ -14,16 +14,16 @@ cd "$(dirname "$0")/.."
 
 scratch="$(mktemp -d /tmp/vmd-perf.XXXXXX)"
 trap 'rm -rf "$scratch"' EXIT
-app="$scratch/VMarkdown-Desktop.app"
+app="$scratch/MarkDocX.app"
 cat > "$scratch/v-perf" <<'COMPILER'
 #!/usr/bin/env bash
 exec "$VMD_BENCHMARK_COMPILER" -d desktop_perf "$@"
 COMPILER
 chmod +x "$scratch/v-perf"
 bash desktop/build-macos.sh "$scratch/v-perf" "$ui_dir" "$app" >"$output/build.log" 2>&1
-/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier org.vmarkdown.desktop-benchmark' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier app.markdocx.desktop-benchmark' "$app/Contents/Info.plist"
 codesign --force --sign - "$app" >>"$output/build.log" 2>&1
-binary="$app/Contents/MacOS/VMarkdown-Desktop"
+binary="$app/Contents/MacOS/MarkDocX"
 
 if [[ -d "$(dirname "$document")/assets" ]]; then
   ln -s "$(dirname "$document")/assets" "$scratch/assets"

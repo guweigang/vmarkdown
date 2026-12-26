@@ -153,7 +153,7 @@ fn preview_mode_label(mode PreviewMode) string {
 
 fn build_preview_header_line(source_label string, mode PreviewMode, current_line int, width int) string {
 	safe_width := max_int(width - 2, 24)
-	left_plain := if safe_width >= 36 { ' vmarkdown preview ' } else { ' vmd ' }
+	left_plain := if safe_width >= 36 { ' markdocx preview ' } else { ' mdx ' }
 	mode_plain := ' ${preview_mode_label(mode)} '
 	line_plain := ' Ln ${max_int(current_line, 1)} '
 	available := safe_width - left_plain.len - mode_plain.len - line_plain.len
@@ -314,7 +314,7 @@ fn fit_preview_plain(input string, width int) string {
 
 fn preview_help_lines() []string {
 	return [
-		' vmarkdown preview help ',
+		' markdocx preview help ',
 		'1/2/3/4 switch Terminal, Markdown, HTML, AST views',
 		'h/j/k/l or arrows move left/down/up/right',
 		'w/b move by word; x deletes a character; dd deletes a line',

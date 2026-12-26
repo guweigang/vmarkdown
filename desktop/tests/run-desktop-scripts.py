@@ -56,11 +56,11 @@ def check_helper(helper):
 def check_language_service(helper):
     # Use one process and successive snapshots, including a non-BMP character
     # before the caret to exercise the Desktop/TypeScript UTF-16 boundary.
-    source = '/* 🇨🇳 */ function run(c: string, context: VMarkdown.Context): VMarkdown.Result { '
+    source = '/* 🇨🇳 */ function run(c: string, context: MarkDocX.Context): MarkDocX.Result { '
     dotted = source + 'context.sna; return {}; }'
     position = len(dotted[:dotted.index('sna;') + 3].encode('utf-16-le')) // 2
     bad = source + 'const invalid: number = context.snapshot; return {}; }'
-    bracket = ('function run(c: string, context: VMarkdown.AstContext<"links" | "selected-links">) { '
+    bracket = ('function run(c: string, context: MarkDocX.AstContext<"links" | "selected-links">) { '
                'context.ast.queries.sel; return {}; }')
     bracket_position = bracket.index("sel;") + 3
     good = source + 'const count: number = [1, 2].length; return {message: String(count)}; }'
@@ -135,7 +135,7 @@ class ImportFixtureHandler(http.server.BaseHTTPRequestHandler):
 
 def main():
     binary, scratch = (Path(arg).resolve() for arg in sys.argv[1:])
-    helper = binary.with_name("vmarkdown-script")
+    helper = binary.with_name("markdocx-script")
     check_helper(helper)
     check_language_service(helper)
     fixture = scratch / "Plugin Check.md"

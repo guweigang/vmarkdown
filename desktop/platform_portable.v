@@ -13,7 +13,7 @@ $if !macos {
 
 	fn portable_config_file(name string) !string {
 		root := os.config_dir()!
-		return os.join_path(root, 'vmd', name)
+		return os.join_path(root, 'MarkDocX', name)
 	}
 
 	fn load_recent_files() []string {

@@ -242,9 +242,9 @@ fn translated(key UiText, chinese bool) string {
 		.quit { Translation{'Quit ${app_name}', '退出 ${app_name}'} }
 		.help { Translation{'Help', '帮助'} }
 		.about { Translation{'About ${app_name}', '关于 ${app_name}'} }
-		.download_cli { Translation{'Download VMarkdown CLI…', '下载 VMarkdown CLI…'} }
+		.download_cli { Translation{'Download MarkDocX CLI…', '下载 MarkDocX CLI…'} }
 		.download_cli_failed {
-			Translation{'Could not open the VMarkdown CLI download page.', '无法打开 VMarkdown CLI 下载页面。'}
+			Translation{'Could not open the MarkDocX CLI download page.', '无法打开 MarkDocX CLI 下载页面。'}
 		}
 		.about_back { Translation{'Back', '返回'} }
 		.about_version { Translation{'Version', '版本'} }
@@ -331,7 +331,7 @@ fn translated(key UiText, chinese bool) string {
 			Translation{'Select a TypeScript or JavaScript file under 128 KiB.', '请选择不超过 128 KiB 的 TypeScript 或 JavaScript 文件。'}
 		}
 		.plugin_manifest_required {
-			Translation{'Add a VMarkdown plugin declaration on the first line.', '请在脚本首行添加 VMarkdown 插件声明。'}
+			Translation{'Add a MarkDocX plugin declaration on the first line.', '请在脚本首行添加 MarkDocX 插件声明。'}
 		}
 		.plugin_install_conflict {
 			Translation{'A plugin with that name is installed, or the plugin limit has been reached.', '已有同名插件，或安装数量已达到上限。'}
@@ -393,7 +393,7 @@ fn translated(key UiText, chinese bool) string {
 		.workspace_semantic_search { Translation{'Semantic Search', '语义搜索'} }
 		.workspace_semantic_choose_model { Translation{'Choose Model…', '选择模型…'} }
 		.workspace_semantic_helper_missing {
-			Translation{'Install the VMarkdown semantic search helper.', '请安装 VMarkdown 语义搜索组件。'}
+			Translation{'Install the MarkDocX semantic search helper.', '请安装 MarkDocX 语义搜索组件。'}
 		}
 		.workspace_semantic_model_missing {
 			Translation{'Choose an EmbeddingGemma GGUF model.', '请选择 EmbeddingGemma GGUF 模型。'}

@@ -1,5 +1,5 @@
-// VMarkdown Desktop plugin API v3. These declarations do not create runtime globals.
-declare namespace VMarkdown {
+// MarkDocX Desktop plugin API v3. These declarations do not create runtime globals.
+declare namespace MarkDocX {
   interface Span {
     /** Inclusive UTF-8 byte offset in the original document snapshot. */
     readonly start: number;

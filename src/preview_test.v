@@ -96,7 +96,7 @@ fn test_preview_header_and_footer_labels() {
 		'y',
 		'needle',
 	]))
-	assert header.contains('vmarkdown preview')
+	assert header.contains('markdocx preview')
 	assert header.contains('Terminal')
 	assert header.contains('README.md')
 	assert header.contains('Ln 42')
