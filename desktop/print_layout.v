@@ -83,9 +83,9 @@ fn paginate(layout ui.TextViewLayout, height f64, marker string, widows bool, ch
 	return paginate_with_notes(layout,height,marker,widows,change,none)
 }
 
-fn paginate_with_notes(layout ui.TextViewLayout,height f64,marker string,widows bool,change PageChange,plan ?NotePlan) []PaperPage {
+fn paginate_with_notes(layout ui.TextViewLayout,height f64,marker string,widows bool,change PageChange,plan ?NotePlan,figures ...PaperBand) []PaperPage {
 	if height <= 0 { return [] }
-	mut protected := []PaperBand{}
+	mut protected := figures.clone()
 	mut forced := []PaperBand{}
 	if widows { protect_paragraph_ends(layout.lines, height, mut protected) }
 	mut previous_border := -1.0
@@ -96,6 +96,9 @@ fn paginate_with_notes(layout ui.TextViewLayout,height f64,marker string,widows 
 			forced << PaperBand{line.frame.y, line.frame.y + line.frame.height}
 		}
 		if item.grid_band && r.height<=height {protected<<PaperBand{r.y,r.y+r.height}}
+		$if macos {
+			if item.figure_band && r.height <= height { protected << PaperBand{r.y, r.y + r.height} }
+		}
 		if item.grid_repeat && r.height<height*0.45 {protected<<PaperBand{r.y-1,r.y+r.height+1}}
 		if item.kind == .fill && item.role == .border && r.height == 1 && r.width > 1 && item.grid_row>=0 {
 			if previous_border >= 0 && r.y > previous_border && r.y - previous_border + 1 <= height {
@@ -205,6 +208,7 @@ fn bucket_paper_items(layout ui.TextViewLayout,marker string,mut pages []PaperPa
 
 struct PaperSnapshot {
 	anchors map[string]ui.TextViewRange
+	figure_captions []string
 	headings []OutlineHeading
 	sections []SectionNote
 	code      CodeLayoutProjection
@@ -244,7 +248,7 @@ fn (app &Desktop) paper_snapshot() !PaperSnapshot {
 		}
 	}
 	root := size_preview_images(mermaid_display_node(preview.empty_items.root, diagrams), images)
-	return PaperSnapshot{anchors:preview.anchors,headings:preview.headings,sections:section_notes(source), code: preview.code_layout, empty: preview.empty_items, diagrams: diagrams, blocks: preview.visual_blocks, doc: ui.TextViewDocument{ ...preview.doc, root: root }, images: images, center: preview.center_images, underline: preview.underlines, marker: marker, breaks: count }
+	return PaperSnapshot{anchors:preview.anchors,figure_captions:preview.figure_captions,headings:preview.headings,sections:section_notes(source), code: preview.code_layout, empty: preview.empty_items, diagrams: diagrams, blocks: preview.visual_blocks, doc: ui.TextViewDocument{ ...preview.doc, root: root }, images: images, center: preview.center_images, underline: preview.underlines, marker: marker, breaks: count }
 }
 
 fn paper_fit_images(node ui.TextViewNode, height f64) ui.TextViewNode {

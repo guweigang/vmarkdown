@@ -134,6 +134,14 @@ $if desktop_ui_test ? {
 	}
 
 	fn run_macos_ui_test() {
+		if os.getenv('VMD_TEST_CASE') == 'image-wrap' {
+			after_native_test(check_native_image_wrap)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'image-layout' {
+			after_native_test(check_native_image_layout)
+			return
+		}
 		if os.getenv('VMD_TEST_CASE') == 'read-only-editor' {
 			after_native_test(check_native_read_only)
 			return
@@ -1423,7 +1431,7 @@ $if desktop_ui_test ? {
 				}
 			}
 			assert app.source.contains('Keep \$y+1\$.')
-			assert app.source.contains('<center><img src="cat.png" alt="cat" width="280"></center>'), app.source
+			assert app.source.contains('<center><img src="cat.png" alt="cat" width="280" height="280"></center>'), app.source
 			assert app.source.contains('~~~v\nprintln(42)\n~~~')
 			C.vmd_test_press_command(ui.native_window_handle(), c'z', 6)
 			after_native_test(fn () {

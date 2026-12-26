@@ -61,6 +61,29 @@ fn test_image_edit_preserves_title_url_and_other_occurrences() ! {
 	assert resized.ends_with(source[objects[1].start..])
 }
 
+fn test_image_edit_updates_the_linked_caption_and_figure_directory() ! {
+	base := '# Report\n\n![包装图](original.png "采购图示")\n\n' +
+		doc_marker('fig', 'figure1', '1') + '\n\n图 1　原图\n\n[图 1](#vmd-ref-figure1)\n'
+	source, _ := refresh_fields(base, 0, 'figures', true)!
+	image := (local_objects(source)!)[0]
+	next := image.replace_image_and_caption(source, ObjectChange{
+		body: image.body
+		width: 260
+		height: 164
+		ratio_free: true
+		url: 'new%20image.png'
+		caption: '定稿'
+	}, true)!
+	updated := (local_objects(next)!)[0]
+	assert updated.width == 260 && updated.height == 164 && updated.ratio_free
+	assert updated.title == '采购图示' && updated.url == 'new%20image.png'
+	assert next.contains(doc_marker('fig', 'figure1', '1'))
+	assert next.contains('[图 1](#vmd-ref-figure1)')
+	assert next.contains('[图 1　定稿](#vmd-ref-figure1)')
+	preview := build_preview(next)!
+	assert preview.figure_captions == ['#vmd-ref-figure1']
+}
+
 fn test_view_selection_reversed_and_multiline() ! {
 	mut app := Desktop{ source: '前 **中文🙂**\n\n末尾。', mode: .preview }
 	app.update_preview()!

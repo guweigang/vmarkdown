@@ -286,7 +286,7 @@ static void vmd_test_edit_object(int mode) {
         [picker selectItemAtIndex:mode%3];
         [picker sendAction:picker.action to:picker.target];
         if (mode==1) {
-            NSSlider *width = (NSSlider *)vmd_test_view(root,@"object-width");
+            NSTextField *width = (NSTextField *)vmd_test_view(root,@"object-width");
             width.intValue = 280;
             [width sendAction:width.action to:width.target];
             [(NSButton *)vmd_test_view(root,@"object-center") performClick:nil];
@@ -366,4 +366,77 @@ static void vmd_test_structure_sheet(bool reference) {
 static const char *vmd_test_rtf_content(void) {
     NSData *rtf = [@"{\\rtf1\\ansi Plain {\\b Bold} text}" dataUsingEncoding:NSASCIIStringEncoding];
     return vmdRTFContent(rtf).UTF8String;
+}
+
+static bool vmd_test_figure_png(const char *path, int width, int height, bool green) {
+    NSBitmapImageRep *bitmap = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:width
+        pixelsHigh:height bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+        colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:width*4 bitsPerPixel:32] autorelease];
+    if (!bitmap) return false;
+    unsigned char *p = bitmap.bitmapData;
+    for (int i = 0; i < width*height; i++) {
+        p[i*4] = green ? 18 : 224;
+        p[i*4+1] = green ? 210 : 24;
+        p[i*4+2] = 32;
+        p[i*4+3] = 255;
+    }
+    return [[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@(path) atomically:YES];
+}
+
+static void vmd_test_image_form(int step, const char *directory) {
+    NSString *folder = @(directory);
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.12 repeats:NO block:^(NSTimer *unused) {
+        NSWindow *panel = NSApp.modalWindow;
+        NSView *root = panel.contentView;
+        NSTextField *width = (NSTextField *)vmd_test_view(root, @"object-width");
+        NSTextField *height = (NSTextField *)vmd_test_view(root, @"object-height");
+        NSTextField *caption = (NSTextField *)vmd_test_view(root, @"object-caption");
+        NSButton *lock = (NSButton *)vmd_test_view(root, @"object-aspect");
+        NSCAssert(width && height && caption && lock && lock.state == NSControlStateValueOn, @"Missing image fields");
+        if (step == 0) {
+            NSCAssert([caption.stringValue isEqualToString:@"原包装样图"], @"Caption is not linked");
+            width.stringValue = @"260";
+            [width sendAction:width.action to:width.target];
+            NSCAssert(height.intValue == 130, @"Width did not update locked height");
+            caption.stringValue = @"定稿包装图";
+        } else {
+            NSCAssert(width.intValue == 260 && height.intValue == 130, @"Dimensions were not restored");
+            NSCAssert(vmd_test_open_picker(vmd_test_view(root, @"object-replace"), folder.UTF8String,
+                "替换.png"), @"Image replacement picker did not accept the file");
+            NSCAssert(width.intValue == 260 && height.intValue == 260, @"Replacement did not update locked height");
+            [lock performClick:nil];
+            height.stringValue = @"164";
+            [height sendAction:height.action to:height.target];
+            NSCAssert(width.intValue == 260, @"Unlocked height changed width");
+        }
+        [(NSButton *)vmd_test_view(root, step == 2 ? @"object-cancel" : @"object-save") performClick:nil];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+}
+
+static bool vmd_test_figure_view(NSView *view, NSString *alt, double w, double h) {
+    if ([view isKindOfClass:NSImageView.class] && [view.accessibilityLabel isEqualToString:alt]) {
+        return [(NSImageView *)view imageScaling] == NSImageScaleAxesIndependently
+            && fabs(NSWidth(view.frame) - w) < 1 && fabs(NSHeight(view.frame) - h) < 1;
+    }
+    for (NSView *child in view.subviews) {
+        if (vmd_test_figure_view(child, alt, w, h)) return true;
+    }
+    return false;
+}
+
+static bool vmd_test_figure_native_view(void *window, const char *alt, double w, double h) {
+    return vmd_test_figure_view([(NSWindow *)window contentView], @(alt), w, h);
+}
+
+static void vmd_test_wrap_form(int side) {
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.12 repeats:NO block:^(NSTimer *unused) {
+        NSView *root = NSApp.modalWindow.contentView;
+        NSPopUpButton *wrap = (NSPopUpButton *)vmd_test_view(root, @"object-wrap");
+        NSCAssert(wrap.numberOfItems == 3, @"Missing text wrapping modes");
+        [wrap selectItemAtIndex:side];
+        [wrap sendAction:wrap.action to:wrap.target];
+        [(NSButton *)vmd_test_view(root, @"object-save") performClick:nil];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
 }

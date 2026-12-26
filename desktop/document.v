@@ -29,6 +29,7 @@ struct DesktopPreview {
 	anchor_source  map[string]int
 	image_urls     []string
 	center_images  []int
+	figure_captions []string
 	source_outline []OutlineHeading
 	mermaid        []MermaidBlock
 	code_syntax    map[int]CodeSyntax
@@ -140,12 +141,25 @@ fn build_preview_document(source string) !DesktopPreview {
 		doc = ui.TextViewDocument{ ...doc, root: root }
 	}
 	doc = ui.TextViewDocument{ ...doc, root: hinted_table_widths(source, markdown_root, doc.root) }
-	code_layout := project_code_layout(doc)
-	empty_layout := project_empty_edit_layout(code_layout, doc.text.len, empty_items)
 	mut positions:=footnote_positions(ast)
 	field_anchors(source,doc,mut anchors,mut positions)
+	figures := linked_figure_captions(source, positions)
+	$if macos {
+		if figures.len > 0 {
+			mut starts := map[int]bool{}
+			for id in figures {
+				if span := anchors[id] { starts[span.start] = true }
+			}
+			doc = ui.TextViewDocument{ ...doc, root: ui.TextViewNode{ ...doc.root,
+				children: doc.root.children.map(ui.TextViewNode{ ...it, figure_caption: starts[it.rendered_start] })
+			} }
+		}
+	}
+	code_layout := project_code_layout(doc)
+	empty_layout := project_empty_edit_layout(code_layout, doc.text.len, empty_items)
 	return DesktopPreview{
 		center_images:  centered
+		figure_captions: figures
 		mermaid:        mermaid_blocks(doc)
 		code_syntax:    document_code_syntax(doc)
 		code_layout:    code_layout
@@ -280,6 +294,7 @@ mut:
 	margin_click            string
 	margin_time             i64
 	object_drag             ?ObjectDrag
+	image_move              ?ImageMove
 	table_regions           []TableMenuRegion
 	table_insertions        []TableInsertionTarget
 	table_insert_hover      string

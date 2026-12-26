@@ -1,0 +1,21 @@
+--- a/runtime_assets.v
++++ b/runtime_assets.v
+@@ -278,9 +278,6 @@
+ 
+ fn context_from_c_ctx(c_ctx &C.JSContext) &Context {
+ 	opaque := C.JS_GetContextOpaque(c_ctx)
+-	if isnil(opaque) {
+-		return unsafe { nil }
+-	}
+ 	return unsafe { &Context(opaque) }
+ }
+ 
+@@ -288,7 +285,7 @@
+ 	_ := opaque
+ 	base_name := if isnil(module_base_name) { '' } else { v_str(module_base_name) }
+ 	name := if isnil(module_name) { '' } else { v_str(module_name) }
+-	normalized := normalize_runtime_module_specifier(base_name, name) or { return C.NULL }
++	normalized := normalize_runtime_module_specifier(base_name, name) or { return unsafe { nil } }
+ 	return C.vjsx_js_strdup(ctx, normalized.str)
+ }
+ 

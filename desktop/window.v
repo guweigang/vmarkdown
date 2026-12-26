@@ -93,7 +93,8 @@ fn (mut app Desktop) preview_layout(width f64) ui.TextViewLayout {
 						flow := if prior.widows != app.allow_orphans {
 							prior
 						} else {
-							sheet_flow(prior.layout, prior.height, !app.allow_orphans, PageChange{})
+							publication_flow(prior.layout, prior.height, '', !app.allow_orphans,
+								active_preview.anchors, ...active_preview.figure_captions)
 						}
 						return app.cache_sheet(flow, cached)
 					}
@@ -154,7 +155,7 @@ fn (mut app Desktop) preview_layout(width f64) ui.TextViewLayout {
 		placed
 	}
 	if app.paged {
-		flow := publication_flow(projected,app.sheets.print_height,'',!app.allow_orphans,active_preview.anchors)
+		flow := publication_flow(projected,app.sheets.print_height,'',!app.allow_orphans,active_preview.anchors,...active_preview.figure_captions)
 		return app.cache_sheet(flow, ReaderLayout{ exact: exact, blank: blank != none, blank_source: blank_source })
 	}
 	cached := ReaderLayout{
@@ -421,8 +422,12 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 			for item in visible.items {
 				if item.kind == .image && item.container < 0 && item.link < 0 && item.path != '' {
 					layers << image_control(item, inset, theme)
-					if item.frame.width >= 68 {
+					move_handle := item.line < 0 && item.frame.width >= 64 && item.frame.height >= 30
+					if item.frame.width >= 68 && (!move_handle || item.frame.width >= 98) {
 						layers << inspect_image_button(item, inset, theme)
+					}
+					if move_handle {
+						layers << image_move_handle(item, inset, theme)
 					}
 				}
 			}
@@ -440,6 +445,7 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 			layers << app.table_insertion_elements(visible, inset, app.table_insertion_viewport(frame), theme)
 			layers << app.table_axis_drop_preview(lay, inset, frame.height, theme)
 			layers << app.table_block_preview(lay, inset, frame.height, theme)
+			layers << app.image_drop_indicator(inset, theme)
 		} else {
 			app.table_insertions = []
 			app.table_insert_hover = ''

@@ -1,5 +1,21 @@
 module main
 
+fn test_figure_caption_moves_with_image_at_page_boundary() ! {
+	source := '# Purchase report\n\nIntroduction.\n\n<img src="a.png" alt="Package" width="150" height="125">\n\n' +
+		doc_marker('fig', 'package', '1') + '\n\n图 1　Package\n\nBody.'
+	app := Desktop{ source: source }
+	paper := app.paper_snapshot()!
+	layout := paper.layout(310, 250)
+	image := layout.items.filter(it.kind == .image)[0]
+	limit := image.frame.y + image.frame.height + 1
+	assert limit > image.frame.height + 30
+	flow := publication_flow(layout, limit, paper.marker, true, paper.anchors,
+		...paper.figure_captions)
+	assert sheet_index(flow.pages, image.frame.y) == 1
+	target := page_targets(flow.layout, flow.pages, paper.anchors)['#vmd-ref-package']
+	assert target.page == 1
+}
+
 fn test_notes_split() ! {
 	source := '# Title\n\nBody[^x] and again[^x]\n\nNext\n\n[^x]: ' + 'footnote example '.repeat(200)
 	mut app := Desktop{ source: source, mode: .edit, paged: true }

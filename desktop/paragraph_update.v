@@ -63,7 +63,11 @@ fn (mut app Desktop) try_paragraph_update(source string, range ui.TextViewRange,
 }
 
 fn (mut app Desktop) install_paragraph_update(source string, cached ReaderLayout, updated ParagraphUpdate, range ui.TextViewRange, caret int) bool {
-	if app.paged && app.preview.doc.source.contains('<section class="footnotes">') {return false}
+	$if macos {
+		if app.source.contains('data-vmd-wrap') { return false }
+	}
+	if app.paged && (app.preview.figure_captions.len > 0
+		|| app.preview.doc.source.contains('<section class="footnotes">')) { return false }
 	if app.source.contains(grid_prefix) || app.source.contains(book_prefix) {return false}
 	if app.source.contains(format_prefix) {
 		block := app.preview.visual_blocks[app.visual.active] or {return false}

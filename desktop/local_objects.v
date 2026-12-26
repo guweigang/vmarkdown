@@ -13,6 +13,10 @@ struct LocalObject {
 	url     string
 	path    string
 	width   int
+	height  int
+	ratio_free bool
+	wrap string
+	caption string
 	center  bool
 	marker  string
 	newline string
@@ -22,6 +26,12 @@ struct ObjectChange {
 	index  int
 	body   string
 	width  int
+	height int
+	ratio_free bool
+	wrap string
+	caption string
+	replacement string
+	url string
 	center bool
 }
 
@@ -34,15 +44,25 @@ fn editable_image(line string, start int) ?LocalObject {
 		'alt',
 		'title',
 		'width',
+		'height',
+		'data-vmd-ratio',
+		'data-vmd-wrap',
 	]) {
 		return none
 	}
 	url := html.unescape(tag.attributes['src'], all: true)
 	if !allow_preview_html_url(url) { return none }
 	width := tag.attributes['width']
-	if width != '' && (!width.bytes().all(it.is_digit()) || !allow_preview_html_attribute('width', width)) {
-		return none
+	height := tag.attributes['height']
+	for size in [width, height] {
+		if size != '' && (!size.bytes().all(it.is_digit()) || !allow_preview_html_attribute('width', size)) {
+			return none
+		}
 	}
+	ratio := tag.attributes['data-vmd-ratio']
+	if ratio != '' && ratio != 'free' { return none }
+	wrap := tag.attributes['data-vmd-wrap']
+	if wrap !in ['', 'left', 'right'] { return none }
 	return LocalObject{
 		kind:   'image'
 		start:  start
@@ -53,6 +73,9 @@ fn editable_image(line string, start int) ?LocalObject {
 		title: html.unescape(tag.attributes['title'], all: true)
 		url:    url
 		width:  width.int()
+		height: height.int()
+		ratio_free: ratio == 'free'
+		wrap: wrap
 		center: center
 	}
 }
@@ -158,20 +181,27 @@ fn (obj LocalObject) replace_in(source string, change ObjectChange) !string {
 			if body.trim_space() == '' { return error(tr(.object_boundary)) }
 		}
 		'image' {
-			if change.width < 0 || change.width > 99999 || body.contains('\n') {
+			if change.width < 0 || change.width > 99999 || change.height < 0 || change.height > 99999
+				|| body.contains('\n') || change.wrap !in ['', 'left', 'right'] {
 				return error(tr(.object_boundary))
 			}
-			if body == obj.body && change.width == obj.width && change.center == obj.center {
+			url := if change.url == '' { obj.url } else { change.url }
+			if body == obj.body && change.width == obj.width && change.height == obj.height
+				&& change.center == obj.center && change.ratio_free == obj.ratio_free && change.wrap == obj.wrap && url == obj.url {
 				return source
 			}
-			if obj.marker == '![' && change.width == 0 && !change.center {
+			if obj.marker == '![' && change.width == 0 && change.height == 0 && !change.center
+				&& !change.ratio_free && change.wrap == '' && url == obj.url {
 				raw := source[obj.start..obj.end]
 				close := markdown_image_label_end(raw) or { return error(tr(.object_boundary)) }
 				body = '![' + escape_visual_literal(body, false) + raw[close..]
 			} else {
 				width := if change.width > 0 { ' width="' + change.width.str() + '"' } else { '' }
+				height := if change.height > 0 { ' height="' + change.height.str() + '"' } else { '' }
+				ratio := if change.ratio_free { ' data-vmd-ratio="free"' } else { '' }
+				wrap := if change.wrap != '' { ' data-vmd-wrap="' + change.wrap + '"' } else { '' }
 				title := if obj.title != '' { ' title="' + image_attr(obj.title) + '"' } else { '' }
-				body = '<img src="' + image_attr(obj.url) + '" alt="' + image_attr(body) + '"' + title + width + '>'
+				body = '<img src="' + image_attr(url) + '" alt="' + image_attr(body) + '"' + title + width + height + ratio + wrap + '>'
 				if change.center { body = '<center>' + body + '</center>' }
 			}
 		}
@@ -182,4 +212,64 @@ fn (obj LocalObject) replace_in(source string, change ObjectChange) !string {
 		return error(tr(.object_boundary))
 	}
 	return result
+}
+
+struct ImageCaption {
+	marker DocMarker
+	start int
+	end int
+}
+
+fn image_caption(source string, image_end int) ?ImageCaption {
+	marker_start := image_end + source[image_end..].len - source[image_end..].trim_left(' \t\r\n').len
+	if markdown_line_start(source, marker_start) != marker_start { return none }
+	marker_end := visual_table_line_end(source, marker_start)
+	marker := parse_doc_marker(source[marker_start..marker_end])?
+	if marker.kind != 'fig' { return none }
+	line := marker_end + source[marker_end..].len - source[marker_end..].trim_left('\r\n').len
+	end := visual_table_line_end(source, line)
+	prefix := doc_prefix(marker.kind, marker.number)
+	if !source[line..end].starts_with(prefix) { return none }
+	return ImageCaption{marker, line + prefix.len, end}
+}
+
+fn linked_figure_captions(source string, positions map[string]int) []string {
+	mut linked := []string{}
+	for key, at in positions {
+		if !key.starts_with(field_link) || at <= 0 || at > source.len { continue }
+		previous := source[..at].trim_right(' \t\r\n')
+		if previous == '' { continue }
+		marker_start := markdown_line_start(source, previous.len - 1)
+		marker := parse_doc_marker(source[marker_start..previous.len]) or { continue }
+		if marker.kind != 'fig' || marker_start == 0 { continue }
+		above := source[..marker_start].trim_right('\r\n')
+		if above == '' { continue }
+		start := markdown_line_start(source, above.len - 1)
+		image_line := source[start..above.len]
+		if editable_image(image_line, start) != none {
+			linked << key
+		} else if image_line.starts_with('![') && markdown_image_label_end(image_line) != none {
+			doc := ui.text_view_parse_markdown(image_line, html: false)
+			if doc.root.children.len == 1 && doc.root.children[0].children.len == 1
+				&& doc.root.children[0].children[0].kind == .image {
+				linked << key
+			}
+		}
+	}
+	return linked
+}
+
+fn (obj LocalObject) replace_image_and_caption(source string, change ObjectChange, zh bool) !string {
+	updated := obj.replace_in(source, change)!
+	caption_end := obj.end + updated.len - source.len
+	label := change.caption.trim_space()
+	if label == obj.caption || label == '' && obj.caption == '' { return updated }
+	if label == '' || label.contains_any('\r\n\x00') { return error(tr(.object_boundary)) }
+	if existing := image_caption(updated, caption_end) {
+		next := updated[..existing.start] + visual_literal(label) + updated[existing.end..]
+		refreshed, _ := refresh_fields(next, obj.start, '', zh)!
+		return refreshed
+	}
+	next, _ := insert_annotation(updated, caption_end, 'fig', label, zh)!
+	return next
 }

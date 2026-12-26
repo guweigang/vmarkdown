@@ -1,16 +1,18 @@
 #pragma once
 #import <AppKit/AppKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "formula_preview_darwin.h"
 
-@interface VMDObjectEditor : NSPanel {
+@interface VMDObjectEditor : NSPanel <NSTextFieldDelegate> {
     NSArray *rows;
-    NSPopUpButton *picker;
+    NSPopUpButton *picker, *wrap;
     NSScrollView *scroll;
     NSTextView *body;
     NSView *form;
-    NSTextField *alt, *pixels;
-    NSButton *center;
-    NSSlider *width;
+    NSTextField *alt, *width, *height, *caption;
+    NSButton *center, *lock;
+    NSString *replacement;
+    CGFloat aspect;
     NSImageView *preview;
     WKWebView *mathView;
     NSInteger selected;
@@ -32,12 +34,80 @@
     if (mathView && !mathView.hidden)
         [self performSelector:@selector(renderFormula) withObject:nil afterDelay:0.12 inModes:@[NSModalPanelRunLoopMode]];
 }
+- (void)dealloc {
+    [replacement release];
+    [super dealloc];
+}
+- (BOOL)validDimension:(NSTextField *)field {
+    NSString *value = field.stringValue;
+    return value.length <= 5 && [value rangeOfCharacterFromSet:
+        [NSCharacterSet characterSetWithCharactersInString:@"0123456789"].invertedSet].location == NSNotFound;
+}
 - (void)resizePreview:(id)sender {
-    int w = width.intValue;
-    pixels.stringValue = w ? [NSString stringWithFormat:@"%d px",w] : (zh ? @"自动" : @"Auto");
-    CGFloat size = MIN(568, (w ?: preview.image.size.width) * 0.5);
-    preview.frame = NSMakeRect(center.state ? (568-size)/2 : 0, 98, size, 180);
-    preview.imageAlignment = NSImageAlignLeft;
+    CGFloat w = width.intValue, h = height.intValue;
+    CGFloat ratio = aspect > 0 ? aspect : 1;
+    if (w <= 0) w = h > 0 ? h * ratio : preview.image.size.width;
+    if (h <= 0) h = w / ratio;
+    if (w <= 0 || h <= 0) {
+        preview.frame = NSZeroRect;
+        return;
+    }
+    CGFloat scale = MIN(1, MIN(568 / w, 148 / h));
+    w *= scale;
+    h *= scale;
+    preview.frame = NSMakeRect(center.state ? (568-w)/2 : 0, 145 + (148-h)/2, w, h);
+}
+- (void)updateDimension:(NSTextField *)field {
+    if (lock.state == NSControlStateValueOn && aspect > 0 && [self validDimension:field]) {
+        NSTextField *other = field == width ? height : width;
+        int value = field.intValue;
+        if (value > 0) {
+            CGFloat derived = field == width ? value / aspect : value * aspect;
+            other.integerValue = MAX(1, (NSInteger)round(derived));
+        } else {
+            other.stringValue = @"";
+        }
+    }
+    [self resizePreview:nil];
+}
+- (void)dimensionAction:(NSTextField *)field { [self updateDimension:field]; }
+- (void)controlTextDidChange:(NSNotification *)notification {
+    if (notification.object == width || notification.object == height) [self updateDimension:notification.object];
+}
+- (void)toggleLock:(id)sender {
+    if (lock.state == NSControlStateValueOn) {
+        if (width.intValue > 0 && height.intValue > 0) aspect = width.doubleValue / height.doubleValue;
+        else if (preview.image.size.height > 0) aspect = preview.image.size.width / preview.image.size.height;
+    }
+    [self resizePreview:nil];
+}
+- (void)replaceImage:(id)sender {
+    NSOpenPanel *open = NSOpenPanel.openPanel;
+    open.allowedContentTypes = @[UTTypeImage];
+    open.canChooseDirectories = NO;
+    open.allowsMultipleSelection = NO;
+    NSString *currentPath = replacement ?: rows[selected][@"path"];
+    if (currentPath.length) {
+        open.directoryURL = [NSURL fileURLWithPath:currentPath.stringByDeletingLastPathComponent isDirectory:YES];
+    }
+    if ([open runModal] != NSModalResponseOK) return;
+    NSString *path = open.URL.path;
+    NSImage *image = [[[NSImage alloc] initWithContentsOfFile:path] autorelease];
+    if (image.size.width <= 0 || image.size.height <= 0) { NSBeep(); return; }
+    [replacement release];
+    replacement = [path copy];
+    preview.image = image;
+    aspect = image.size.width / image.size.height;
+    if (lock.state == NSControlStateValueOn) {
+        if (width.intValue > 0) [self updateDimension:width];
+        else if (height.intValue > 0) [self updateDimension:height];
+    }
+    [self resizePreview:nil];
+}
+- (void)chooseWrap:(id)sender {
+    center.enabled = wrap.indexOfSelectedItem == 0;
+    if (!center.enabled) center.state = NSControlStateValueOff;
+    [self resizePreview:nil];
 }
 - (void)choose:(id)sender {
     if (sender && [self changed]) {
@@ -64,10 +134,19 @@
     if (image) {
         alt.stringValue = row[@"body"];
         center.state = [row[@"center"] boolValue];
-        width.maxValue = MAX(1600,[row[@"width"] integerValue]);
-        width.integerValue = [row[@"width"] integerValue];
+        NSString *side = row[@"wrap"];
+        [wrap selectItemAtIndex:[side isEqualToString:@"left"] ? 1 : [side isEqualToString:@"right"] ? 2 : 0];
+        [self chooseWrap:nil];
+        width.stringValue = [row[@"width"] intValue] ? [row[@"width"] stringValue] : @"";
+        height.stringValue = [row[@"height"] intValue] ? [row[@"height"] stringValue] : @"";
+        caption.stringValue = row[@"caption"] ?: @"";
+        lock.state = [row[@"ratio_free"] boolValue] ? NSControlStateValueOff : NSControlStateValueOn;
+        [replacement release];
+        replacement = nil;
         NSString *path = row[@"path"];
         preview.image = path.length ? [[[NSImage alloc] initWithContentsOfFile:path] autorelease] : nil;
+        aspect = width.intValue > 0 && height.intValue > 0 ? width.doubleValue / height.doubleValue :
+            (preview.image.size.height > 0 ? preview.image.size.width / preview.image.size.height : 0);
         [self resizePreview:nil];
         [self makeFirstResponder:alt];
     } else {
@@ -83,11 +162,24 @@
     NSDictionary *row = rows[selected];
     if (form.hidden) return ![body.string isEqual:row[@"body"]];
     return ![alt.stringValue isEqual:row[@"body"]] || center.state != [row[@"center"] boolValue]
-        || width.intValue != [row[@"width"] intValue];
+        || width.intValue != [row[@"width"] intValue] || height.intValue != [row[@"height"] intValue]
+        || (lock.state == NSControlStateValueOff) != [row[@"ratio_free"] boolValue]
+        || ![caption.stringValue isEqualToString:row[@"caption"] ?: @""] || replacement != nil
+        || ![@[@"", @"left", @"right"][wrap.indexOfSelectedItem] isEqualToString:row[@"wrap"]];
 }
 - (void)accept:(id)sender {
     if ([self.firstResponder respondsToSelector:@selector(hasMarkedText)] &&
         [(id)self.firstResponder hasMarkedText]) return;
+    if (form.hidden == NO) {
+        NSTextField *invalid = ![self validDimension:width] ? width : ![self validDimension:height] ? height : nil;
+        if (invalid) { [self makeFirstResponder:invalid]; NSBeep(); return; }
+        NSDictionary *row = rows[selected];
+        if ([row[@"caption"] length] && ![caption.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].length) {
+            [self makeFirstResponder:caption];
+            NSBeep();
+            return;
+        }
+    }
     if ([self makeFirstResponder:nil]) [NSApp stopModalWithCode:NSModalResponseOK];
 }
 - (void)cancelOperation:(id)sender { [NSApp stopModalWithCode:NSModalResponseCancel]; }
@@ -125,32 +217,59 @@
     body.automaticSpellingCorrectionEnabled = NO;
     scroll.documentView = body;
     [self.contentView addSubview:scroll];
-    form = [[[NSView alloc] initWithFrame:NSMakeRect(26,64,568,286)] autorelease];
+    form = [[[NSView alloc] initWithFrame:NSMakeRect(26,57,568,300)] autorelease];
     [self.contentView addSubview:form];
     preview = [[[NSImageView alloc] init] autorelease];
-    preview.imageScaling = NSImageScaleProportionallyUpOrDown;
+    preview.imageScaling = NSImageScaleAxesIndependently;
     [form addSubview:preview];
     alt = [NSTextField textFieldWithString:@""];
     alt.identifier = @"object-alt";
     alt.placeholderString = zh ? @"替代文字" : @"Alternative text";
-    alt.frame = NSMakeRect(0,62,568,24);
+    alt.frame = NSMakeRect(0,111,568,24);
     [form addSubview:alt];
-    width = [NSSlider sliderWithValue:0 minValue:0 maxValue:1600 target:self action:@selector(resizePreview:)];
-    width.identifier = @"object-width";
-    width.frame = NSMakeRect(0,30,336,24);
-    [width setAccessibilityLabel:zh ? @"图片宽度" : @"Image width"];
-    [form addSubview:width];
-    pixels = [NSTextField labelWithString:@""];
-    pixels.frame = NSMakeRect(350,30,90,22);
-    [form addSubview:pixels];
+    caption = [NSTextField textFieldWithString:@""];
+    caption.identifier = @"object-caption";
+    caption.placeholderString = zh ? @"图题" : @"Figure caption";
+    [caption setAccessibilityLabel:caption.placeholderString];
+    caption.frame = NSMakeRect(0,78,568,24);
+    [form addSubview:caption];
+    NSArray *dimensionLabels = zh ? @[@"宽 (px)", @"高 (px)"] : @[@"W (px)", @"H (px)"];
+    for (int i = 0; i < 2; i++) {
+        CGFloat x = i * 139;
+        NSTextField *label = [NSTextField labelWithString:dimensionLabels[i]];
+        label.frame = NSMakeRect(x,43,45,22);
+        [form addSubview:label];
+        NSTextField *field = [NSTextField textFieldWithString:@""];
+        field.identifier = i == 0 ? @"object-width" : @"object-height";
+        field.placeholderString = zh ? @"自动" : @"Auto";
+        field.frame = NSMakeRect(x+50,41,78,24);
+        field.delegate = self;
+        field.target = self;
+        field.action = @selector(dimensionAction:);
+        [field setAccessibilityLabel:dimensionLabels[i]];
+        [form addSubview:field];
+        if (i == 0) width = field; else height = field;
+    }
+    lock = [NSButton checkboxWithTitle:zh ? @"锁定宽高比" : @"Lock aspect ratio" target:self action:@selector(toggleLock:)];
+    lock.identifier = @"object-aspect";
+    lock.frame = NSMakeRect(280,41,156,24);
+    [form addSubview:lock];
     center = [NSButton checkboxWithTitle:zh ? @"居中" : @"Center" target:self action:@selector(resizePreview:)];
     center.identifier = @"object-center";
-    center.frame = NSMakeRect(458,30,110,24);
+    center.frame = NSMakeRect(442,41,110,24);
     [form addSubview:center];
-    NSTextField *note = [NSTextField labelWithString:zh ? @"最左为自动宽度。调整尺寸或居中将使用 HTML 图片标签。" : @"Slide left for auto width. Resizing or centering uses HTML image tags."];
-    note.frame = NSMakeRect(0,0,568,22);
-    note.textColor = NSColor.secondaryLabelColor;
-    [form addSubview:note];
+    NSButton *replace = [NSButton buttonWithTitle:zh ? @"替换图片…" : @"Replace Image…" target:self action:@selector(replaceImage:)];
+    replace.identifier = @"object-replace";
+    replace.frame = NSMakeRect(0,0,148,28);
+    [form addSubview:replace];
+    wrap = [[[NSPopUpButton alloc] initWithFrame:NSMakeRect(168,0,246,28)] autorelease];
+    wrap.identifier = @"object-wrap";
+    [wrap setAccessibilityLabel:zh ? @"文字环绕" : @"Text wrapping"];
+    [wrap addItemsWithTitles:zh ? @[@"独占一行", @"图片靠左，文字环绕", @"图片靠右，文字环绕"] :
+        @[@"In line with text", @"Image left, wrap text", @"Image right, wrap text"]];
+    wrap.target = self;
+    wrap.action = @selector(chooseWrap:);
+    [form addSubview:wrap];
     for (int i=0;i<2;i++) {
         NSButton *button = [NSButton buttonWithTitle:i ? (zh ? @"应用" : @"Apply") : (zh ? @"取消" : @"Cancel")
             target:self action:i ? @selector(accept:) : @selector(cancelOperation:)];
@@ -170,7 +289,11 @@
     [self orderOut:nil];
     if (result != NSModalResponseOK || ![self changed]) return nil;
     return @{@"index":@(selected),@"body":form.hidden ? body.string : alt.stringValue,
-             @"width":@(width.intValue),@"center":[NSNumber numberWithBool:center.state==NSControlStateValueOn]};
+             @"width":@(width.intValue), @"height":@(height.intValue),
+             @"ratio_free":[NSNumber numberWithBool:lock.state==NSControlStateValueOff],
+             @"caption":caption.stringValue, @"replacement":replacement ?: @"",
+             @"wrap":@[@"", @"left", @"right"][MAX(0, wrap.indexOfSelectedItem)],
+             @"center":[NSNumber numberWithBool:center.state==NSControlStateValueOn]};
 }
 @end
 

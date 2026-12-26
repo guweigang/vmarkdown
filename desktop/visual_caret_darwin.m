@@ -429,7 +429,8 @@ static void vmd_observe_visual_selection(void *object, double scrollEdge,
             if (!(event.modifierFlags & NSEventModifierFlagShift)) {
                 for (NSView *view = hit; view; view = view.superview) {
                     BOOL fill = !option && [view.identifier hasPrefix:@"table:fill-handle:"];
-                    if ((!fill && ![view.identifier hasPrefix:@"table:block-edge:"]) ||
+                    BOOL image = !option && [view.identifier hasPrefix:@"object:move:"];
+                    if ((!fill && !image && ![view.identifier hasPrefix:@"table:block-edge:"]) ||
                         (event.clickCount != 1 && !(fill && event.clickCount == 2))) continue;
                     [pointerTarget setString:view.identifier];
                     pointerLocation = vmd_visual_window_point(content, event);

@@ -71,10 +71,10 @@
 -				unsafe { free(wide_path) }
 -				st.node_image_path[key] = image_sig
 +				st.node_image_path[key] = el.image_path
-@@ -1799 +1813 @@
+@@ -1800 +1814 @@
 -fn windows_cleanup_node_resources(key string, hwnd voidptr, kind Kind) {
 +fn windows_cleanup_node_resources(key string, hwnd voidptr) {
-@@ -1805,9 +1818,0 @@
+@@ -1806,9 +1819,0 @@
 -	}
 -	if kind == .image {
 -		bitmap := st.images[key] or { voidptr(unsafe { nil }) }
@@ -84,27 +84,27 @@
 -			C.ui2_win_delete_object(bitmap)
 -		}
 -		st.images.delete(key)
-@@ -1845,2 +1850 @@
+@@ -1846,2 +1851 @@
 -		kind := st.node_kinds[key] or { Kind.view }
 -		windows_cleanup_node_resources(key, hwnd, kind)
 +		windows_cleanup_node_resources(key, hwnd)
-@@ -1891 +1895 @@
+@@ -1892 +1896 @@
 -		windows_cleanup_node_resources(key, hwnd, st.node_kinds[key] or { Kind.view })
 +		windows_cleanup_node_resources(key, hwnd)
-@@ -1906 +1910 @@
+@@ -1907 +1911 @@
 -		C.ui2_win_set_widget_frame(hwnd, windows_widget_kind(kind), int(frame.x) - x_position,
 +		C.ui2_win_move_scrolled_widget(hwnd, windows_widget_kind(kind), int(frame.x) - x_position,
-@@ -1909 +1913 @@
+@@ -1910 +1914 @@
 -	C.ui2_win_invalidate(st.nodes[scroll_key] or { return })
 +	C.ui2_win_invalidate_scroll(st.nodes[scroll_key] or { return })
-@@ -2256 +2260 @@
+@@ -2261 +2265 @@
 -				if !st.rendering {
 +				if !st.rendering && C.ui2_win_has_marked_text(child) == 0 {
-@@ -2394,0 +2399 @@
+@@ -2399,0 +2404 @@
 +			C.ui2_win_begin_refresh()
 --- a/windows/native_helpers_windows.h
 +++ b/windows/native_helpers_windows.h
-@@ -332,0 +333,9 @@
+@@ -333,0 +334,9 @@
 +static inline void ui2_win_clear_image(HWND hwnd);
 +static inline void ui2_win_paint_image(HWND hwnd, HDC dc);
 +
@@ -114,7 +114,7 @@
 +	return hwnd != NULL && GetPropW((HWND)hwnd, ui2_win_composition_property) != NULL;
 +}
 +
-@@ -336 +345,31 @@
+@@ -337 +346,31 @@
 -	(void)reference_data;
 +	if (reference_data == UI2_WIN_IMAGE) {
 +		if (message == WM_NCDESTROY) ui2_win_clear_image(hwnd);
@@ -147,7 +147,7 @@
 +	}
 +	if (message == WM_KEYDOWN && ui2_win_has_marked_text(hwnd))
 +		return DefSubclassProc(hwnd, message, wparam, lparam);
-@@ -404,0 +444,83 @@
+@@ -405,0 +445,83 @@
 +static int ui2_win_dark_scrollbars;
 +
 +static inline void ui2_win_scroll_fill(HDC dc, const RECT *rect, COLORREF color) {
@@ -231,13 +231,13 @@
 +		RedrawWindow((HWND)root, NULL, NULL, RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
 +}
 +
-@@ -406,0 +529,5 @@
+@@ -407,0 +530,5 @@
 +	if (message == WM_NCPAINT && ui2_win_dark_scrollbars) {
 +		LRESULT result = DefWindowProcW(hwnd, message, wparam, lparam);
 +		ui2_win_paint_dark_scrollbars(hwnd);
 +		return result;
 +	}
-@@ -665,0 +793,7 @@
+@@ -666,0 +794,7 @@
 +static inline int ui2_win_in_composited_scroll(HWND parent) {
 +	for (; parent != NULL; parent = GetParent(parent)) {
 +		if (GetWindowLongPtrW(parent, GWL_EXSTYLE) & WS_EX_COMPOSITED) return 1;
@@ -245,25 +245,25 @@
 +	return 0;
 +}
 +
-@@ -676 +810,3 @@
+@@ -677 +811,3 @@
 -		style |= WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
 +		style |= WS_CLIPSIBLINGS;
 +		// The composited scroll pass must paint the background under transparent labels.
 +		if (!ui2_win_in_composited_scroll(parent)) style |= WS_CLIPCHILDREN;
-@@ -681 +817 @@
+@@ -682 +818 @@
 -		style |= WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_VSCROLL;
 +		style |= WS_CLIPSIBLINGS | WS_VSCROLL;
-@@ -682,0 +819,2 @@
+@@ -683,0 +820,2 @@
 +		// Paint the entire viewport bottom to top before presenting it.
 +		if (!ui2_win_in_composited_scroll(parent)) ex_style |= WS_EX_COMPOSITED;
-@@ -740 +878 @@
+@@ -741 +879 @@
 -		SetWindowSubclass(hwnd, ui2_win_control_subclass, 1, 0);
 +		SetWindowSubclass(hwnd, ui2_win_control_subclass, 1, (DWORD_PTR)kind);
-@@ -814,0 +953,3 @@
+@@ -815,0 +954,3 @@
 +// The backend has one root window. Worker threads can also request a refresh.
 +static volatile LONG ui2_win_refresh_pending;
 +
-@@ -816 +957,8 @@
+@@ -817 +958,8 @@
 -	if (hwnd != NULL) PostMessageW((HWND)hwnd, UI2_WM_REFRESH, 0, 0);
 +	if (hwnd == NULL || InterlockedCompareExchange(&ui2_win_refresh_pending, 1, 0) != 0)
 +		return;
@@ -273,7 +273,7 @@
 +
 +static inline void ui2_win_begin_refresh(void) {
 +	InterlockedExchange(&ui2_win_refresh_pending, 0);
-@@ -844,4 +992,11 @@
+@@ -845,4 +993,11 @@
 -	if (hwnd != NULL) {
 -		SetWindowPos((HWND)hwnd, NULL, x, y, width, height,
 -			SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
@@ -289,7 +289,7 @@
 +	}
 +	SetWindowPos(window, NULL, x, y, width, height,
 +		SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
-@@ -857,0 +1013,12 @@
+@@ -858,0 +1014,12 @@
 +static inline void ui2_win_move_scrolled_widget(void *hwnd, int kind, int x, int y,
 +		int width, int height) {
 +	SetWindowPos((HWND)hwnd, NULL, x, y, width,
@@ -302,7 +302,7 @@
 +	RedrawWindow((HWND)hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 +}
 +
-@@ -859,6 +1026,4 @@
+@@ -860,6 +1027,4 @@
 -	if (hwnd == NULL) return;
 -	(void)previous;
 -	// Rendering visits siblings from back to front. Moving each visited child to
@@ -313,26 +313,26 @@
 +	HWND above = (HWND)previous;
 +	if (window == NULL || GetWindow(window, GW_HWNDPREV) == above) return;
 +	SetWindowPos(window, above == NULL ? HWND_TOP : above,
-@@ -1637,0 +1803,3 @@
+@@ -1638,0 +1804,3 @@
 +typedef int (WINAPI *ui2_gdip_load_bitmap_fn)(const wchar_t *, void **);
 +typedef int (WINAPI *ui2_gdip_draw_image_fn)(void *, void *, int, int, int, int);
 +
-@@ -1660,0 +1829,4 @@
+@@ -1661,0 +1830,4 @@
 +	ui2_gdip_load_bitmap_fn load_bitmap;
 +	ui2_gdip_draw_image_fn draw_image;
 +	ui2_gdip_set_int_fn interpolation;
 +	ui2_gdip_path_fn dispose_image;
-@@ -1692,0 +1865,4 @@
+@@ -1693,0 +1866,4 @@
 +	UI2_GDIP(load_bitmap, ui2_gdip_load_bitmap_fn, "GdipCreateBitmapFromFile")
 +	UI2_GDIP(draw_image, ui2_gdip_draw_image_fn, "GdipDrawImageRectI")
 +	UI2_GDIP(interpolation, ui2_gdip_set_int_fn, "GdipSetInterpolationMode")
 +	UI2_GDIP(dispose_image, ui2_gdip_path_fn, "GdipDisposeImage")
-@@ -1795 +1971,3 @@
+@@ -1796 +1972,3 @@
 -	ui2_win_paint_parent_background(hwnd, dc);
 +	if (parent != NULL && (transparent || radius > 0.5 || opacity < 1.0 || vertex_count > 0)) {
 +		ui2_win_paint_parent_background(hwnd, dc);
 +	}
-@@ -1923,2 +2101,9 @@
+@@ -1924,2 +2102,9 @@
 -static inline void *ui2_win_set_bitmap(void *hwnd_ptr, const wchar_t *path,
 -		int width, int height) {
 +static const wchar_t ui2_image_property[] = L"UI2DecodedImage";
@@ -344,7 +344,7 @@
 +
 +// Decode when the source changes. Resizing the control reuses the same image.
 +static inline int ui2_win_set_image(void *hwnd_ptr, const wchar_t *path) {
-@@ -1926,17 +2111,47 @@
+@@ -1927,17 +2112,47 @@
 -	if (hwnd == NULL) return NULL;
 -	HBITMAP image = NULL;
 -	if (path != NULL && path[0] != 0) {

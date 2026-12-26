@@ -279,7 +279,7 @@ fn (mut app Desktop) field_manager(zh bool) ! {
 			if f.prefix == page_link {
 				paper := app.paper_snapshot()!
 				mut sheet := sheet_layout(app.paper_options, 0)
-				flow := publication_flow(paper.layout(sheet.print_width, sheet.print_height), sheet.print_height, paper.marker, !app.allow_orphans, paper.anchors)
+				flow := publication_flow(paper.layout(sheet.print_width, sheet.print_height), sheet.print_height, paper.marker, !app.allow_orphans, paper.anchors, ...paper.figure_captions)
 				sheet.sections = page_sections(flow.pages, paper.sections)
 				t := page_targets(flow.layout, flow.pages, paper.anchors)[field_link + f.id] or { return error('引用目标已删除 / Missing target') }
 				value = sheet.page_label(t.page)

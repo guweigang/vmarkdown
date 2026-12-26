@@ -4,6 +4,11 @@ import os
 import ui
 
 fn dropped_image(path string, document string) ?string {
+	url := local_image_reference(path, document)?
+	return '![' + escape_visual_literal(os.file_name(path), false) + '](' + url + ')'
+}
+
+fn local_image_reference(path string, document string) ?string {
 	if !os.is_abs_path(path) || !os.is_file(path) || os.file_ext(path).to_lower() !in [
 		'.jpg',
 		'.png',
@@ -21,9 +26,8 @@ fn dropped_image(path string, document string) ?string {
 	} else {
 		path
 	}
-	url := value.replace_each(['%', '%25', ' ', '%20', '(', '%28', ')', '%29', '[', '%5B', ']',
+	return value.replace_each(['%', '%25', ' ', '%20', '(', '%28', ')', '%29', '[', '%5B', ']',
 		'%5D', '#', '%23', '?', '%3F', '<', '%3C', '>', '%3E', '\\', '%5C', '&', '%26', '"', '%22'])
-	return '![' + escape_visual_literal(name, false) + '](' + url + ')'
 }
 
 fn (mut app Desktop) insert_drop(event ui.DropEvent, frame ui.Rect) ! {

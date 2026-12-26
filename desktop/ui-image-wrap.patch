@@ -1,0 +1,185 @@
+--- a/core/component_textview_node.v
++++ b/core/component_textview_node.v
+@@ -96,6 +96,8 @@
+ 	grid_border int
+ 	grid_shade int
+ 	grid_repeat bool
++	image_wrap string
++	figure_caption bool
+ 	kind     TextViewNodeKind
+ 	children []TextViewNode
+ 	// text is the content of a text, code span or code block, an image's alt
+--- a/core/component_textview_html.v
++++ b/core/component_textview_html.v
+@@ -813,6 +813,7 @@
+ 		title:        attrs['title']
+ 		width:        attrs['width'].f64()
+ 		height:       attrs['height'].f64()
++		image_wrap:   attrs['data-vmd-wrap']
+ 		source_start: start
+ 		source_end:   end
+ 	}
+--- a/core/component_textview_layout.v
++++ b/core/component_textview_layout.v
+@@ -133,6 +133,7 @@
+ pub:
+ 	grid_color u32
+ 	grid_hidden bool
++	figure_band bool
+ 	grid_repeat bool
+ 	grid_height f64
+ 	grid_row int = -1
+@@ -385,6 +386,9 @@
+ }
+ 
+ struct TvCtx {
++	wrap_bottom f64
++	wrap_full_width f64
++	wrap_full_x f64
+ 	first_offset f64
+ 	tabs []f64
+ 	x         f64
+@@ -472,8 +476,19 @@
+ fn (mut e TvEngine) blocks(nodes []TextViewNode, y0 f64, ctx TvCtx) f64 {
+ 	mut y := y0
+ 	mut first := true
+-	for n in nodes {
++	mut i := 0
++	for i < nodes.len {
++		n := nodes[i]
+ 		top := if first { y } else { y + e.gap_before(n, ctx) }
++		if n.kind == .paragraph && n.children.len == 1 && n.children[0].image_wrap != '' {
++			if figure := e.wrapped_figure(nodes, i, top, ctx) {
++				y = figure.bottom
++				first = false
++				i = figure.last + 1
++				continue
++			}
++		}
++		i++
+ 		bottom := e.block(n, top, ctx)
+ 		if bottom > top {
+ 			y = bottom
+@@ -481,6 +496,75 @@
+ 		}
+ 	}
+ 	return y
++}
++
++fn (mut e TvEngine) wrapped_figure(nodes []TextViewNode, at int, y f64, ctx TvCtx) ?TvWrappedFigure {
++	image := tv_lone_image(nodes[at].children)?
++	side := image.image.image_wrap
++	if nodes[at].kind != .paragraph || image.link >= 0 || side !in ['left', 'right'] || ctx.depth != 0 || ctx.container >= 0 {
++		return none
++	}
++	mut paragraph := at + 1
++	if next := nodes[paragraph] {
++		if next.figure_caption { paragraph++ }
++	}
++	body := nodes[paragraph] or { return none }
++	if body.kind != .paragraph || body.figure_caption || tv_lone_image(body.children) != none {
++		return none
++	}
++	// Print represents a manual break with a private-use marker paragraph.
++	if body.children.len == 1 && body.children[0].kind == .text {
++		sign := body.children[0].text.runes()
++		if sign.len == 1 && sign[0] >= 0xe000 && sign[0] <= 0xf8ff { return none }
++	}
++	// Keep enough readable text beside the figure. Large images use block layout.
++	info := e.image_info(image.image)
++	w, h := tv_fit(info.width, info.height, ctx.width)
++	gap := math.max(12.0, e.em)
++	remaining := ctx.width - w - gap
++	if w <= 0 || h <= 0 || remaining < math.max(126.0, 9 * e.em) { return none }
++	// The same paragraph formatter handles indentation, font and leading.
++	box := TvCtx{ ...ctx, x: ctx.x + if side == 'right' { ctx.width - w } else { 0.0 }, width: w }
++	mut text := TvCtx{ ...ctx, x: ctx.x + if side == 'left' { w + gap } else { 0.0 }, width: remaining }
++	line_start := e.lines.len
++	item_start := e.items.len
++	mut figure_end := e.block_image(image.image, -1, y, box)
++	if paragraph > at + 1 {
++		figure_end = e.paragraph(nodes[at + 1], figure_end + e.gap_before(nodes[at + 1], box), box)
++	}
++	text = TvCtx{ ...text, wrap_bottom: figure_end, wrap_full_x: ctx.x, wrap_full_width: ctx.width }
++	bottom := e.paragraph(body, y, text)
++	// Figure label and paragraph lines share vertical space. Maintain the order
++	// used by hit testing, page breaks and rendered-line projections.
++	e.order_figure_lines(line_start, item_start)
++	e.items << TextViewItem{ kind: .fill, frame: rect(ctx.x, y, 0, figure_end - y), figure_band: true }
++	return TvWrappedFigure{paragraph, math.max(figure_end, bottom)}
++}
++
++struct TvWrappedFigure {
++	last int
++	bottom f64
++}
++
++fn (mut e TvEngine) order_figure_lines(line_start int, item_start int) {
++	lines := e.lines[line_start..].clone()
++	mut order := []int{len: lines.len, init: index}
++	order.sort_with_compare(fn [lines] (a &int, b &int) int {
++		l, r := lines[*a].frame, lines[*b].frame
++		return if l.y < r.y { -1 } else if l.y > r.y { 1 }
++			else if l.x < r.x { -1 } else if l.x > r.x { 1 } else { *a - *b }
++	})
++	mut indexes := []int{len: order.len}
++	for i, old in order {
++		e.lines[line_start + i] = lines[old]
++		indexes[old] = line_start + i
++	}
++	for i in item_start .. e.items.len {
++		item := e.items[i]
++		if item.line >= line_start {
++			e.items[i] = TextViewItem{ ...item, line: indexes[item.line - line_start] }
++		}
++	}
+ }
+ 
+ fn (e &TvEngine) gap_before(n TextViewNode, ctx TvCtx) f64 {
+@@ -1011,9 +1095,32 @@
+ 		}
+ 		frags=parts.clone()
+ 	}
+-	for i,line in e.break_lines(frags, ctx.width,ctx) {
+-		dx:=if i==0 {ctx.first_offset}else{0.0}
+-		cy = e.emit_line(line, cy, TvCtx{...ctx,x:ctx.x+dx,width:ctx.width-dx}, align, st)
++	narrow := e.break_lines(frags, ctx.width, ctx)
++	for i, line in narrow {
++		if ctx.wrap_full_width > 0 && cy >= ctx.wrap_bottom && line.len > 0 && line[0].frag.rstart >= 0 {
++			start := line[0].frag.rstart
++			mut rest := []TvFrag{}
++			for j, original in frags {
++				if original.rstart < 0 || original.rstart + original.text.len <= start { continue }
++				offset := start - original.rstart
++				if offset > 0 && original.kind == 0 {
++					tail := original.text[offset..]
++					rest << TvFrag{...original, text: tail, rstart: start, pad_l: 0,
++						w: e.adv(tail, original.style) + original.pad_r}
++					rest << frags[j + 1..]
++				} else {
++					rest << frags[j..]
++				}
++				break
++			}
++			full := TvCtx{...ctx, x: ctx.wrap_full_x, width: ctx.wrap_full_width, first_offset: 0}
++			for wide in e.break_lines(rest, full.width, full) {
++				cy = e.emit_line(wide, cy, full, align, st)
++			}
++			return cy
++		}
++		dx := if i == 0 {ctx.first_offset} else {0.0}
++		cy = e.emit_line(line, cy, TvCtx{...ctx, x: ctx.x+dx, width: ctx.width-dx}, align, st)
+ 	}
+ 	return cy
+ }
+@@ -1059,7 +1166,9 @@
+ 		first := math.max(-left, math.min(fmt.first, width-e.em))
+ 		body := e.body(if fmt.accent {TextViewRole.link}else{ctx.role})
+ 		style := TvRunStyle{...body, size: if fmt.size>0 {fmt.size}else{body.size}, lh: if fmt.leading>0 {fmt.leading}else{body.lh}}
+-		box := TvCtx{...ctx,x:ctx.x+left,width:width,first_offset:first,tabs:fmt.tabs}
++		box := TvCtx{...ctx,x:ctx.x+left,width:width,first_offset:first,tabs:fmt.tabs,
++			wrap_full_x:ctx.wrap_full_x+left,
++			wrap_full_width:if ctx.wrap_full_width > 0 {math.max(width,ctx.wrap_full_width-left-fmt.right)}else{0.0}}
+ 		return e.inline(n.children,y+fmt.before,box,style,.auto)+fmt.after
+ 	}
+ 	return e.inline(n.children, y, ctx, e.body(ctx.role), .auto)

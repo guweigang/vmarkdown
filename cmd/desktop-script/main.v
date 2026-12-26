@@ -49,7 +49,9 @@ fn run(mut reply ScriptResponse) !string {
 	}
 	request := json2.decode[ScriptRequest](os.get_raw_line())!
 	if os.args[1] == 'formula-compile' {
-		if request.script.len > 128 * 1024 { return error('Formula source exceeds the size limit.') }
+		if request.script.len > 128 * 1024 {
+			return error('Formula source exceeds the size limit.')
+		}
 		return compile_plugin_typescript(request.script)!.code
 	}
 	is_web := os.args[1] == 'web'
@@ -61,9 +63,19 @@ fn run(mut reply ScriptResponse) !string {
 	mut session := vjsx.new_runtime_session()
 	defer { session.close() }
 	session.configure_engine_limits(
-		memory_limit_bytes:      if is_formula { uint(32 * 1024 * 1024) } else { uint(96 * 1024 * 1024) }
+		memory_limit_bytes:      if is_formula {
+			uint(32 * 1024 * 1024)
+		} else {
+			uint(96 * 1024 * 1024)
+		}
 		max_stack_size_bytes:    2 * 1024 * 1024
-		default_turn_timeout_ms: if is_web { u64(8000) } else if is_formula { u64(100) } else { u64(2000) }
+		default_turn_timeout_ms: if is_web {
+			u64(8000)
+		} else if is_formula {
+			u64(100)
+		} else {
+			u64(2000)
+		}
 	)
 	if is_web {
 		session.context().try_install_url_globals()!

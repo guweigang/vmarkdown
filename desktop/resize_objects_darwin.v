@@ -189,7 +189,26 @@ fn (mut app Desktop) apply_resize(drag ObjectDrag) ! {
 		objects := app.editable_objects()!
 		index := app.image_object_index(objects, drag.action.all_after(':').all_after(':'))!
 		obj := objects[index]
-		result := obj.replace_in(app.source, ObjectChange{ body: obj.body, center: obj.center, width: drag.target })!
+		mut height := obj.height
+		if !obj.ratio_free && height > 0 {
+			image := app.images[obj.url] or { ui.TextViewImage{} }
+			ratio := if obj.width > 0 {
+				f64(obj.width) / height
+			} else if image.width > 0 && image.height > 0 {
+				image.width / image.height
+			} else {
+				0.0
+			}
+			if ratio > 0 { height = int(math.round(drag.target / ratio)) }
+		}
+		result := obj.replace_in(app.source, ObjectChange{
+			body: obj.body
+			center: obj.center
+			width: drag.target
+			height: height
+			ratio_free: obj.ratio_free
+			wrap: obj.wrap
+		})!
 		app.install_object_source(result, obj.start)!
 	}
 }

@@ -560,6 +560,10 @@ fn handle_review_shortcut(key int) bool {
 	mut app := unsafe { desktop }.current()
 	if key == 27 {
 		$if macos {
+			if app.image_move != none {
+				window.cancel_image_move()
+				return true
+			}
 			if app.table_block_drag != none {
 				window.cancel_table_block_drag()
 				return true

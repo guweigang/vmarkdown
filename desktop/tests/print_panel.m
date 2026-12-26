@@ -408,3 +408,50 @@ static void vmd_test_delivery(const char *path) {
     }];
     [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
 }
+
+static void vmd_test_figure_pdf_at(const char *path, int expectedPage, double width, double height, double xExpected) {
+    NSURL *url = [NSURL fileURLWithPath:@(path)];
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.35 repeats:NO block:^(NSTimer *unused) {
+        VMDPaperPanel *panel = (VMDPaperPanel *)NSApp.modalWindow;
+        NSCAssert([panel writePDF:url error:NULL], @"Purchase report PDF export failed");
+        PDFDocument *pdf = [[[PDFDocument alloc] initWithURL:url] autorelease];
+        PDFPage *page = [pdf pageAtIndex:expectedPage];
+        NSCAssert(page && [page.string containsString:@"定稿包装图"], @"Figure caption is on a different PDF page");
+        CGRect box = CGPDFPageGetBoxRect(page.pageRef, kCGPDFMediaBox);
+        size_t w = (size_t)ceil(box.size.width), h = (size_t)ceil(box.size.height);
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef ctx = CGBitmapContextCreate(NULL, w, h, 8, w*4, space, kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
+        CGColorSpaceRelease(space);
+        CGContextDrawPDFPage(ctx, page.pageRef);
+        const unsigned char *data = CGBitmapContextGetData(ctx);
+        int x0 = (int)w, x1 = -1, y0 = (int)h, y1 = -1;
+        for (int y = 0; y < (int)h; ++y) {
+            for (int x = 0; x < (int)w; ++x) {
+                const unsigned char *p = data + (y*w+x)*4;
+                if (p[3] > 200 && p[1] > 150 && p[0] < 75 && p[2] < 90) {
+                    x0=MIN(x0,x); x1=MAX(x1,x); y0=MIN(y0,y); y1=MAX(y1,y);
+                }
+            }
+        }
+        CGContextRelease(ctx);
+        NSCAssert(fabs(x1-x0+1-width) <= 2 && fabs(y1-y0+1-height) <= 2,
+            @"PDF replacement drawn at %d×%d, expected %.1f×%.1f", x1-x0+1, y1-y0+1, width, height);
+        if (xExpected >= 0) {
+            NSCAssert(fabs(x0-xExpected) <= 2 && [page.string containsString:@"续页验收说明"],
+                      @"Wrapped image or anchor paragraph is misplaced in the PDF");
+            BOOL linked = NO;
+            for (PDFAnnotation *a in [pdf pageAtIndex:0].annotations) {
+                PDFDestination *dest = a.destination;
+                if ([a.action isKindOfClass:PDFActionGoTo.class]) dest = [(PDFActionGoTo *)a.action destination];
+                if (dest && [pdf indexForPage:dest.page] == (NSUInteger)expectedPage) linked = YES;
+            }
+            NSCAssert(linked, @"A reference on page one must link to the figure's new page");
+        }
+        [panel cancelOperation:nil];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+}
+
+static void vmd_test_figure_pdf(const char *path, int page, double width, double height) {
+    vmd_test_figure_pdf_at(path, page, width, height, -1);
+}

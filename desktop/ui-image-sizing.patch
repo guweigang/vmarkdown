@@ -1,0 +1,64 @@
+--- a/core/ui.v
++++ b/core/ui.v
+@@ -411,6 +411,7 @@
+ pub:
+ 	vector            VectorPath
+ 	button_image_size f64
++	image_stretch     bool
+ 	// kind is readable from outside the module so a renderer can live in
+ 	// another package: dispatching on it is the first thing any backend does.
+ 	kind         Kind
+--- a/core/component_textview.v
++++ b/core/component_textview.v
+@@ -772,6 +772,7 @@
+ 	mut el := if item.path.len > 0 {
+ 		Element{
+ 			...image('', item.path, local)
++			image_stretch:       true
+ 			accessibility_role:  'img'
+ 			accessibility_label: item.alt
+ 		}
+--- a/appkit/ui_macos_darwin.v
++++ b/appkit/ui_macos_darwin.v
+@@ -1577,7 +1577,11 @@
+ 			native_new_label(element_rect(el.frame), el.text, el.text_style.color, el.text_style.size, el.text_style.font_family, el.text_style.bold, el.text_style.italic, el.text_style.underline, align_value(el.text_style.align), el.text_style.lines, el.text_style.valign, label_needs_container(el))
+ 		}
+ 		.image {
+-			native_new_image(element_rect(el.frame), el.image_path, el.rotation, el.text_style.color)
++			image := native_new_image(element_rect(el.frame), el.image_path, el.rotation, el.text_style.color)
++			if el.image_stretch {
++				macos.msg_void_i64(image, 'setImageScaling:', 1)
++			}
++			image
+ 		}
+ 		.button {
+ 			native_new_button(element_rect(el.frame), el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.italic, el.text_style.underline, el.text_style.lines, el.image_path, el.native_style)
+@@ -1628,6 +1632,9 @@
+ 		.image {
+ 			native_update_image(native, element_rect(el.frame), el.image_path, el.rotation,
+ 				el.text_style.color)
++			if el.image_stretch {
++				macos.msg_void_i64(native, 'setImageScaling:', 1)
++			}
+ 		}
+ 		.button {
+ 			native_update_button(native, element_rect(el.frame), el.text, el.box, el.text_style.color, el.text_style.size, el.text_style.bold, el.text_style.italic, el.text_style.underline, el.text_style.lines, el.image_path, el.native_style)
+--- a/core/component_textview_html.v
++++ b/core/component_textview_html.v
+@@ -420,11 +420,14 @@
+ 	}
+ 	inlines := tvhtml_trim(tvhtml_convert_inlines(pending))
+ 	if inlines.len > 0 {
++		// Whitespace around a standalone HTML image can cross comments used
++		// for page breaks and figure anchors. Use the image's own source span.
++		standalone_image := inlines.len == 1 && inlines[0].kind == .image
+ 		out << TextViewNode{
+ 			kind:         .paragraph
+ 			children:     inlines
+-			source_start: pending[0].src_start
+-			source_end:   pending.last().src_end
++			source_start: if standalone_image { inlines[0].source_start } else { pending[0].src_start }
++			source_end:   if standalone_image { inlines[0].source_end } else { pending.last().src_end }
+ 		}
+ 	}
+ 	pending.clear()

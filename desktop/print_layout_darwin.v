@@ -33,7 +33,7 @@ fn draw_paper(snapshot voidptr, writer voidptr, width f64, height f64) bool {
 	offsets := paper_offsets(paper.doc.text)
 	model := paper.doc.text.replace(paper.marker, '\x0c')
 	C.vmd_page_model(writer, model.str, offsets[session.rendered_at(session.draft.caret)], session.pad.str)
-	flow := publication_flow(paper.layout(width, height), height, paper.marker, !session.allow_orphans, paper.anchors)
+	flow := publication_flow(paper.layout(width, height), height, paper.marker, !session.allow_orphans, paper.anchors, ...paper.figure_captions)
 	mut pages := flow.pages.clone()
 	options := SheetOptions{
 		header:  unsafe { cstring_to_vstring(C.vmd_writer_option(writer, 0)) }

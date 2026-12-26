@@ -67,6 +67,10 @@ fn tick_drag_scroll() {
 	window.drag_scroll.timer = 0
 	drag := window.drag_scroll
 	mut app := window.current()
+	if app.image_move != none {
+		window.tick_image_move_scroll(drag)
+		return
+	}
 	if block := app.table_block_drag {
 		if !macos.msg_bool(macos.Id(ui.native_window_handle()), 'isKeyWindow') {
 			window.cancel_table_block_drag()

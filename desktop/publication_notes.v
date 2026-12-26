@@ -205,16 +205,38 @@ fn pack_notes(lay ui.TextViewLayout, raw []PaperPage, height f64, plan NotePlan,
 	return SheetFlow{ layout: result, pages: pages, height: height, widows: true }
 }
 
-fn publication_flow(lay ui.TextViewLayout, height f64, marker string, widows bool, anchors map[string]ui.TextViewRange) SheetFlow {
+fn figure_bands(lay ui.TextViewLayout, height f64, anchors map[string]ui.TextViewRange, ids []string) []PaperBand {
+	mut bands := []PaperBand{}
+	for id in ids {
+		range := anchors[id] or { continue }
+		for i, line in lay.lines {
+			if i == 0 || line.rendered_end <= range.start || line.rendered_start > range.start { continue }
+			above := lay.lines[i - 1]
+			if above.rendered_start >= 0 || above.container >= 0 || !lay.items.any(it.kind == .image
+				&& it.container < 0 && it.frame.y == above.frame.y && it.frame.height == above.frame.height) { break }
+			mut bottom := line.frame.y + line.frame.height
+			for next in lay.lines[i + 1..] {
+				if next.rendered_start < 0 || next.rendered_start >= range.end { break }
+				bottom = next.frame.y + next.frame.height
+			}
+			if bottom - above.frame.y <= height { bands << PaperBand{above.frame.y, bottom} }
+			break
+		}
+	}
+	return bands
+}
+
+fn publication_flow(lay ui.TextViewLayout, height f64, marker string, widows bool, anchors map[string]ui.TextViewRange, figure_ids ...string) SheetFlow {
+	figures := figure_bands(lay, height, anchors, figure_ids)
 	mut notes:=note_plan(lay,anchors)
 	if notes==none && lay.items.any(it.grid_repeat) {notes=NotePlan{first:lay.lines.len,end:lay.height}}
 	if plan := notes {
 		if height <= 0 || lay.lines[plan.first..].any(it.frame.height + 18 >= height) {
-			return SheetFlow{lay, paginate(lay, height, marker, widows, PageChange{}), height, widows}
+			return SheetFlow{lay, paginate_with_notes(lay, height, marker, widows, PageChange{}, none, ...figures), height, widows}
 		}
-		raw := paginate_with_notes(lay, height, marker, widows, PageChange{}, plan)
+		raw := paginate_with_notes(lay, height, marker, widows, PageChange{}, plan, ...figures)
 		packed := pack_notes(lay, raw, height, plan, marker)
 		return SheetFlow{ ...packed, widows: widows }
 	}
-	return SheetFlow{lay, paginate(lay, height, marker, widows, PageChange{}), height, widows}
+	return SheetFlow{lay, paginate_with_notes(lay, height, marker, widows, PageChange{}, none, ...figures), height, widows}
 }

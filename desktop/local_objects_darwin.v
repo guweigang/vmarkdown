@@ -4,6 +4,8 @@ import ui
 import json2
 import math
 
+#flag -framework UniformTypeIdentifiers
+
 fn C.vmd_edit_object(&char, int, bool) &char
 
 fn image_control_id(item ui.TextViewItem) string {
@@ -50,12 +52,13 @@ fn (mut app Desktop) image_object_index(objects []LocalObject, action string) !i
 
 fn (mut window DesktopWindow) edit_local_object(action string) ! {
 	mut app := window.current()
-	if app.id == '' || window.about_open || window.settings_open || studio_is_key() { return }
+	if app.id == '' || app.read_only || window.about_open || window.settings_open || studio_is_key() { return }
 	if app.review.tracking || visual_has_marked_text() || app.visual.pending_lines > 0 {
 		return error(tr(.visual_edit_source))
 	}
 	app.capture_view()
 	before := app.source
+	document := app.id
 	path := app.path
 	objects := app.editable_objects()!
 	if objects.len == 0 { return error(tr(.object_missing)) }
@@ -79,12 +82,21 @@ fn (mut window DesktopWindow) edit_local_object(action string) ! {
 	data := json2.encode(objects)
 	raw := C.vmd_edit_object(data.str, index, window.preferences.chinese())
 	if isnil(raw) { return }
-	change := json2.decode[ObjectChange](unsafe { cstring_to_vstring(raw) }, strict: true)!
+	mut change := json2.decode[ObjectChange](unsafe { cstring_to_vstring(raw) }, strict: true)!
 	obj := objects[change.index] or { return error(tr(.object_missing)) }
-	if window.current().id != app.id || app.path != path || app.source != before || app.review.tracking || app.visual.pending_lines > 0 || visual_has_marked_text() {
+	if window.current().id != document || app.read_only || app.path != path || app.source != before || app.review.tracking || app.visual.pending_lines > 0 || visual_has_marked_text() {
 		return error(tr(.review_changed))
 	}
-	result := obj.replace_in(before, change)!
+	if change.replacement != '' && obj.kind == 'image' {
+		url := local_image_reference(change.replacement, path) or { return error(tr(.object_boundary)) }
+		if desktop_image(change.replacement).path == '' { return error(tr(.object_boundary)) }
+		change = ObjectChange{ ...change, url: url }
+	}
+	result := if obj.kind == 'image' {
+		obj.replace_image_and_caption(before, change, window.preferences.chinese())!
+	} else {
+		obj.replace_in(before, change)!
+	}
 	app.switch_mode(.edit)
 	if app.mode != .edit || app.source != before { return error(tr(.review_changed)) }
 	app.install_object_source(result, obj.start)!
@@ -111,7 +123,15 @@ fn (app &Desktop) editable_objects() ![]LocalObject {
 	for mut obj in objects {
 		if obj.kind == 'image' {
 			image := app.images[obj.url] or { ui.TextViewImage{} }
-			obj = LocalObject{ ...obj, path: image.path }
+			path := if image.path != '' {
+				image.path
+			} else {
+				local_image_path(obj.url, app.path) or { '' }
+			}
+			caption := if linked := image_caption(app.source, obj.end) {
+				app.source[linked.start..linked.end]
+			} else { '' }
+			obj = LocalObject{ ...obj, path: path, caption: caption }
 		}
 	}
 	return objects

@@ -80,7 +80,8 @@ fn native_visual_pointer(identifier &char, phase int, x f64, y f64, shift bool, 
 	mut app := window.current()
 	action := unsafe { cstring_to_vstring(identifier) }
 	fill := action.starts_with('table:fill-handle:')
-	if action == 'table-insert-press' || table_draggable_axis(action) || action.starts_with('table:block-edge:') || fill {
+	if action == 'table-insert-press' || table_draggable_axis(action) || action.starts_with('table:block-edge:') || fill
+		|| action.starts_with(image_move_prefix) {
 		stage := match phase {
 			int(NativeDocumentDragPhase.start) { NativeDocumentDragPhase.start }
 			int(NativeDocumentDragPhase.move) { NativeDocumentDragPhase.move }
@@ -90,6 +91,9 @@ fn native_visual_pointer(identifier &char, phase int, x f64, y f64, shift bool, 
 		}
 		if action == 'table-insert-press' {
 			return window.handle_table_insert_press(stage, TableMenuPointer{x, y})
+		}
+		if action.starts_with(image_move_prefix) {
+			return window.image_move_pointer(action, stage, TableMenuPointer{x, y})
 		}
 		if action.starts_with('table:block-edge:') || fill {
 			return window.table_block_pointer(stage, TableMenuPointer{x, y}, option, fill)

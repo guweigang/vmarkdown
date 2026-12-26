@@ -14,7 +14,7 @@ const preview_html_tags = ['a', 'b', 'blockquote', 'br', 'center', 'cite', 'code
 	'span', 'strong', 'table', 'tbody', 'td', 'th', 'thead', 'tfoot', 'tr', 'u', 'ul']
 const preview_html_attributes = {
 	'a':   ['href', 'title']
-	'img': ['src', 'alt', 'title', 'width', 'height']
+	'img': ['src', 'alt', 'title', 'width', 'height', 'data-vmd-wrap']
 	'ol':  ['start']
 	'p':   ['align']
 	'td':  ['align']
@@ -273,6 +273,7 @@ fn allow_preview_html_attribute(name string, value string) bool {
 	return match name {
 		'href' { allow_preview_html_url(value) || relative_file_markdown_path(value) != none }
 		'src' { allow_preview_html_url(value) }
+		'data-vmd-wrap' { value in ['left', 'right'] }
 		'align' { value.to_lower() in ['left', 'center', 'right'] }
 		'width', 'height' {
 			value.len > 0 && value.bytes().all(it.is_digit() || it == `.`)

@@ -530,6 +530,7 @@ fn (mut window DesktopWindow) activate_tab(index int) {
 	mut previous := window.current()
 	previous.object_drag = none
 	$if macos {
+		if previous.image_move != none { window.cancel_image_move() }
 		if previous.table_axis_drag != none { window.cancel_table_axis_drag() }
 		if previous.table_block_drag != none { window.cancel_table_block_drag() }
 	}
