@@ -6,9 +6,18 @@
     <meta name="theme-color" content="#071018" />
     <meta
       name="description"
-      content="VMarkdown Desktop edits and reviews Markdown on macOS. vmarkdown also provides a terminal editor and a typed Markdown parser for V."
+      content="MarkDocX edits and reviews Markdown on macOS, ships a fast terminal editor CLI, and is powered by the vmarkdown typed Markdown engine for V."
     />
-    <title>vmarkdown — Markdown, structured for V</title>
+    <link rel="canonical" href="https://markdocx.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="MarkDocX" />
+    <meta property="og:title" content="MarkDocX — Markdown, structured for V" />
+    <meta
+      property="og:description"
+      content="Edit and review Markdown in MarkDocX on macOS, work in the markdocx terminal editor, or parse a typed AST with the vmarkdown engine for V."
+    />
+    <meta property="og:url" content="https://markdocx.app/" />
+    <title>MarkDocX — Markdown, structured for V</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -22,9 +31,9 @@
     <a class="skip-link" href="#main">Skip to content</a>
 
     <header class="site-header">
-      <a class="wordmark" href="#top" aria-label="vmarkdown home">
+      <a class="wordmark" href="#top" aria-label="MarkDocX home">
         <span class="brand-mark" aria-hidden="true"><img src="../assets/vmarkdown_logo.png" alt="" /></span>
-        <span><strong>v</strong>markdown</span>
+        <span><strong>Mark</strong>DocX</span>
       </a>
       <nav class="nav" aria-label="Primary navigation">
         <a href="#desktop">Desktop</a>
@@ -44,7 +53,7 @@
           <div class="eyebrow"><span class="status-dot"></span> V-native Markdown toolkit</div>
           <h1>Markdown,<br /><span>structured for V.</span></h1>
           <p class="hero-lede">
-            Edit and review Markdown in VMarkdown Desktop, work in the terminal, or parse a typed AST in V.
+            Edit and review Markdown in MarkDocX on desktop, work in the terminal with <code>markdocx</code>, or parse a typed AST in V with <code>vmarkdown</code>.
           </p>
           <div class="hero-actions">
             <a class="button button-primary" href="#desktop">Explore Desktop <span aria-hidden="true">→</span></a>
@@ -92,7 +101,7 @@ doc := vmarkdown.parse(<span class="c-string">'# Hello\n\nBuild **fast**.'</span
       <section class="desktop-section section" id="desktop" aria-labelledby="desktop-title">
         <div class="desktop-heading">
           <div>
-            <h2 id="desktop-title">VMarkdown <span>Desktop</span></h2>
+            <h2 id="desktop-title">MarkDocX <span>Desktop</span></h2>
             <p>Write, read, and review Markdown in one workspace. Switch between rendered editing, reading, and syntax-highlighted source with your place in the document preserved.</p>
           </div>
           <a class="button button-primary" href="https://github.com/guweigang/vmarkdown/releases">
@@ -103,9 +112,9 @@ doc := vmarkdown.parse(<span class="c-string">'# Hello\n\nBuild **fast**.'</span
         <figure class="desktop-preview">
           <a href="../assets/desktop_preview.png" aria-label="View the full-size macOS screenshot">
             <img src="../assets/desktop_preview.png" width="1811" height="1116" loading="lazy" decoding="async"
-              alt="VMarkdown Desktop on macOS in dark mode, with document tabs, a workspace tree, a rendered Mermaid diagram, and the outline sidebar" />
+              alt="MarkDocX on macOS in dark mode, with document tabs, a workspace tree, a rendered Mermaid diagram, and the outline sidebar" />
           </a>
-          <figcaption>VMarkdown on macOS in Read mode</figcaption>
+          <figcaption>MarkDocX on macOS in Read mode</figcaption>
         </figure>
 
         <div class="desktop-capabilities">
@@ -140,7 +149,7 @@ doc := vmarkdown.parse(<span class="c-string">'# Hello\n\nBuild **fast**.'</span
           </div>
           <div class="editor-intro">
             <p>
-              vmarkdown is also a focused full-screen editor binary. Open a file, edit the original
+              MarkDocX also ships a focused full-screen terminal editor binary (<code>markdocx</code>). Open a file, edit the original
               Markdown, and inspect the rendered document without leaving the keyboard.
             </p>
             <div class="platforms" aria-label="Supported operating systems">
@@ -155,7 +164,7 @@ doc := vmarkdown.parse(<span class="c-string">'# Hello\n\nBuild **fast**.'</span
           <div class="editor-window">
             <div class="editor-titlebar">
               <div class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></div>
-              <span>vmarkdown preview README.md</span>
+              <span>markdocx preview README.md</span>
               <span class="editor-os">cross-platform</span>
             </div>
             <div class="editor-view-tabs" role="tablist" aria-label="Editor preview modes">
@@ -166,9 +175,9 @@ doc := vmarkdown.parse(<span class="c-string">'# Hello\n\nBuild **fast**.'</span
             </div>
             <div class="editor-pane" id="terminal-view" role="tabpanel" aria-labelledby="terminal-view-tab">
               <div class="line-no">1<br />2<br />3<br />4<br />5<br />6<br />7<br />8</div>
-              <pre><code><span class="preview-h1">vmarkdown</span>
+              <pre><code><span class="preview-h1">MarkDocX</span>
 
-<span class="preview-text">Typed Markdown infrastructure for V.</span>
+<span class="preview-text">Typed Markdown workspace &amp; engine.</span>
 
 <span class="preview-bullet">•</span> Typed, lossless AST
 <span class="preview-bullet">•</span> Stable document IDs
@@ -176,9 +185,9 @@ doc := vmarkdown.parse(<span class="c-string">'# Hello\n\nBuild **fast**.'</span
             </div>
             <div class="editor-pane" id="markdown-view" role="tabpanel" aria-labelledby="markdown-view-tab" hidden>
               <div class="line-no">1<br />2<br />3<br />4<br />5<br />6<br />7<br />8</div>
-              <pre><code><span class="c-key"># vmarkdown</span>
+              <pre><code><span class="c-key"># MarkDocX</span>
 
-Typed Markdown infrastructure for V.
+Typed Markdown workspace &amp; engine.
 
 - Typed, lossless AST
 - Stable document IDs
@@ -186,8 +195,8 @@ Typed Markdown infrastructure for V.
             </div>
             <div class="editor-pane" id="html-view" role="tabpanel" aria-labelledby="html-view-tab" hidden>
               <div class="line-no">1<br />2<br />3<br />4<br />5<br />6<br />7<br />8</div>
-              <pre><code><span class="c-muted">&lt;h1&gt;</span>vmarkdown<span class="c-muted">&lt;/h1&gt;</span>
-<span class="c-muted">&lt;p&gt;</span>Typed Markdown infrastructure for V.<span class="c-muted">&lt;/p&gt;</span>
+              <pre><code><span class="c-muted">&lt;h1&gt;</span>MarkDocX<span class="c-muted">&lt;/h1&gt;</span>
+<span class="c-muted">&lt;p&gt;</span>Typed Markdown workspace &amp;amp; engine.<span class="c-muted">&lt;/p&gt;</span>
 <span class="c-muted">&lt;ul&gt;</span>
   <span class="c-muted">&lt;li&gt;</span>Typed, lossless AST<span class="c-muted">&lt;/li&gt;</span>
   <span class="c-muted">&lt;li&gt;</span>Stable document IDs<span class="c-muted">&lt;/li&gt;</span>
@@ -196,7 +205,7 @@ Typed Markdown infrastructure for V.
             <div class="editor-pane" id="ast-view" role="tabpanel" aria-labelledby="ast-view-tab" hidden>
               <div class="line-no">1<br />2<br />3<br />4<br />5<br />6<br />7<br />8</div>
               <pre><code><span class="c-key">Document</span>
-├─ Heading(level=1) <span class="c-string">"vmarkdown"</span>
+├─ Heading(level=1) <span class="c-string">"MarkDocX"</span>
 ├─ Paragraph <span class="c-string">"Typed Markdown…"</span>
 └─ UnorderedList
    ├─ ListItem <span class="c-string">"Typed, lossless AST"</span>
@@ -218,8 +227,8 @@ Typed Markdown infrastructure for V.
 
         <div class="editor-run reveal">
           <span class="editor-run-label">OPEN ANY MARKDOWN FILE</span>
-          <code><span>$</span> vmarkdown preview README.md</code>
-          <button class="copy-button inline-copy" data-copy="vmarkdown preview README.md" aria-label="Copy editor command">Copy</button>
+          <code><span>$</span> markdocx preview README.md</code>
+          <button class="copy-button inline-copy" data-copy="markdocx preview README.md" aria-label="Copy editor command">Copy</button>
         </div>
       </section>
 
@@ -228,7 +237,7 @@ Typed Markdown infrastructure for V.
           <p class="kicker">Built for real syntax</p>
           <h2>Keep meaning.<br />Choose the output.</h2>
           <p>
-            vmarkdown turns Markdown into explicit V sum types, so downstream tools can inspect,
+            MarkDocX's core <code>vmarkdown</code> engine turns Markdown into explicit V sum types, so downstream tools can inspect,
             transform, index, and render documents with confidence.
           </p>
         </div>
@@ -293,7 +302,7 @@ Typed Markdown infrastructure for V.
         </div>
         <figure class="preview-frame reveal">
           <div class="preview-glow" aria-hidden="true"></div>
-          <img src="../assets/terminal_preview.png" alt="Terminal rendering of a vmarkdown document with headings, lists, code, and a flow diagram" />
+          <img src="../assets/terminal_preview.png" alt="Terminal rendering of a MarkDocX document with headings, lists, code, and a flow diagram" />
           <figcaption><span>terminal_preview</span><span>ANSI + Unicode</span></figcaption>
         </figure>
       </section>
@@ -334,9 +343,9 @@ doc := vmarkdown.parse(<span class="c-string">'# hello\n\nworld'</span>)!
     </main>
 
     <footer>
-      <a class="wordmark" href="#top" aria-label="vmarkdown home"><span class="brand-mark" aria-hidden="true"><img src="../assets/vmarkdown_logo.png" alt="" /></span><span><strong>v</strong>markdown</span></a>
-      <p>Typed Markdown infrastructure for the V ecosystem.</p>
-      <p>© <span id="year"></span> vmarkdown</p>
+      <a class="wordmark" href="#top" aria-label="MarkDocX home"><span class="brand-mark" aria-hidden="true"><img src="../assets/vmarkdown_logo.png" alt="" /></span><span><strong>Mark</strong>DocX</span></a>
+      <p>Markdown workspace &amp; typed engine · <a href="https://markdocx.app">markdocx.app</a></p>
+      <p>© <span id="year"></span> MarkDocX</p>
     </footer>
   </body>
 </html>

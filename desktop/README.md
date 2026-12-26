@@ -1,15 +1,15 @@
-# VMarkdown for macOS
+# MarkDocX for macOS
 
 ## Download
 
-**VMarkdown-Desktop releases are available for macOS 15.0 or later.** Download the ZIP for your Mac
-from [GitHub Releases](https://github.com/guweigang/vmarkdown/releases), then
-unzip it and open `VMarkdown-Desktop.app`.
+**MarkDocX releases are available for macOS 15.0 or later.** Download the ZIP for your Mac
+from [markdocx.app](https://markdocx.app) or [GitHub Releases](https://github.com/guweigang/vmarkdown/releases), then
+unzip it and open `MarkDocX.app`.
 
-- **Apple Silicon (M-series)** — `VMarkdown-Desktop-macos-arm64.zip`
-- **Intel** — `VMarkdown-Desktop-macos-x64.zip`
+- **Apple Silicon (M-series)** — `MarkDocX-macos-arm64.zip`
+- **Intel** — `MarkDocX-macos-x64.zip`
 
-## Using VMarkdown
+## Using MarkDocX
 
 The native file picker can open several Markdown documents. Use the glass tabs
 at the top to switch files. On macOS, Command-T creates a blank tab and
@@ -33,7 +33,7 @@ with disabled rows.
   edits. Click a heading in the outline or text in the document to position the
   caret for the next switch to Edit or Source. Click a local Markdown link such
   as `file://README.md` to open the file relative to the current document in a
-  tab. If the file already has a tab, VMarkdown switches to it.
+  tab. If the file already has a tab, MarkDocX switches to it.
 - **Source** (Command-3) edits the original Markdown with syntax highlighting
   and line numbers. The three views share the document and caret position.
 
@@ -70,14 +70,14 @@ the Markdown file, and HTTP(S) URLs. They also render GitHub alerts and
 footnotes. Read and Edit share an allowlist for raw HTML formatting,
 including `<cite>`, links, lists, tables, and images. Use `<center>` or
 `<p align="center">` around a standalone image to center it. Unsupported HTML
-fragments display as text. VMarkdown drops unsupported attributes, including
+fragments display as text. MarkDocX drops unsupported attributes, including
 inline styles and event handlers.
 
 Read and Edit show Mermaid diagrams using the Mermaid.js renderer bundled
 with the macOS app. A diagram that fails to render is displayed as a code block.
 
 Code fences with a recognized language use syntax highlighting in Read and
-Edit. VMarkdown reuses the editor highlighter and bundles Highlight.js for additional
+Edit. MarkDocX reuses the editor highlighter and bundles Highlight.js for additional
 languages such as PHP, C, and SQL.
 
 Use **Appearance** to choose Light, Dark, or Follow System. Use **Language**
@@ -90,7 +90,7 @@ Use **File → Import Web Page…** to fetch an HTTP or HTTPS page. Defuddle and
 LinkeDOM extract the article in the bundled vjsx helper. The result opens in a
 new unsaved Edit tab. Pages that require a browser session, client-side
 rendering, or a challenge may require opening the original link in your browser.
-When VMarkdown recognizes a verification page, it shows **File → Open Import
+When MarkDocX recognizes a verification page, it shows **File → Open Import
 Link in Browser** and leaves the current tabs intact.
 
 Use **Plugins → Install Local Plugin…** and select the bundled **链接工具.js**
@@ -119,7 +119,7 @@ panel select **Semantic Search** and open **Settings…**.
 [EmbeddingGemma GGUF file directory](https://huggingface.co/unsloth/embeddinggemma-300m-GGUF/tree/main).
 Download your preferred `.gguf` file and select it with **Choose Model…**.
 For development, build the [native helper](../bench/semantic/README.md) and
-use `VMARKDOWN_SEMANTIC_HELPER` or `VMARKDOWN_SEMANTIC_MODEL` to override the
+use `MARKDOCX_SEMANTIC_HELPER` or `MARKDOCX_SEMANTIC_MODEL` to override the
 helper or default model at launch.
 
 The index uses the Open dialog's Markdown and plain-text extensions
@@ -199,8 +199,8 @@ git -C /tmp/ui checkout 765ff3dc4f543a30fe1f1e1f7963c7ee4bb5c21c
 git clone https://github.com/guweigang/vjsx.git /tmp/vjsx
 git -C /tmp/vjsx checkout 9debb93068ab9be5d7aae2a75ab7e0e5adf9d711
 export VMD_VJSX_DIR=/tmp/vjsx
-desktop/build-macos.sh /path/to/v /tmp/ui /tmp/VMarkdown-Desktop.app
-open /tmp/VMarkdown-Desktop.app
+desktop/build-macos.sh /path/to/v /tmp/ui /tmp/MarkDocX.app
+open /tmp/MarkDocX.app
 ```
 
 The build downloads and verifies Mermaid.js 12.4.1 and Highlight.js 11.12.0
@@ -225,13 +225,13 @@ and uses a separately supplied GGUF to test model selection, indexing and
 navigation from a search result.
 
 ```sh
-bash desktop/test-macos-semantic-package.sh VMarkdown-Desktop-macos-arm64.zip /path/to/model.gguf
+bash desktop/test-macos-semantic-package.sh MarkDocX-macos-arm64.zip /path/to/model.gguf
 ```
 Set `VMD_RIPGREP_ARCHIVE` to the corresponding archive listed in
 `desktop/ripgrep.lock` for an offline macOS or Windows build.
 
-The app bundle is named `VMarkdown-Desktop.app`. The menu bar and window titles
-use VMarkdown.
+The app bundle is named `MarkDocX.app`. The menu bar and window titles
+use MarkDocX.
 To open a specific document at launch, pass its path to the executable inside
 the bundle.
 
@@ -245,7 +245,7 @@ desktop/test-macos.sh /path/to/v /tmp/ui
 
 This runs the desktop unit tests and a native smoke test that clicks **Open…**
 on the welcome screen, selects a temporary Markdown file in the system picker,
-and checks that VMarkdown activates its tab and renders the document. A separate native
+and checks that MarkDocX activates its tab and renders the document. A separate native
 case switches between English and Simplified Chinese through the language menu, checks
 that the footer and View menu show the same mode names, and sends Command-2 in
 both languages to enter Read mode. Both cases use a dedicated test bundle and
@@ -273,7 +273,7 @@ Use V weekly.2026.50 (`c5e0272`) or a compiler with `v.mod` subdirectory support
 the same vlang/ui revision, and its X11, EGL, and OpenGL development libraries.
 
 ```sh
-v -cc clang -path '/path/to/checkouts|@vlib|@vmodules' -o VMarkdown-Desktop desktop
+v -cc clang -path '/path/to/checkouts|@vlib|@vmodules' -o MarkDocX desktop
 ```
 
 In Edit and Source, use **Home/End** for line boundaries, **Ctrl+Left/Right**

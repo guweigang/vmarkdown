@@ -267,8 +267,8 @@ semantic search regression against the real model and checks the SQLite
 index after deletion.
 
 ```sh
-VMARKDOWN_SEMANTIC_HELPER="$bench_dir/semantic-bench" \
-VMARKDOWN_SEMANTIC_MODEL="$model" bash desktop/test-macos.sh v /path/to/ui
+MARKDOCX_SEMANTIC_HELPER="$bench_dir/semantic-bench" \
+MARKDOCX_SEMANTIC_MODEL="$model" bash desktop/test-macos.sh v /path/to/ui
 ```
 
 ## Baseline on macOS Apple Silicon

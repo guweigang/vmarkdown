@@ -1,8 +1,8 @@
-# vmarkdown roadmap
+# MarkDocX / vmarkdown roadmap
 
 ## Product direction
 
-vmarkdown is a typed, source-aware Markdown engine for V. Its primary job is to
+[MarkDocX](https://markdocx.app) is built on `vmarkdown`, a typed, source-aware Markdown engine for V. Its primary job is to
 turn Markdown into a trustworthy AST that applications can inspect, transform,
 lint, render, and persist.
 
