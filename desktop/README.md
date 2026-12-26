@@ -188,14 +188,14 @@ include ripgrep. A direct development build can also use `rg` on PATH.
 
 The macOS build and CI use V 0.5.3 at the revision in
 [`.v-version`](../.v-version) and vlang/ui
-`e48e1a328f4a82eb617dde71e12e0aefd5292ecb`. The macOS scripts prepare a
+`765ff3dc4f543a30fe1f1e1f7963c7ee4bb5c21c`. The macOS scripts prepare a
 temporary flat copy of the UI module for this compiler.
 
 From the repository root:
 
 ```sh
 git clone https://github.com/vlang/ui.git /tmp/ui
-git -C /tmp/ui checkout e48e1a328f4a82eb617dde71e12e0aefd5292ecb
+git -C /tmp/ui checkout 765ff3dc4f543a30fe1f1e1f7963c7ee4bb5c21c
 git clone https://github.com/guweigang/vjsx.git /tmp/vjsx
 git -C /tmp/vjsx checkout 9debb93068ab9be5d7aae2a75ab7e0e5adf9d711
 export VMD_VJSX_DIR=/tmp/vjsx

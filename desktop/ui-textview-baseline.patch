@@ -2,7 +2,10 @@ diff --git a/appkit/embedded_text_font_darwin.v b/appkit/embedded_text_font_darw
 index 54fe6e8..ddb83ed 100644
 --- a/appkit/embedded_text_font_darwin.v
 +++ b/appkit/embedded_text_font_darwin.v
-@@ -5,0 +6,27 @@ $if !ui_custom_rendering ? {
+@@ -3,20 +3,56 @@ module ui
+ $if !ui_custom_rendering ? {
+ 	import macos
+ 
 +	#flag -framework CoreText
 +	#include "@VMODROOT/appkit/text_label_baseline.h"
 +
@@ -30,13 +33,19 @@ index 54fe6e8..ddb83ed 100644
 +		return spans[..count]
 +	}
 +
-@@ -11,2 +38 @@ $if !ui_custom_rendering ? {
+ 	// AppKit labels and buttons otherwise always use the system face. A declared
+ 	// family lets an element name the face CoreText would pick for a symbol the
+ 	// system font lacks; measuring that symbol in the system face first builds
+ 	// CoreText's entire fallback cascade.
+ 	fn apply_embedded_text_font(native NativeView, el Element) {
 -		family := el.text_style.font_family
 -		if family == '' || native_is_nil(native) { return }
 +		if native_is_nil(native) { return }
-@@ -13,0 +40 @@ $if !ui_custom_rendering ? {
+ 		style := el.text_style
 +		family := style.font_family
-@@ -17 +44,9 @@ $if !ui_custom_rendering ? {
+ 		match el.kind {
+ 			.label {
+ 				target := if label_needs_container(el) { label_text_field(native) } else { native }
 -				macos.msg_void1(target, 'setFont:', native_text_style_font(style))
 +				if family != '' {
 +					macos.msg_void1(target, 'setFont:', native_text_style_font(style))
@@ -47,8 +56,12 @@ index 54fe6e8..ddb83ed 100644
 +						frame.y + style.line_frame_offset, frame.width, style.line_frame_height))
 +				}
 +				C.ui2_set_line_baseline(target, style.line_baseline, style.line_inset)
-@@ -19,0 +55 @@ $if !ui_custom_rendering ? {
+ 			}
+ 			.button {
 +				if family == '' { return }
+ 				macos.msg_void1(native, 'setFont:', native_text_style_font(style))
+ 				// UI also installs an attributed title whose font is the system face.
+ 				attrs := native_text_attributes(style.color, 0, style.size, family, style.bold,
 diff --git a/appkit/text_label_baseline.h b/appkit/text_label_baseline.h
 new file mode 100644
 index 0000000..02b6435
@@ -198,10 +211,13 @@ index 0000000..02b6435
 +
 +#endif
 diff --git a/appkit/ui_macos_darwin.v b/appkit/ui_macos_darwin.v
-index b9d9789..94f6ec6 100644
+index 35a5d52..bea0f6a 100644
 --- a/appkit/ui_macos_darwin.v
 +++ b/appkit/ui_macos_darwin.v
-@@ -1936,0 +1937,12 @@ fn apply_common_native_state(native NativeView, el Element) {
+@@ -2083,8 +2083,21 @@ fn apply_common_native_state(native NativeView, el Element) {
+ 	if native_is_nil(native) || el.kind == .screen {
+ 		return
+ 	}
 +	mut helpers := native_macos_helpers()
 +	owner_key := voidptr(&helpers.visibility_owner_key)
 +	owner := macos.get_associated_object(native, owner_key)
@@ -214,33 +230,59 @@ index b9d9789..94f6ec6 100644
 +	} else if !native_is_nil(owner) {
 +		native_set_associated_object(native, owner_key, native_nil_view())
 +	}
-@@ -1938 +1950,2 @@ fn apply_common_native_state(native NativeView, el Element) {
+ 	macos.msg_void1(native, 'setIdentifier:', macos.nsstring(el.id))
 -	native_apply_common_view_state(native, el.hidden, el.enabled, el.accessibility_role, el.accessibility_label, el.accessibility_value)
 +	native_apply_common_view_state(native, el.hidden, el.enabled, el.accessibility_role,
 +		el.accessibility_label, el.accessibility_value, preserve_visibility)
+ }
+ 
+ fn remove_stale_nodes(active map[string]bool) {
 diff --git a/appkit/ui_macos_objc_darwin.v b/appkit/ui_macos_objc_darwin.v
-index dc9b82d..aac82f0 100644
+index ef19803..ed71126 100644
 --- a/appkit/ui_macos_objc_darwin.v
 +++ b/appkit/ui_macos_objc_darwin.v
-@@ -96,0 +97 @@ mut:
-+	visibility_owner_key u8
-@@ -317 +318 @@ fn native_apply_accessibility_value(view macos.Id, raw string, getter string, se
+@@ -94,6 +94,7 @@ mut:
+ 	accessibility_role_key  u8
+ 	accessibility_label_key u8
+ 	accessibility_value_key u8
++	visibility_owner_key    u8
+ 	dispatcher              macos.Id
+ }
+ 
+@@ -315,11 +316,14 @@ fn native_apply_accessibility_value(view macos.Id, raw string, getter string, se
+ 	}
+ }
+ 
 -fn native_apply_common_view_state(view macos.Id, hidden bool, enabled bool, role string, label string, value string) {
 +fn native_apply_common_view_state(view macos.Id, hidden bool, enabled bool, role string, label string, value string, preserve_visibility ...bool) {
-@@ -321 +322,4 @@ fn native_apply_common_view_state(view macos.Id, hidden bool, enabled bool, role
+ 	if objc_is_nil(view) {
+ 		return
+ 	}
 -	macos.msg_void_bool(view, 'setHidden:', hidden)
 +	keep_visibility := preserve_visibility[0] or { false }
 +	if !keep_visibility {
 +		macos.msg_void_bool(view, 'setHidden:', hidden)
 +	}
+ 	if darwin_responds_to(view, 'setEnabled:') {
+ 		macos.msg_void_bool(view, 'setEnabled:', enabled)
+ 	}
 diff --git a/core/component_textview.v b/core/component_textview.v
-index 92dcbfe..1bb649b 100644
+index b41ceac..fd52641 100644
 --- a/core/component_textview.v
 +++ b/core/component_textview.v
-@@ -627 +627 @@ fn (mut b TvBuild) text(item TextViewItem, ox f64, oy f64) []Element {
+@@ -631,7 +631,7 @@ fn (mut b TvBuild) text(item TextViewItem, ox f64, oy f64) []Element {
+ 				tv_fade_animation(from, color, b.config.fade_duration).start(id)
+ 			}
+ 		}
 -		labels << label(id, tv_display(core), frame, TextStyle{
 +		mut label_style := TextStyle{
-@@ -635 +635,18 @@ fn (mut b TvBuild) text(item TextViewItem, ox f64, oy f64) []Element {
+ 			color:       color
+ 			size:        item.size
+ 			bold:        item.bold
+@@ -639,7 +639,24 @@ fn (mut b TvBuild) text(item TextViewItem, ox f64, oy f64) []Element {
+ 			underline:   item.underline
+ 			font_family: style.font_family
+ 			valign:      .middle
 -		})
 +		}
 +		$if macos && !ui_custom_rendering ? {
@@ -249,21 +291,33 @@ index 92dcbfe..1bb649b 100644
 +					top := line.frame.y
 +					label_style = TextStyle{
 +						...label_style
-+						line_baseline: math.round(line.baseline) - top
-+						line_inset:    inset / 2
++						line_baseline:     math.round(line.baseline) - top
++						line_inset:        inset / 2
 +						line_frame_offset: top - item.frame.y
 +						line_frame_height: line.frame.height
-+						lines:         1
-+						valign:        .top
++						lines:             1
++						valign:            .top
 +					}
 +				}
 +			}
 +		}
 +		labels << label(id, tv_display(core), frame, label_style)
-@@ -697,2 +713,0 @@ fn (b &TvBuild) highlight_boxes(item TextViewItem, ox f64, oy f64) []Element {
+ 	}
+ 	if item.link < 0 || labels.len == 0 {
+ 		return labels
+@@ -701,8 +718,6 @@ fn (b &TvBuild) highlight_boxes(item TextViewItem, ox f64, oy f64) []Element {
+ 		if lo >= hi {
+ 			continue
+ 		}
 -		x0 := item.text_x + tv_advance(item.text[..lo - item.rendered_start], style)
 -		x1 := item.text_x + tv_advance(item.text[..hi - item.rendered_start], style)
-@@ -706,4 +721,35 @@ fn (b &TvBuild) highlight_boxes(item TextViewItem, ox f64, oy f64) []Element {
+ 		color := if hl.color != 0 {
+ 			hl.color
+ 		} else if hl.current {
+@@ -710,10 +725,41 @@ fn (b &TvBuild) highlight_boxes(item TextViewItem, ox f64, oy f64) []Element {
+ 		} else {
+ 			b.colors.highlight
+ 		}
 -		out << view('', rect(x0 - ox, y, x1 - x0, h), BoxStyle{
 -			bg:     color
 -			radius: 3
@@ -303,16 +357,31 @@ index 92dcbfe..1bb649b 100644
 +		for frame in ranges {
 +			out << view('', frame, BoxStyle{ bg: color, radius: 3 }, []Element{})
 +		}
+ 	}
+ 	return out
+ }
 diff --git a/core/ui.v b/core/ui.v
-index 2b71c71..593f557 100644
+index 5e79bbd..8b9b4d2 100644
 --- a/core/ui.v
 +++ b/core/ui.v
-@@ -312,0 +313,5 @@ pub:
+@@ -334,6 +334,11 @@ pub:
+ 	first_line_indent  f64
+ 	hyphenation_factor f64
+ 	lines              int = 1 // most lines to wrap onto; 0 wraps as many as the frame shows
 +	// Explicit single-line baseline, in logical points from the label top.
-+	line_baseline f64 = -1
-+	line_inset f64
++	line_baseline     f64 = -1
++	line_inset        f64
 +	line_frame_offset f64
 +	line_frame_height f64
-@@ -449,0 +455,2 @@ pub:
+ }
+ 
+ pub struct TextRun {
+@@ -453,6 +458,8 @@ pub:
+ 	menu                      []MenuEntry
+ 	children                  []Element
+ 	hidden                    bool
 +	// Apply hidden once when an AppKit view takes ownership of its visibility.
 +	native_manages_visibility bool
+ 	enabled                   bool = true
+ 	accessibility_role        string
+ 	accessibility_label       string
