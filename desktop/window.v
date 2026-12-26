@@ -721,7 +721,8 @@ fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.El
 	actions_x := width - 142
 	can_save := app.can_save()
 	right_start := if has_return { actions_x - back_width - 8 } else { actions_x }
-	modes := app.footer_modes(12, right_start - 20, theme)
+	status_min_width := 78.0
+	modes := app.footer_modes(12, right_start - 12 - 10 - 6 - status_min_width, theme)
 	modes_end := modes.frame.x + modes.frame.width
 	mut controls := [
 		footer_glass('editor-controls', modes.frame.x, modes.frame.width, theme),
@@ -758,14 +759,15 @@ fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.El
 	status_x := modes_end + 10
 	mut status_width := right_start - status_x - 6
 	$if macos {
-		if app.paged && app.mode != .source && status_width >= 154 && !pane.show_index_activity(root) {
+		if app.paged && app.mode != .source && status_width >= 154 + status_min_width
+			&& !pane.show_index_activity(root) {
 			status_width -= 154
 			controls << app.sheet_buttons(status_x + status_width + 4, theme)
 		}
 	}
-	if status_width >= 78 && pane.show_index_activity(root) {
+	if status_width >= status_min_width && pane.show_index_activity(root) {
 		controls << pane.index_activity(root, ui.rect(status_x, 10, status_width, 31), theme)
-	} else if status_width >= 78 {
+	} else if status_width >= status_min_width {
 		status_frame := ui.rect(status_x, 13, status_width, 22)
 		style := ui.TextStyle{ color: theme.muted_foreground, size: 12, align: .center }
 		$if macos {

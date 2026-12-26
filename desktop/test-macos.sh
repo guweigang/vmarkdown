@@ -209,7 +209,9 @@ for appearance in light dark; do
   VMD_TEST_CASE=footer-modes run_native_test 45 -DesktopAppearance "$appearance" "$read_only_fixture"
 done
 VMD_TEST_CASE=read-only-editor run_native_test 45 -DesktopAppearance light "$read_only_fixture"
-VMD_TEST_READ_ONLY_PAGED=1 VMD_TEST_CASE=read-only-editor run_native_test 45 -DesktopAppearance dark "$read_only_fixture"
+paged_read_only_fixture="$scratch/documents/Paged Read Only.md"
+cp "$read_only_fixture" "$paged_read_only_fixture"
+VMD_TEST_READ_ONLY_PAGED=1 VMD_TEST_CASE=read-only-editor run_native_test 45 -DesktopAppearance dark "$paged_read_only_fixture"
 if [[ "${VMD_TEST_SYSTEM_PINYIN:-}" == 1 ]]; then
   printf '拼音候选测试。\n' > "$dirty_tab_dir/拼音测试.md"
   VMD_TEST_CASE=system-pinyin run_native_test 40 "$dirty_tab_dir/拼音测试.md"

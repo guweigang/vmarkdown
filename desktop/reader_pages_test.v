@@ -8,8 +8,11 @@ fn test_reader_lays_out_viewport_and_prefetches_without_measuring_the_whole_docu
 	for i in 0 .. 240 {
 		source += '## 标题 ${i}\n\nStandalone paragraph with a search needle ${i}.\n\n'
 	}
-	mut app := Desktop{ mode: .preview, source: source }
+	mut app := Desktop{ mode: .edit, source: source }
 	app.update_preview()!
+	assert !app.uses_reader_pages()
+	app.read_only = true
+	assert app.uses_reader_pages()
 	frame := ui.rect(0, 0, 740, 620)
 	initial := app.reader_display_layout(frame)
 	assert app.reader_layout == none

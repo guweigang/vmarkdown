@@ -397,6 +397,7 @@ $if desktop_ui_test ? {
 
 		if os.getenv('VMD_TEST_CASE') == 'inline-code-baseline' {
 			after_native_test(fn () {
+				assert C.vmd_test_click_mode(ui.native_window_handle(), c'preview')
 				mut app := (unsafe { desktop }).current()
 				heading := app.preview.headings.filter(it.label == 'Writing your own app.php')[0] or {
 					panic('Missing code heading')
@@ -408,12 +409,18 @@ $if desktop_ui_test ? {
 		}
 
 		if os.getenv('VMD_TEST_CASE') == 'copy-code' {
-			after_native_test(check_native_copy_code)
+			after_native_test(fn () {
+				assert C.vmd_test_click_mode(ui.native_window_handle(), c'preview')
+				after_native_test(check_native_copy_code)
+			})
 			return
 		}
 
 		if os.getenv('VMD_TEST_CASE') == 'reader-scroll' {
-			after_native_test(check_native_reader_scroll)
+			after_native_test(fn () {
+				assert C.vmd_test_click_mode(ui.native_window_handle(), c'preview')
+				after_native_test(check_native_reader_scroll)
+			})
 			return
 		}
 		if os.getenv('VMD_TEST_CASE') in ['heading-tab', 'indented-code'] {
@@ -2853,15 +2860,23 @@ $if desktop_ui_test ? {
 
 	fn check_native_edit_chrome() {
 		handle := ui.native_window_handle()
+		C.vmd_test_document_width(handle, 1040)
+		after_native_test(begin_native_edit_chrome)
+	}
+
+	fn begin_native_edit_chrome() {
 		mut app := (unsafe { desktop }).current()
+		assert app.editing_surface()
 		assert ui.text('status') == app.footer_status()
 		app.set_source_caret('# Heading'.len)
-		assert C.vmd_test_click_mode(handle, c'edit')
+		app.prepare_visual_editor()
+		ui.refresh()
 		after_native_test(fn () {
 			window := unsafe { desktop }
-			app := window.current()
+			mut app := window.current()
 			id := app.visual_id()
 			editor := native_text_view(id) or { panic('missing heading editor') }
+			app.restore_visual_selection()
 			assert C.vmd_test_insert_text(ui.native_window_handle(), editor, c'字')
 			assert app.visual_text() == 'Heading字'
 			assert app.source_caret() == '# Heading字'.len
@@ -3167,10 +3182,12 @@ $if desktop_ui_test ? {
 		window := unsafe { desktop }
 		app := window.current()
 		handle := ui.native_window_handle()
-		assert !window.search.visible && app.mode == .edit && app.title() == '光缆.md'
+		assert !window.search.visible && app.reading_surface() && app.title() == '光缆.md'
 		range := app.search_highlight or { panic('missing Read semantic highlight') }
 		assert app.preview.doc.text[range.start..range.end] == semantic_original
 		assert_native_semantic_paint()
+		assert C.vmd_test_click_mode(handle, c'edit')
+		assert app.editing_surface()
 		assert C.vmd_test_click_mode(handle, c'source')
 		after_native_test(fn () {
 			handle := ui.native_window_handle()

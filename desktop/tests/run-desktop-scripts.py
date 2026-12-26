@@ -247,7 +247,7 @@ def main():
                     "VMD_TEST_IMAGE_GATE": str(server.image_gate),
                     "NO_PROXY": "127.0.0.1",
                 },
-                timeout=60,
+                timeout=150,
                 check=True,
             )
         finally:

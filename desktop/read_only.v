@@ -1,5 +1,6 @@
 module main
 
+import math
 import ui
 
 fn (app &Desktop) editing_surface() bool {
@@ -18,6 +19,15 @@ fn (mut window DesktopWindow) toggle_read_only() {
 	selection := app.rendered_selection()
 	app.remember_passage()
 	app.capture_view()
+	was_paginated := app.uses_reader_pages()
+	frame := app.content_frame(ui.bounds())
+	// Preserve the visible line when changing between full and windowed layout.
+	anchor := if app.mode == .edit && !app.paged && app.preview_y > 0 {
+		reader_top_line(app.reader_display_layout(frame), app.preview_y)
+	} else {
+		none
+	}
+	previous_y := app.preview_y
 	app.read_only = !app.read_only
 	app.object_drag = none
 	app.table_menu = none
@@ -42,6 +52,21 @@ fn (mut window DesktopWindow) toggle_read_only() {
 			app.activate_selected_block()
 		}
 		app.mode_focus_pending = app.editor_selection
+	}
+	is_paginated := app.uses_reader_pages()
+	if is_paginated != was_paginated {
+		app.reader_scroll = none
+		if is_paginated {
+			app.reader_layout = none
+			app.blank_reader_layout = none
+		}
+		if previous := anchor {
+			at := previous.rendered_start
+			layout := app.reader_layout_for_range(frame, ui.TextViewRange{ start: at, end: at })
+			if line := layout.range_rect(at, at) {
+				app.preview_y = math.max(0, line.y + previous_y - previous.frame.y)
+			}
+		}
 	}
 	window.install_menus()
 	ui.refresh()
