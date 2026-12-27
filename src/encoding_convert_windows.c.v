@@ -8,9 +8,9 @@ const windows_cp_gb18030 = u32(54936)
 const windows_mb_err_invalid_chars = u32(0x00000008)
 const windows_wc_err_invalid_chars = u32(0x00000080)
 
-fn C.MultiByteToWideChar(codepage u32, flags u32, src &u8, src_len int, dst &u8, dst_len int) int
+fn C.MultiByteToWideChar(codepage u32, flags u32, src &u8, src_len i32, dst &u8, dst_len i32) i32
 
-fn C.WideCharToMultiByte(codepage u32, flags u32, src &u8, src_len int, dst &u8, dst_len int, default_char &u8, used_default_char &int) int
+fn C.WideCharToMultiByte(codepage u32, flags u32, src &u8, src_len i32, dst &u8, dst_len i32, default_char &u8, used_default_char &bool) i32
 
 fn decode_text_encoding(bytes []u8, encoding MarkdownEncoding) !string {
 	return match encoding {
