@@ -184,6 +184,25 @@ Use **Appearance** to choose Light, Dark, or Follow System. Use **Language**
 to choose English, Simplified Chinese, or Follow System. Both choices default
 to Follow System and are remembered between launches.
 
+## Export to Microsoft Word on macOS
+
+Choose **File → Export Word Document…** or search for **DOCX** with ⇧⌘P.
+Review the compatibility notes, then save a separate editable copy. The
+export uses the current Markdown text including unsaved edits. It leaves
+the Markdown file, review history and save state alone.
+
+Keep PNG and JPEG files inside the document's directory or a subfolder.
+Remote, missing and out-of-folder images get visible placeholders. Tables
+carry their current values, merged cells and repeated headers. Word keeps
+left/right wrapping when the next paragraph and page width allow it.
+Captioned pictures use a Word frame so the caption follows the picture.
+
+Allow Word to update fields when opening a trusted export. Select **Update
+entire table** to refresh the outline and lists of figures and tables. After
+editing, select all and use **Update Field** to refresh references. Section
+headers, footers, page numbers and explicit breaks are exported. Word can
+reflow text. Use PDF for fixed pages. See [DOCX layout](DOCX_FIDELITY.md).
+
 ## Page layout, printing and PDF on macOS
 
 Choose **View → Page View** (⌘4) or click **Pages** in the footer to
