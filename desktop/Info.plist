@@ -5,7 +5,7 @@
 <key>CFBundleIdentifier</key><string>app.markdocx.desktop</string>
 <key>CFBundleName</key><string>MarkDocX</string>
 <key>CFBundleDisplayName</key><string>MarkDocX</string>
-<key>CFBundleIconFile</key><string>VMD.icns</string>
+<key>CFBundleIconFile</key><string>MarkDocX.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

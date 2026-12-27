@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to vmarkdown are documented here. The project follows
+Changes to MarkDocX and the `vmarkdown` engine are documented here. The project follows
 [Semantic Versioning](https://semver.org/); before `1.0.0`, minor releases may
 still refine public APIs with migration notes in this file.
 
@@ -8,6 +8,7 @@ still refine public APIs with migration notes in this file.
 
 ### Desktop
 
+- Use the new MarkDocX icon on macOS and Windows and in the About window.
 - Switch between continuous and paged editing in the main window. Set paper size,
   margins, headers, footers, and page numbering, and export PDF with document links
   and bookmarks.

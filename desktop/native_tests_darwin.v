@@ -1256,7 +1256,7 @@ $if desktop_ui_test ? {
 		}
 		mut window := unsafe { desktop }
 		mut app := window.current()
-		os.cp(os.join_path(@VMODROOT,'assets','vmarkdown_logo.png'),os.join_path(os.dir(app.path),'sheet.png')) or { panic(err) }
+		os.cp(os.join_path(@VMODROOT,'assets','markdocx.png'),os.join_path(os.dir(app.path),'sheet.png')) or { panic(err) }
 		app.switch_mode(.edit)
 		fixture := 'First\n\n'+page_break_marker+'\n\nTail 中文\n\n| Name | Qty |\n| --- | --- |\n| tea | 3 |\n\n![sheet](sheet.png)\n'
 		at := fixture.index('Tail') or { panic('tail') }
@@ -1434,7 +1434,7 @@ $if desktop_ui_test ? {
 		window.directory.shown = false
 		C.vmd_test_document_size(ui.native_window_handle(), 1060, 790)
 		assert !os.exists(os.join_path(os.dir(app.path), "cat.png"))
-		os.cp(os.join_path(@VMODROOT, 'assets', 'vmarkdown_logo.png'), os.join_path(os.dir(app.path), 'cat.png')) or { panic(err) }
+		os.cp(os.join_path(@VMODROOT, 'assets', 'markdocx.png'), os.join_path(os.dir(app.path), 'cat.png')) or { panic(err) }
 		app.switch_mode(.edit)
 		fixture := 'Keep \$x\$.\n\n![cat](cat.png)\n\n~~~v\nprintln(0)\n~~~\n\n| A | B |\n| --- | --- |\n| x | y |\n'
 		app.install_object_source(fixture, 0) or { panic(err) }

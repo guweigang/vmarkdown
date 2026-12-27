@@ -7,7 +7,7 @@ import ui
 import vmarkdown
 
 const about_changelog = $embed_file('../CHANGELOG.md').to_string()
-const about_logo_name = 'vmarkdown_logo.png'
+const about_logo_name = 'markdocx.png'
 
 fn about_release_date(chinese bool) string {
 	heading := '## [${vmarkdown.version}] - '

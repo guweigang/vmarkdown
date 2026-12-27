@@ -73,7 +73,7 @@ cp desktop/highlight/tokens.js "$highlight_resources/"
 bash desktop/stage-macos-scripts.sh "$compiler" "$app_path" "$resources_tmp/scripts"
 bash desktop/stage-macos-semantic.sh "$compiler" "$app_path" "$resources_tmp/semantic"
 
-cp assets/VMD.icns assets/vmarkdown_logo.png "$app_path/Contents/Resources/"
+cp assets/MarkDocX.icns assets/markdocx.png "$app_path/Contents/Resources/"
 bash desktop/stage-macos-rg.sh "$app_path/Contents/MacOS" "$app_path/Contents/Resources/ripgrep"
 cp desktop/Info.plist "$app_path/Contents/Info.plist"
 version="$(sed -nE "s/^[[:space:]]*version:[[:space:]]*'([^']+)'.*/\1/p" v.mod)"

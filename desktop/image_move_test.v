@@ -37,7 +37,7 @@ $if macos {
 
 	fn test_wrapped_figure_exports_on_its_new_page_with_a_pdf_link() ! {
 		path := os.join_path(@VMODROOT, 'desktop', 'tests', 'purchase-report-wrap.md')
-		image := os.join_path(@VMODROOT, 'assets', 'vmarkdown_logo.png')
+		image := os.join_path(@VMODROOT, 'assets', 'markdocx.png')
 		source := (os.read_file(path)!).replace('包装.png', image).replace('存档.png', image)
 		picture := (local_objects(source)!)[0]
 		at := source.index('续页验收说明') or { return error('missing anchor') }

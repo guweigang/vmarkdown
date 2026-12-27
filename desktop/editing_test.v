@@ -108,9 +108,9 @@ fn test_local_object_protection_and_crlf() ! {
 
 $if macos {
 	fn test_drop_image_reference() ! {
-		path := os.join_path(@VMODROOT, 'assets', 'vmarkdown_logo.png')
+		path := os.join_path(@VMODROOT, 'assets', 'markdocx.png')
 		ref := dropped_image(path, os.join_path(os.dir(path), 'doc.md')) or { panic('missing fixture') }
-		assert build_preview(ref)!.image_urls == ['vmarkdown_logo.png']
+		assert build_preview(ref)!.image_urls == ['markdocx.png']
 		absolute := dropped_image(path, '') or { panic('missing absolute reference') }
 		assert build_preview(absolute)!.image_urls == [path]
 		assert dropped_image(os.join_path(@VMODROOT, 'README.md'), '') == none

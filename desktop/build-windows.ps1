@@ -128,9 +128,9 @@ try {
         return
     }
 
-    Copy-Item assets/VMD.ico "$scratch/VMD.ico"
+    Copy-Item assets/MarkDocX.ico "$scratch/MarkDocX.ico"
     @"
-1 ICON "VMD.ico"
+1 ICON "MarkDocX.ico"
 1 VERSIONINFO
 FILEVERSION $versionNumbers
 PRODUCTVERSION $versionNumbers
@@ -224,7 +224,7 @@ END
     if ($LASTEXITCODE -ne 0) { throw 'Could not extract Mermaid assets.' }
     Copy-Item "$scratch/mermaid/package/dist/mermaid.min.js", "$scratch/mermaid/package/LICENSE",
         desktop/mermaid/index.html, desktop/mermaid/render.js -Destination "$stage/mermaid"
-    Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, CHANGELOG.md, assets/vmarkdown_logo.png -Destination $stage
+    Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, CHANGELOG.md, assets/markdocx.png -Destination $stage
     @"
 MarkDocX $version for Windows x64
 
