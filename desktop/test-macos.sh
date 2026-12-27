@@ -317,6 +317,8 @@ cat > "$formula_fixture" <<'MARKDOWN'
 | --- | --- | --- |
 | Tea | 1200 | 0 |
 MARKDOWN
+VMD_TEST_PLUGINS="$scratch/studio-navigation-plugins" VMD_TEST_CASE=studio-navigation run_native_test 60 "$formula_fixture"
+VMD_TEST_PLUGINS="$scratch/studio-editing-plugins" VMD_TEST_CASE=studio-editing run_native_test 45 "$formula_fixture"
 VMD_TEST_PLUGINS="$scratch/formula-plugins" VMD_TEST_CASE=grid-formula-plugin run_native_test 60 "$formula_fixture"
 style_fixture="$scratch/documents/Styles.md"
 printf 'Keep x.\n' > "$style_fixture"

@@ -1308,3 +1308,95 @@ static bool vmd_test_table_context_choice(void *handle, double x, double y, cons
         x, y, [hits componentsJoinedByString:@" / "].UTF8String, choice, disabled, absent);
     return matched;
 }
+
+#import "../studio_display_darwin.h"
+static bool vmd_test_code_layout(bool wrapped, bool expectFold) {
+    NSTextView *editor = VMDHover.editor;
+    NSString *text = editor.string;
+    NSRange header = [text rangeOfString:@"// markdocx-plugin:"];
+    NSRange type = [text rangeOfString:@"type LinkQuery"];
+    NSRange start = [text rangeOfString:@"function run"];
+    NSRange end = [text rangeOfString:@"}" options:NSBackwardsSearch];
+    if (!editor || header.location==NSNotFound || type.location==NSNotFound || start.location==NSNotFound) return false;
+    CGFloat (^y)(NSRange) = ^CGFloat(NSRange r) {
+        return NSMinY([editor firstRectForCharacterRange:NSMakeRange(r.location,1) actualRange:NULL]);
+    };
+    NSView *inside = vmd_test_view(editor.window.contentView,@"plugin-studio-editor:component:line:5");
+    BOOL closed = inside.hidden;
+    CGFloat head = y(header)-y(type), block = y(start)-y(end);
+    NSInteger line = header.location ? 4 : 3;
+    BOOL aligned = vmd_test_studio_location_aligned(editor.window,type.location,line);
+    fprintf(stderr,"wrap=%d folded=%d header=%.1f block=%.1f aligned=%d\n",wrapped,closed,head,block,aligned);
+    return aligned && closed == expectFold && ((head>50)==wrapped) && (!closed || (block>0 && block<48));
+}
+static int vmd_test_hover_ticket;
+static bool vmd_test_code_hover_interrupted(void) {
+    return !VMDHover.editor.window.isKeyWindow || VMDHover.ticket != vmd_test_hover_ticket;
+}
+static bool vmd_test_code_hover(bool verify) {
+    if (verify) {
+        NSTextField *label = VMDTip.contentView.subviews.firstObject;
+        fprintf(stderr,"hover key=%d visible=%d ticket=%d/%d at=%d info=%s\n",
+            VMDHover.editor.window.isKeyWindow, VMDTip.isVisible,vmd_test_hover_ticket,VMDHover.ticket,
+            VMDHover.position, label.stringValue.UTF8String ?: "");
+        return VMDTip.isVisible && [label.stringValue containsString:@"AstContext"];
+    }
+    NSTextView *editor = VMDHover.editor;
+    NSRange name = [editor.string rangeOfString:@"context:"];
+    if (name.location==NSNotFound) return false;
+    NSRect rect = [editor firstRectForCharacterRange:NSMakeRange(name.location+2,1) actualRange:NULL];
+    NSPoint p = [editor.window convertPointFromScreen:NSMakePoint(NSMidX(rect),NSMidY(rect))];
+    [NSApp sendEvent:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:p modifierFlags:0
+        timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:editor.window.windowNumber
+        context:nil eventNumber:0 clickCount:0 pressure:0]];
+    vmd_test_hover_ticket = VMDHover.ticket;
+    fprintf(stderr,"hover start key=%d name=%lu pos=%d ticket=%d\n",editor.window.isKeyWindow,name.location,VMDHover.position,vmd_test_hover_ticket);
+    return VMDHover.position >= name.location && VMDHover.position < NSMaxRange(name);
+}
+
+static bool vmd_test_code_brackets(void) {
+    NSTextView *editor = VMDHover.editor;
+    NSUInteger first = NSMaxRange([editor.string rangeOfString:@"function run"]);
+    NSUInteger last = [editor.string rangeOfString:@"): MarkDocX.Result"].location;
+    if (first >= editor.string.length || last >= editor.string.length) return false;
+    NSColor *left = [editor.textStorage attribute:NSBackgroundColorAttributeName atIndex:first effectiveRange:NULL];
+    NSColor *right = [editor.textStorage attribute:NSBackgroundColorAttributeName atIndex:last effectiveRange:NULL];
+    NSColor *body = [editor.textStorage attribute:NSBackgroundColorAttributeName atIndex:first+1 effectiveRange:NULL];
+    return left && [left isEqual:right] && ![left isEqual:body];
+}
+
+static bool vmd_test_studio_symbol(const char *needle, int offset, bool click) {
+    NSTextView *editor = VMDHover.editor;
+    NSRange name = [editor.string rangeOfString:[NSString stringWithUTF8String:needle] options:NSBackwardsSearch];
+    if (name.location==NSNotFound || offset < 0 || offset > name.length) return false;
+    NSRange point = NSMakeRange(name.location+offset,0);
+    [editor scrollRangeToVisible:name];
+    if (!click) { editor.selectedRange = point; return true; }
+    NSRect rect = [editor firstRectForCharacterRange:NSMakeRange(point.location,1) actualRange:NULL];
+    NSPoint p = [editor.window convertPointFromScreen:NSMakePoint(NSMidX(rect),NSMidY(rect))];
+    for (NSNumber *type in @[@(NSEventTypeLeftMouseDown),@(NSEventTypeLeftMouseUp)]) {
+        [NSApp sendEvent:[NSEvent mouseEventWithType:type.integerValue location:p
+            modifierFlags:NSEventModifierFlagCommand timestamp:NSProcessInfo.processInfo.systemUptime
+            windowNumber:editor.window.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1]];
+    }
+    return true;
+}
+static bool vmd_test_studio_hint(const char *expected, const char *active) {
+    // Diagnostics can finish between the V worker check and the retry timer.
+    // Wait only for this request, never for a different caret or another tab.
+    int ticket = VMDHover.navigation;
+    NSTimeInterval limit = NSProcessInfo.processInfo.systemUptime + 5;
+    while (*expected && !VMDTip.isVisible && vmd_code_current(ticket) &&
+           NSProcessInfo.processInfo.systemUptime < limit)
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.03]];
+    NSTextField *label = VMDTip.contentView.subviews.firstObject;
+    fprintf(stderr,"Studio hint key=%d kind=%d caret=%lu target=%d visible=%d text=%s\n",
+        VMDHover.editor.window.isKeyWindow,VMDHover.kind,VMDHover.editor.selectedRange.location,
+        VMDHover.target,VMDTip.isVisible,label.stringValue.UTF8String ?: "");
+    if (!*expected) return !VMDTip.isVisible;
+    if (!VMDTip.isVisible || ![label.stringValue containsString:[NSString stringWithUTF8String:expected]]) return false;
+    if (!*active) return true;
+    NSRange range = [label.stringValue rangeOfString:[NSString stringWithUTF8String:active]];
+    return range.location != NSNotFound && [label.attributedStringValue
+        attribute:NSBackgroundColorAttributeName atIndex:range.location effectiveRange:NULL] != nil;
+}

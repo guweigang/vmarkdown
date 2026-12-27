@@ -9,6 +9,11 @@ import ui
 const plugin_language_delay = u64(170_000_000)
 
 struct PluginLanguageRequest {
+	navigation int
+	definition bool
+	signature bool
+	explicit_help bool
+	hover int
 	inspect bool
 	format bool
 	javascript bool
@@ -139,13 +144,14 @@ fn plugin_language_worker() {
 					}
 					continue
 				}
-				if process == unsafe { nil } {
+				cold := process == unsafe { nil }
+				if cold {
 					process = start_plugin_language_process() or {
 						deliver_plugin_language(PluginLanguageReply{ request: request, error: err.msg() })
 						continue
 					}
 				}
-				result := read_plugin_language(mut process, request) or {
+				result := read_plugin_language(mut process, request, cold) or {
 					close_plugin_language_process(mut process)
 					process = unsafe { nil }
 					deliver_plugin_language(PluginLanguageReply{ request: request, error: err.msg() })
@@ -185,11 +191,12 @@ fn close_plugin_language_process(mut process os.Process) {
 	process.close()
 }
 
-fn read_plugin_language(mut process os.Process, request PluginLanguageRequest) !PluginLanguageResult {
+fn read_plugin_language(mut process os.Process, request PluginLanguageRequest, cold bool) !PluginLanguageResult {
 	process.stdin_write(json2.encode(request) + '\n')
 	mut response := ''
 	start := time.sys_mono_now()
-	for time.sys_mono_now() - start < u64(8 * time.second) {
+	budget := if cold { 32 * time.second } else { 8 * time.second }
+	for time.sys_mono_now() - start < u64(budget) {
 		response += process.stdout_read()
 		if response.contains('\n') {
 			reply := json2.decode[DesktopScriptResponse](response.all_before('\n'))!
@@ -212,6 +219,26 @@ fn receive_plugin_language(_ voidptr) {
 	mut window := unsafe { desktop }
 	mut language := &window.plugin_language
 	language.running = false
+	if reply.request.navigation > 0 {
+		window.finish_navigation(reply)
+		if language.pending && !language.timer { flush_plugin_language(unsafe { nil }) }
+		return
+	}
+	if reply.request.hover > 0 {
+		if reply.request.revision == language.revision && window.plugin_studio.open && studio_is_key()
+			&& !visual_has_marked_text() && language.completions.len == 0 && reply.error == '' {
+			mut tip := reply.result.info
+			for item in reply.result.diagnostics {
+				if reply.request.caret >= item.start && reply.request.caret < item.start + item.length {
+					tip = ('TS${item.code}  ' + item.message + '\n' + tip).trim_space()
+					break
+				}
+			}
+			if tip != '' { C.vmd_code_tip(reply.request.hover, tip.str) }
+		}
+		if language.pending && !language.timer { flush_plugin_language(unsafe { nil }) }
+		return
+	}
 	if window.plugin_studio.open && reply.request.revision == language.revision {
 		language.error = reply.error
 		if reply.request.format && reply.error == '' {
@@ -422,4 +449,29 @@ fn (mut window DesktopWindow) finish_plugin_format(reply PluginLanguageReply) {
 		window.reveal_plugin_range(result.position, result.length)
 	}
 	window.queue_plugin_language(false)
+}
+
+// Hover shares the serial helper. It never invalidates a pending completion,
+// format or diagnostic request, nor does it move the selection.
+fn studio_hover(position int, ticket int) bool {
+	mut window := unsafe { desktop }
+	mut language := &window.plugin_language
+	studio := window.plugin_studio
+	if !studio.open || !studio_is_key() || window.script_busy || visual_has_marked_text()
+		|| language.completions.len > 0 || studio.text.len > 128 * 1024 { return true }
+	if language.pending || language.running { return false }
+	if !language.started {
+		language.started = true
+		spawn plugin_language_worker()
+	}
+	language.running = true
+	plugin_language_delivery.requests <- PluginLanguageRequest{
+		inspect: true
+		hover: ticket
+		javascript: studio.path.ends_with('.js')
+		script: studio.text
+		caret: position
+		revision: language.revision
+	}
+	return true
 }

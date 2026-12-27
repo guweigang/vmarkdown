@@ -48,3 +48,27 @@ fn test_studio_partial_script_has_no_command() {
 		assert studio.selected_command([]DesktopPluginCommand{}) == none
 	}
 }
+
+fn test_studio_brackets_skip_literals_and_match_in_rune_offsets() {
+	$if macos {
+		source := '🙂([{"ignored": ")"}]) // {}'
+		for pair in [[1, 20], [2, 19], [3, 18]] {
+			for pos in pair {
+				config := ui.CodeEditorConfig{
+					text: source
+					selection: ui.TextSelection{pos,pos}
+					language: .typescript
+				}
+				assert studio_brackets(config,false).map(it.start) == pair
+			}
+		}
+		for invalid in ['// ()','"()"','/* () */','([)]'] {
+			caret := invalid.index('(') or { panic('missing bracket') }
+			assert studio_brackets(ui.CodeEditorConfig{
+				text: invalid
+				selection: ui.TextSelection{caret,caret}
+				language: .javascript
+			},true).len == 0
+		}
+	}
+}

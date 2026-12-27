@@ -1,4 +1,5 @@
 #pragma once
+#import "studio_display_darwin.h"
 #import <AppKit/AppKit.h>
 
 // Each tab owns its view tree, including TextKit's undo manager. Only the
@@ -21,8 +22,8 @@ static void (*VMDStudioEvent)(int);
     return NO; // Hide the session. Closing individual tabs discards their buffers.
 }
 - (void)windowDidBecomeKey:(NSNotification *)note { VMDStudioEvent(1); }
-- (void)windowDidResignKey:(NSNotification *)note { VMDStudioEvent(1); }
-- (void)windowDidResize:(NSNotification *)note { VMDStudioEvent(2); }
+- (void)windowDidResignKey:(NSNotification *)note { [VMDHover dismiss]; VMDStudioEvent(1); }
+- (void)windowDidResize:(NSNotification *)note { [VMDHover dismiss]; VMDStudioEvent(2); }
 @end
 
 static void *vmd_studio_window(void) { return VMDStudio; }
@@ -53,6 +54,7 @@ static void vmd_studio_select(int number) {
         VMDStudioRoots[@(number)] = root;
     }
     if (VMDStudio.contentView != root) {
+        vmd_code_watch(nil);
         [VMDStudio makeFirstResponder:nil];
         VMDStudio.contentView = root;
     }
@@ -64,6 +66,6 @@ static void vmd_studio_title(const char *title, bool dirty) {
     VMDStudio.documentEdited = dirty;
 }
 static void vmd_studio_return(void *mainWindow, bool hide) {
-    if (hide) [VMDStudio orderOut:nil];
+    if (hide) { vmd_code_watch(nil); [VMDStudio orderOut:nil]; }
     [(NSWindow *)mainWindow makeKeyAndOrderFront:nil];
 }

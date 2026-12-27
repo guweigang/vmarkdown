@@ -15,7 +15,7 @@ import zlib
 def run_helper(helper, script, payload, mode="plugin", command="test", typescript=False, automation=False, parameters=()):
     request = json.dumps({"script": script, "input": json.dumps(payload), "command": command, "typescript": typescript, "automation": automation, "parameters": parameters})
     run = subprocess.run(
-        [helper, mode], input=request + "\n", capture_output=True, check=True, text=True, timeout=8
+        [helper, mode], input=request + "\n", capture_output=True, check=True, text=True, timeout=22 if typescript else 8
     )
     return json.loads(run.stdout)
 
@@ -141,10 +141,31 @@ def check_language_service(helper):
     wire += "\n" + json.dumps(dict(script=good, inspect=True, caret=offset))
     example = (Path(__file__).resolve().parents[2] / "examples/plugins/文档宏.ts").read_text()
     wire += "\n" + json.dumps(dict(script=example, caret=-1))
+    # Signature spans and definition offsets are UTF-16, even across emoji.
+    calc = '// 采购🙂\nfunction calc(label: string, rate: number) {}\ncalc("a,b", Math.round(2))'
+    def offset16(text, term):
+        return len(text[:text.rindex(term) + len(term)].encode("utf-16-le")) // 2
+    for text, term, kind in [
+        (example, 'doc.find(', 'signature'), (example, 'doc.fi', 'definition'),
+        (calc, '"a,b", ', 'signature'), (calc, 'Math.round(', 'signature'),
+        (calc, 'cal', 'definition'), (calc, 'Math.rou', 'definition'),
+        (calc, '))', 'signature'), (calc, '采购', 'definition'),
+    ]:
+        wire += "\n" + json.dumps(dict(script=text, caret=offset16(text, term), **{kind: True}))
     process = subprocess.run([helper, "language"], input=wire + "\n", check=True,
-                             text=True, capture_output=True, timeout=12)
+                             text=True, capture_output=True, timeout=40)
     replies = [json.loads(line) for line in process.stdout.splitlines()]
-    assert len(replies) == 8 and all(not item["error"] for item in replies), replies
+    assert len(replies) == 16 and all(not item["error"] for item in replies), replies
+    macro, sdk, outer, nested, local, library, outside, comment = [
+        json.loads(item["result"]) for item in replies[8:]]
+    for result, active in [(macro, "needle: string"), (outer, "rate: number"), (nested, "x: number")]:
+        start = result["position"] * 2
+        assert result["info"].encode("utf-16-le")[start:start+2*result["length"]].decode("utf-16-le") == active, result
+    assert sdk["info"].startswith("markdocx.d.ts:") and "find(" in sdk["info"], sdk
+    assert library["info"].startswith("lib.es5.d.ts:"), library
+    assert local == {"position": offset16(calc, "function "), "length": 4}, local
+    assert not outside and not comment, (outside, comment)
+    print("PASS: Nested signature parameters, UTF-16 definition offsets, SDK and standard library declarations.")
     first, second, third, fourth = (json.loads(item["result"]) for item in replies[:4])
     assert "count: number" in json.loads(replies[6]["result"])["info"], replies[6]
     assert not json.loads(replies[7]["result"])["diagnostics"], replies[7]
@@ -247,7 +268,7 @@ def main():
                     "VMD_TEST_IMAGE_GATE": str(server.image_gate),
                     "NO_PROXY": "127.0.0.1",
                 },
-                timeout=150,
+                timeout=300,
                 check=True,
             )
         finally:

@@ -18,7 +18,7 @@ fn compile_plugin_typescript(source string) !CompiledPlugin {
 	compiler.configure_engine_limits(
 		memory_limit_bytes:      192 * 1024 * 1024
 		max_stack_size_bytes:    4 * 1024 * 1024
-		default_turn_timeout_ms: 5000
+		default_turn_timeout_ms: 15000
 	)
 	compile := fn [source] (ctx &vjsx.Context) !vjsx.Value {
 		engine := ctx.eval_runtime_file('thirdparty/typescript/lib/typescript.js')!

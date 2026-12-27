@@ -29,7 +29,12 @@ fn (window &DesktopWindow) plugin_editor_menus() []ui.Menu {
 			items: [
 				ui.MenuItem{ id: 'plugin-studio:debug', title: tr(.macro_debug), enabled: window.plugin_studio.is_macro() },
 				ui.MenuItem{ id: 'plugin-studio:run', title: tr(.plugin_studio_run), shortcut: 'cmd+return' },
+				ui.MenuItem{ id: 'plugin-studio:wrap', title: tr(.studio_wrap), shortcut: 'alt+z', checked: window.studio_wrap },
+				ui.MenuItem{ id: 'plugin-studio:expand', title: tr(.studio_expand) },
 				ui.MenuItem{ id: 'plugin-studio:format', title: tr(.studio_format), shortcut: 'alt+shift+f' },
+				ui.MenuItem{ id: 'plugin-studio:signature', title: tr(.studio_signature), shortcut: 'cmd+alt+p' },
+				ui.MenuItem{ id: 'plugin-studio:definition', title: tr(.studio_definition), shortcut: 'cmd+ctrl+j' },
+				ui.MenuItem{ id: 'plugin-studio:back', title: tr(.studio_back), shortcut: 'cmd+ctrl+b' },
 				ui.MenuItem{ id: 'plugin-studio:inspect', title: tr(.studio_info), shortcut: 'cmd+ctrl+i' },
 				ui.MenuItem{ id: 'plugin-studio:panel', title: tr(.studio_panel), shortcut: 'cmd+alt+0' },
 				ui.MenuItem{ id: 'plugin-studio:comment', title: tr(.studio_comment), shortcut: 'cmd+/' },
@@ -175,6 +180,12 @@ fn update_plugin_position(_ voidptr) {
 	caret := ui.text_area_caret(id)
 	if caret != studio.caret {
 		studio.caret = caret
+		if ui.text_area_selection_length(id) == 0 && caret > 0 && !window.script_busy
+			&& studio.text.len <= 128 * 1024 && studio.text.contains('(') {
+			C.vmd_code_navigation(1, caret)
+		} else {
+			C.vmd_code_cancel()
+		}
 		window.plugin_language.info = ''
 		ui.request_refresh()
 	}

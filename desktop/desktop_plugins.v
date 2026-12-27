@@ -402,6 +402,13 @@ fn (mut app Desktop) navigate_heading_fragment(fragment string) {
 	}
 }
 
+struct StudioReturnPoint {
+	location int
+	length int
+	x f64
+	y f64
+}
+
 struct DesktopPluginStudio {
 mut:
 	number int
@@ -410,6 +417,8 @@ mut:
 	target string
 	target_source string
 	panel_hidden bool
+	folds map[int]int
+	returns []StudioReturnPoint
 	search ui.CodeSearchState
 	caret int = -1
 	selection_pending bool

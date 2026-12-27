@@ -260,6 +260,14 @@ $if desktop_ui_test ? {
 			after_native_test(check_restored_draft_session)
 			return
 		}
+		if os.getenv('VMD_TEST_CASE') == 'studio-navigation' {
+			after_native_test(fn () { test_navigation_step(0) })
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'studio-editing' {
+			after_native_test(check_studio_display)
+			return
+		}
 		if os.getenv('VMD_TEST_CASE') == 'grid-formula-plugin' {
 			after_native_test(check_formula_studio)
 			return

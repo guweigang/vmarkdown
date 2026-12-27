@@ -49,6 +49,7 @@ mut:
 	plugin_studio         DesktopPluginStudio
 	studio_parked []DesktopPluginStudio
 	studio_serial int
+	studio_wrap bool = true
 	plugin_language       PluginLanguageState
 	grid_running bool
 	grid_pending []GridCalculationJob

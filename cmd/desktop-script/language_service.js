@@ -63,6 +63,36 @@
                 });
         }
 
+        if (request.definition) {
+            const defs = service.getDefinitionAtPosition(file, request.caret) || [];
+            const target = defs.find(d => d.fileName === file) || defs[0];
+            if (!target) return '{}';
+            const { start, length } = target.textSpan;
+            if (target.fileName === file) return JSON.stringify({ position: start, length });
+            const library = files[target.fileName];
+            if (!library) return '{}';
+            const line = library.slice(0, start).split('\n').length;
+            const declaration = library.split('\n')[line - 1].trim().slice(0, 600);
+            return JSON.stringify({ info: target.fileName.slice(1) + ':' + line + '\n' + declaration });
+        }
+        if (request.signature) {
+            const help = service.getSignatureHelpItems(file, request.caret, {
+                triggerReason: { kind: 'invoked' }
+            });
+            if (!help) return '{}';
+            const item = help.items[help.selectedItemIndex];
+            const show = ts.displayPartsToString;
+            const index = item.isVariadic ? Math.min(help.argumentIndex, item.parameters.length - 1)
+                : help.argumentIndex;
+            const parts = item.parameters.map(p => show(p.displayParts));
+            const sep = show(item.separatorDisplayParts);
+            const prefix = show(item.prefixDisplayParts);
+            const active = item.parameters[index];
+            const position = prefix.length + parts.slice(0, index).join(sep).length + (index > 0 ? sep.length : 0);
+            const info = [prefix + parts.join(sep) + show(item.suffixDisplayParts),
+                show(active?.documentation) || show(item.documentation)].filter(Boolean).join('\n').slice(0, 1600);
+            return JSON.stringify({ info, position, length: parts[index]?.length || 0 });
+        }
         if (request.inspect) {
             const symbol = service.getQuickInfoAtPosition(file, request.caret);
             const info = symbol ? [symbol.displayParts, symbol.documentation]

@@ -42,12 +42,17 @@ fn run_language_service() ! {
 		global.set('__vmd_type_libraries', libraries)
 		return ctx.js_eval(plugin_language_source.to_string(), 'markdocx-language.js', vjsx.type_global)
 	}
-	initial := session.run_turn(vjsx.RuntimeSessionTurnOptions{ kind: 'language-init' }, initialize)!
+	// Cold start loads the bundled compiler and builds its first type graph.
+	// Keep steady-state requests and actual plugin execution on their own budgets.
+	initial := session.run_turn(vjsx.RuntimeSessionTurnOptions{ kind: 'language-init', timeout_ms: 15000 }, initialize)!
 	initial.free()
+	mut cold := true
 	for {
 		line := os.get_raw_line()
 		if line == '' { break }
-		reply := handle_language_request(mut session, line) or {
+		timeout := if cold { u64(15000) } else { u64(0) }
+		cold = false
+		reply := handle_language_request(mut session, line, timeout) or {
 			println(json2.encode(ScriptResponse{ error: err.msg().limit(1000) }))
 			continue
 		}
@@ -55,7 +60,7 @@ fn run_language_service() ! {
 	}
 }
 
-fn handle_language_request(mut session vjsx.RuntimeSession, line string) !string {
+fn handle_language_request(mut session vjsx.RuntimeSession, line string, timeout u64) !string {
 	request := json2.decode[LanguageRequest](line)!
 	if request.script.len > 128 * 1024 {
 		return error('Plugin source exceeds 128 KiB.')
@@ -66,7 +71,7 @@ fn handle_language_request(mut session vjsx.RuntimeSession, line string) !string
 		global.set('__vmd_language_input', line)
 		return ctx.eval('__vmd_language_request(JSON.parse(__vmd_language_input))')
 	}
-	result := session.run_turn(vjsx.RuntimeSessionTurnOptions{ kind: 'language-request' }, evaluate)!
+	result := session.run_turn(vjsx.RuntimeSessionTurnOptions{ kind: 'language-request', timeout_ms: timeout }, evaluate)!
 	defer { result.free() }
 	return result.to_string()
 }

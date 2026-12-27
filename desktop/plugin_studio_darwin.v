@@ -59,6 +59,8 @@ fn (mut window DesktopWindow) handle_plugin_studio(action string) bool {
 		return true
 	}
 	if window.script_busy || visual_has_marked_text() { return true }
+	if window.handle_studio_navigation(action) { return true }
+	if window.handle_studio_display(action) { return true }
 	if window.handle_studio_tools(action) { return true }
 	if window.handle_plugin_search(action) { return true }
 	if command := plugin_editor_command(action) {
@@ -140,11 +142,14 @@ fn (mut window DesktopWindow) capture_plugin_draft() bool {
 	if text == window.plugin_studio.text {
 		return false
 	}
-	refresh := text.all_before('\n') != window.plugin_studio.text.all_before('\n')
+	refresh := window.plugin_studio.folds.len > 0 || text.all_before('\n') != window.plugin_studio.text.all_before('\n')
 		|| window.plugin_studio.test != none || window.plugin_studio.error != ''
 		|| window.plugin_studio.text == window.plugin_studio.saved_text || text == window.plugin_studio.saved_text
 		|| window.plugin_language.diagnostics.len > 0 || window.plugin_language.completions.len > 0
 		|| window.plugin_language.info != ''
+	window.plugin_studio.folds.clear()
+	window.plugin_studio.returns.clear()
+	C.vmd_code_cancel()
 	window.plugin_studio.text = text
 	if window.plugin_studio.search.open {
 		window.plugin_studio.search = ui.CodeSearchState{ ...window.plugin_studio.search, current: -1 }
@@ -474,11 +479,11 @@ fn (mut window DesktopWindow) apply_plugin_trial() {
 	app.restore_visual_selection()
 }
 
-fn (window &DesktopWindow) jump_to_plugin_diagnostic() {
+fn (mut window DesktopWindow) jump_to_plugin_diagnostic() {
 	window.jump_to_plugin_line(window.plugin_studio.line)
 }
 
-fn (window &DesktopWindow) jump_to_plugin_line(line int) {
+fn (mut window DesktopWindow) jump_to_plugin_line(line int) {
 	studio := window.plugin_studio
 	if line < 1 { return }
 	lines := studio.text.split('\n')
@@ -492,7 +497,15 @@ fn (window &DesktopWindow) jump_to_plugin_line(line int) {
 	window.reveal_plugin_range(location, length)
 }
 
-fn (window &DesktopWindow) reveal_plugin_range(location int, length int) {
+fn (mut window DesktopWindow) reveal_plugin_range(location int, length int) {
+	if window.plugin_studio.folds.len > 0 {
+		window.plugin_studio.folds.clear()
+		ui.refresh()
+	}
+	if editor := native_text_view(ui.code_editor_text_id(plugin_studio_editor)) {
+		C.vmd_code_reveal(voidptr(editor), location, length)
+		return
+	}
 	config := window.plugin_studio_editor_config(studio_bounds())
 	selection := ui.code_editor_selection_from_native(config.text, location, length)
 	for request in ui.code_editor_reveal(config, ui.CodeRange{ start: selection.anchor, end: selection.caret }) {
@@ -527,6 +540,9 @@ fn (window &DesktopWindow) plugin_studio_editor_config(frame ui.Rect) ui.CodeEdi
 		// Keep source lines and the native editor in the same vertical
 		// layout, including long plugin declarations and diagnostic spans.
 		tab_size:     plugin_studio_tab_size
+		// Keep one horizontal scroll container so toggling wrap never replaces
+		// the NSTextView. TextKit supplies the actual visual line fragments.
+		folding:      true
 		soft_wrap:    false
 		read_only:    window.script_busy
 		current_line: true
@@ -576,7 +592,8 @@ fn (window &DesktopWindow) plugin_studio_view(frame ui.Rect, theme ui.ComponentT
 	left := config.frame.width
 	side := math.min(360.0, frame.width * 0.42)
 	top := 108.0
-	editor := ui.code_editor(config) or {
+	display := ui.CodeEditorConfig{ ...config, decorations: studio_brackets(config, desktop_is_dark()) }
+	editor := ui.code_editor(display) or {
 		ui.label('studio-editor-error', err.msg(), config.frame, ui.TextStyle{ color: theme.danger })
 	}
 	path := if studio.path == '' { tr(.plugin_studio_draft) } else { studio.path }
@@ -620,8 +637,11 @@ fn (window &DesktopWindow) plugin_studio_view(frame ui.Rect, theme ui.ComponentT
 		x += widths[i]
 	}
 	if tabs := ui.tab_bar(window.script_tab_config(frame.width, theme)) { children << tabs }
-	children << ui.with_tooltip(ui.label('studio-path', dirty + if studio.path == '' { path } else { os.file_name(path) }, ui.rect(20, top, left - 132, 20),
+	children << ui.with_tooltip(ui.label('studio-path', dirty + if studio.path == '' { path } else { os.file_name(path) }, ui.rect(20, top, left - 164, 20),
 		ui.TextStyle{ size: 12, color: theme.muted_foreground }), path)
+	children << plugin_studio_toolbar_button('plugin-studio:wrap', tr(.studio_wrap) + '  ⌥Z', 'text.line.first.and.arrowtriangle.forward',
+		ui.rect(20 + left - 160, top - 4, 30, 26), true, !window.script_busy,
+		if window.studio_wrap { ui.ComponentTheme{ ...theme, foreground: theme.primary } } else { theme })
 	children << plugin_studio_toolbar_button('plugin-studio:find', tr(.studio_find) + '  ⌘F', 'magnifyingglass',
 		ui.rect(20 + left - 128, top - 4, 30, 26), true, !window.script_busy, theme)
 	children << plugin_studio_toolbar_button('plugin-studio:format', tr(.studio_format) + '  ⇧⌥F', 'text.alignleft',
@@ -630,7 +650,7 @@ fn (window &DesktopWindow) plugin_studio_view(frame ui.Rect, theme ui.ComponentT
 		ui.rect(20 + left - 64, top - 4, 30, 26), true, !window.script_busy, theme)
 	children << plugin_studio_toolbar_button('plugin-studio:panel', tr(.studio_panel) + '  ⌥⌘0', 'sidebar.right',
 		ui.rect(20 + left - 32, top - 4, 30, 26), true, !window.script_busy, theme)
-	children << ui.Element{ ...editor, key: 'studio-code' }
+	children << studio_editor_surface(editor, studio.folds, window.studio_wrap, ui.code_position(config.text, config.selection.caret).line)
 	// Keep the toolbar off the first source lines. On narrow windows the
 	// search fields can span both columns without covering the run controls.
 	bar := studio_search_height(studio.search)
@@ -666,7 +686,7 @@ fn (window &DesktopWindow) plugin_studio_view(frame ui.Rect, theme ui.ComponentT
 		}
 	}
 	if window.plugin_language.completions.len > 0 {
-		if completion := ui.code_completion(window.plugin_completion_config(frame)) {
+		if completion := ui.code_completion(studio_completion_position(window.plugin_completion_config(frame))) {
 			children << completion
 		}
 	}

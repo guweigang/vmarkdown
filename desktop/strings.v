@@ -83,7 +83,16 @@ enum UiText {
 	studio_replace
 	studio_next
 	studio_previous
+	studio_wrap
+	studio_expand
+	studio_fold
+	studio_unfold
 	studio_format
+	studio_signature
+	studio_definition
+	studio_back
+	studio_missing_definition
+	studio_missing_signature
 	studio_info
 	studio_no_info
 	studio_panel
@@ -486,9 +495,18 @@ fn translated(key UiText, chinese bool) string {
 		.studio_replace { Translation{'Find and Replace', '查找与替换'} }
 		.studio_next { Translation{'Find Next', '查找下一个'} }
 		.studio_previous { Translation{'Find Previous', '查找上一个'} }
+		.studio_signature { Translation{'Parameter Hints', '参数提示'} }
+		.studio_definition { Translation{'Go to Definition', '跳转到定义'} }
+		.studio_back { Translation{'Go Back', '返回跳转前位置'} }
+		.studio_missing_definition { Translation{'No definition found here.', '未找到此处的定义。'} }
+		.studio_missing_signature { Translation{'Place the caret inside a function call.', '请将光标放在函数调用的括号内。'} }
 		.studio_info { Translation{'Show Type Information', '查看类型信息'} }
 		.studio_no_info { Translation{'Place the cursor on a symbol to see its type.', '请将光标移到标识符上查看类型。'} }
 		.studio_panel { Translation{'Toggle Inspector', '显示或隐藏检查器'} }
+		.studio_wrap { Translation{'Word Wrap', '自动折行'} }
+		.studio_expand { Translation{'Expand All', '全部展开'} }
+		.studio_fold { Translation{'Fold Block', '折叠代码块'} }
+		.studio_unfold { Translation{'Expand Block', '展开代码块'} }
 		.studio_format { Translation{'Format Code', '格式化代码'} }
 		.studio_comment { Translation{'Toggle Line Comment', '切换行注释'} }
 		.studio_indent { Translation{'Indent', '增加缩进'} }

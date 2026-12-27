@@ -29,6 +29,7 @@ fn studio_bounds() ui.Rect {
 // The native event monitor already excludes marked text.
 fn handle_studio_navigation_key(key ui.KeyCode) bool {
 	mut window := unsafe { desktop }
+	if key == .escape && C.vmd_code_cancel() { return true }
 	if key == .escape && !window.script_busy && window.plugin_studio.search.open {
 		window.apply_plugin_search(ui.code_search_close(window.plugin_studio_editor_config(studio_bounds())))
 		return true
@@ -76,14 +77,24 @@ fn (window &DesktopWindow) render_studio_window(theme ui.ComponentTheme) {
 	for tab in window.studio_parked { parked['aux-${tab.number}'] = true }
 	if !studio.open {
 		if studio.number > 0 { parked['aux-${studio.number}'] = true }
-		ui.set_auxiliary_content(unsafe { nil }, '', parked, ui.Element{})
+		ui.set_auxiliary_content(unsafe { nil }, '', parked, ui.Element{}, studio_did_mount)
 		return
 	}
 	title := studio.caption() + ' — Plugin Studio'
 	C.vmd_studio_title(title.str, studio.text != studio.saved_text)
 	root := macos.msg_id(macos.Id(C.vmd_studio_window()), 'contentView')
 	ui.set_auxiliary_content(voidptr(root), 'aux-${studio.number}', parked,
-		window.plugin_studio_view(studio_bounds(), theme))
+		window.plugin_studio_view(studio_bounds(), theme), studio_did_mount)
+}
+
+// set_auxiliary_content only declares a tree. Read the new TextKit container
+// after reconciliation, including on the very first frame and after resizing.
+fn studio_did_mount() {
+	window := unsafe { desktop }
+	studio := window.plugin_studio
+	if editor := native_text_view(ui.code_editor_text_id(plugin_studio_editor)) {
+		studio_sync_layout(voidptr(editor), studio, window.studio_wrap)
+	}
 }
 
 fn (mut window DesktopWindow) show_script() {
