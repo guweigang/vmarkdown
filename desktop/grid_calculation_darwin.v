@@ -69,7 +69,17 @@ fn (mut window DesktopWindow) start_grid_calculation() {
 	spawn calculate_grid_in_worker(job)
 }
 
-fn installed_formula_registry(requested map[string]bool, deadline u64) !map[string]GridFormulaFunction {
+// Loading TypeScript runs in a separate, bounded compiler session. Charge
+// that work once per table, before starting the shared evaluation deadline.
+struct PreparedGridFunction {
+	decl DesktopFormulaDeclaration
+	parameters []GridFormulaParameter
+	executable string
+}
+
+fn installed_formula_registry(requested map[string]bool) !(map[string]GridFormulaFunction, u64) {
+	prepare_until := time.sys_mono_now() + u64(15 * time.second)
+	mut prepared := []PreparedGridFunction{}
 	mut registry := grid_builtin_functions.clone()
 	providers := grid_formula_providers(desktop_plugin_files())
 	for name, _ in requested {
@@ -79,7 +89,7 @@ fn installed_formula_registry(requested map[string]bool, deadline u64) !map[stri
 		manifest := desktop_plugin_manifest(script) or { continue }
 		if manifest != plugin.manifest { continue }
 		parameters := decl.signature() or { continue }
-		executable := prepare_grid_function(script, plugin.path.ends_with('.ts'), deadline) or {
+		executable := prepare_grid_function(script, plugin.path.ends_with('.ts'), prepare_until) or {
 			detail := err.msg()
 			registry[decl.name] = GridFormulaFunction{
 				parameters: parameters
@@ -88,8 +98,14 @@ fn installed_formula_registry(requested map[string]bool, deadline u64) !map[stri
 			}
 			continue
 		}
+		prepared << PreparedGridFunction{decl, parameters, executable}
+	}
+	check_grid_deadline(prepare_until)!
+	deadline := time.sys_mono_now() + u64(3 * time.second)
+	for item in prepared {
+		decl, executable := item.decl, item.executable
 		registry[decl.name] = GridFormulaFunction{
-			parameters: parameters
+			parameters: item.parameters
 			external:   true
 			evaluate:   fn [executable, decl, deadline] (args []GridFormulaArgument) !f64 {
 				check_grid_deadline(deadline)!
@@ -100,7 +116,7 @@ fn installed_formula_registry(requested map[string]bool, deadline u64) !map[stri
 			}
 		}
 	}
-	return registry
+	return registry, deadline
 }
 
 fn prepare_grid_function(script string, typescript bool, deadline u64) !string {
@@ -131,8 +147,8 @@ fn calculate_grid_in_worker(job GridCalculationJob) {
 
 fn evaluate_grid_job(job GridCalculationJob) !GridCalculationResult {
 	mut grid := job.grid
-	deadline := time.sys_mono_now() + u64(3 * time.second)
-	grid.calculate(installed_formula_registry(grid_external_call_names(grid.spec.formulas), deadline)!)!
+	registry, deadline := installed_formula_registry(grid_external_call_names(grid.spec.formulas))!
+	grid.calculate(registry)!
 	check_grid_deadline(deadline)!
 	if batch := job.batch {
 		edit := if batch.selection_after != none {
