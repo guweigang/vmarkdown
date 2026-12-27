@@ -136,6 +136,7 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 		menus[1].items.insert(9, ui.MenuItem{ id: 'inspector:show', title: property_title(), shortcut: inspector_shortcut, checked: pane_visible && app.sidebar_tab == .properties, enabled: has_document })
 		menus[1].items.insert(0,ui.MenuItem{id:'commands',title:command_title(prefs.chinese()),shortcut:command_shortcut})
 		menus[0].items.insert(menus[0].items.len, ui.MenuItem{ separator: true })
+		menus[0].items.insert(menus[0].items.len, ui.MenuItem{ id: 'paper:docx', title: if prefs.chinese() { '导出 Word 文档…' } else { 'Export Word Document…' }, enabled: has_document })
 		menus[0].items.insert(menus[0].items.len, ui.MenuItem{ id: 'paper:show', title: tr(.page_layout), shortcut: 'cmd+p', enabled: has_document })
 		menus[0].items.insert(2, window.web_import_menu_items())
 		menus[0].items.insert(1,ui.MenuItem{id:'grid:import',title:if window.preferences.chinese(){'导入电子表格…'}else{'Import Spreadsheet…'},enabled:true})

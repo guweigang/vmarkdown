@@ -48,6 +48,7 @@ fn collect_commands(group string, items []ui.MenuItem, mut rows []QuickCommand, 
 			'paper:paragraph' { '段落 行距 缩进 制表位 paragraph tabs spacing' }
 			'grid:edit' { '表格 合并 拆分 排序 公式 table formula merge' }
 			'grid:import' { '导入电子表格 Excel XLSX CSV TSV import spreadsheet' }
+			'paper:docx' { '导出 Word 文档 副本 office docx export' }
 			'paper:show' { '打印 页面设置 导出 PDF print export layout' }
 			'paper:toggle' { '分页 连续 page view' }
 			'object:edit' { '图片 公式 代码块 image equation code' }

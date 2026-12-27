@@ -41,6 +41,7 @@ fn main() {
 		mut window := unsafe { desktop }
 		$if macos {
 			configure_document_window()
+			resume_word_cleanup()
 			observe_tab_context_clicks()
 			observe_native_selection()
 			observe_review_clicks()

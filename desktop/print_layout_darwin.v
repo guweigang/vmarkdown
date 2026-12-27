@@ -1,6 +1,7 @@
 module main
 
 import math
+import ui
 
 #flag darwin -framework PDFKit
 #flag darwin -framework CoreText
@@ -165,6 +166,10 @@ fn (mut window DesktopWindow) page_action(action string) ! {
 	}
 	if !app.permits_document_action(action) { return }
 	if app.visual.pending_lines > 0 { return error(tr(.visual_edit_source)) }
+	if action == 'paper:docx' {
+		window.export_word_copy(app) or { ui.alert('Word', err.msg()) }
+		return
+	}
 	app.capture_view()
 	if action in ['paper:toggle', 'paper:spread', 'paper:widows'] || action.starts_with('paper:zoom:') {
 		window.change_sheet_view(action)

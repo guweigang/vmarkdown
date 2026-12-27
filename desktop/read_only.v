@@ -99,7 +99,7 @@ fn (app &Desktop) permits_document_action(action string) bool {
 		return review_view_action(action)
 	}
 	if action.starts_with('paper:') {
-		return action in ['paper:toggle', 'paper:spread', 'paper:widows', 'paper:preview', 'paper:show', 'paper:print']
+		return action in ['paper:toggle', 'paper:spread', 'paper:widows', 'paper:preview', 'paper:show', 'paper:print', 'paper:docx']
 			|| action.starts_with('paper:zoom:')
 	}
 	if action.starts_with('inspector:') {
