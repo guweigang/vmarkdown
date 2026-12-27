@@ -73,9 +73,11 @@ $if desktop_ui_test ? {
 		C.vmd_test_click_document_point(handle, start.x, start.y)
 		assert (app.active_table_axis_selection() or { panic('Click did not select row') }).index == 1
 		test_axis_drag(start, TableMenuPointer{start.x, start.y + 2})
-		after_native_test(fn [baseline, blocked, paged, start] () {
+		after_native_test(fn [baseline, blocked, paged] () {
 			app := (unsafe { desktop }).current()
 			assert app.source == blocked && app.table_axis_drag == none
+			// Selection can reveal the row and change the scroll offset.
+			start := axis_label_point(app, true, '2', 0.5)
 			target, _, page := axis_quote_row_point(app, '咖啡', start.x, 0.8)
 			assert page == 0
 			handle := ui.native_window_handle()
@@ -208,7 +210,7 @@ $if desktop_ui_test ? {
 	}
 
 	fn await_axis_cross_page(baseline string, name string, x f64, start f64, tries int) {
-		after_native_test(fn [baseline, name, x, start, tries] () {
+		sample_native_drag(fn [baseline, name, x, start, tries] () {
 			app := (unsafe { desktop }).current()
 			frame := app.content_frame(ui.bounds())
 			target, row, page := axis_quote_row_point(app, name, x, 0.8)
@@ -218,7 +220,7 @@ $if desktop_ui_test ? {
 				await_axis_cross_page(baseline, name, x, start, tries - 1)
 				return
 			}
-			assert target.y > frame.y && page > 0
+			assert target.y > frame.y && page > 0, 'target y=${target.y} on page ${page}, viewport=${frame}, offset=${offset}'
 			handle := ui.native_window_handle()
 			C.vmd_test_axis_drag_event(handle, 1, target.x, target.y)
 			after_native_test(fn [baseline, target, row, page] () {

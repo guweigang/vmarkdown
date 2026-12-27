@@ -96,14 +96,14 @@ $if desktop_ui_test ? {
 	}
 
 	fn await_long_drag_scroll(test LongDragTest, tick int) {
-		after_native_test(fn [test, tick] () {
+		sample_native_drag(fn [test, tick] () {
 			mut app := (unsafe { desktop }).current()
 			frame := app.content_frame(ui.bounds())
 			layout := app.reader_display_layout(frame)
 			offset := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
 			x, y := long_drag_point(app, frame, layout, test.end)
 			travel := if test.stage % 2 == 0 { offset - test.offset } else { test.offset - offset }
-			assert tick < 55, 'stage ${test.stage}: stationary mouse at the window edge scrolled only ${travel} points'
+			assert tick < 55, 'stage ${test.stage}: edge scroll traveled ${travel} pt, target y=${y}, viewport=${frame}'
 			if travel < 60 || y < frame.y + 72 || y > frame.y + frame.height - 72 {
 				await_long_drag_scroll(test, tick + 1)
 				return

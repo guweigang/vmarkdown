@@ -133,6 +133,19 @@ $if desktop_ui_test ? {
 		timer.callback()
 	}
 
+	// Sample moving targets on the main queue. Under load the run-loop timer
+	// can be deferred across whole pages of queued scroll updates.
+	fn sample_native_drag(callback fn ()) {
+		mut timer := unsafe { native_test_timer }
+		timer.callback = callback
+		C.dispatch_after_f(C.dispatch_time(0, 100_000_000), C.dispatch_get_main_queue(),
+			unsafe { nil }, run_drag_sample)
+	}
+
+	fn run_drag_sample(_ voidptr) {
+		run_native_test_callback()
+	}
+
 	fn run_macos_ui_test() {
 		if os.getenv('VMD_TEST_CASE') == 'image-wrap' {
 			after_native_test(check_native_image_wrap)
