@@ -15,6 +15,7 @@
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
+main { overflow-x: clip; }
 body {
   margin: 0;
   background: var(--bg);
@@ -47,7 +48,7 @@ button { font: inherit; }
 }
 .wordmark { display: inline-flex; align-items: center; gap: .72rem; width: max-content; font-size: 1.05rem; font-weight: 600; letter-spacing: -.03em; }
 .wordmark strong { color: var(--blue); }
-.brand-mark { display: block; width: 39px; height: 40px; }
+.brand-mark { display: block; width: 40px; height: 40px; }
 .brand-mark img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .nav { display: flex; align-items: center; gap: 2rem; color: var(--muted); font-size: .85rem; }
 .nav a, .github-link { transition: color .2s ease; }
@@ -203,7 +204,7 @@ h2 { font-size: clamp(2.8rem, 5.2vw, 5rem); line-height: 1; letter-spacing: -.06
 .check-list { list-style: none; padding: 0; margin: 2rem 0 0; color: #b8c8cf; }
 .check-list li { margin: .65rem 0; }.check-list span { color: var(--acid); margin-right: .7rem; }
 .preview-frame { position: relative; margin: 0; border: 1px solid rgba(101,220,255,.22); padding: 12px; background: var(--panel); transform: rotate(1deg); box-shadow: 28px 28px 0 rgba(39,143,255,.06); }
-.preview-frame img { display: block; width: 100%; aspect-ratio: 1.6; object-fit: cover; object-position: top; filter: saturate(.9) contrast(1.04); }
+.preview-frame img { display: block; width: 100%; height: auto; }
 .preview-frame figcaption { display: flex; justify-content: space-between; padding: .7rem .3rem 0; color: var(--dim); font-family: var(--font-mono); font-size: .62rem; text-transform: uppercase; }
 .preview-glow { position: absolute; inset: 20% -10%; background: rgba(39,143,255,.2); filter: blur(80px); z-index: -1; }
 

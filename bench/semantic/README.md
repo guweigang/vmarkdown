@@ -1,14 +1,14 @@
 # Local semantic retrieval benchmark
 
 The benchmark reuses PollyTree's llama.cpp embedding bridge, extracts passages
-from the VMarkdown AST, and ranks normalized vectors in memory. The six
+from the `vmarkdown` AST, and ranks normalized vectors in memory. The six
 reference queries use Chinese, English, and mixed-language terms. A hit
 requires retrieving the expected evidence in one of the first five passages.
-Reported byte ranges refer to the UTF-8 Markdown text returned by VMarkdown's
+Reported byte ranges refer to the UTF-8 Markdown text returned by the `vmarkdown`
 file reader.
 
 On macOS with Homebrew's llama.cpp and a sibling PollyTree checkout, run the
-following commands from the VMarkdown repository root. Use
+following commands from the `vmarkdown` repository root. Use
 [EmbeddingGemma 300M Q8_0 GGUF](https://huggingface.co/ggml-org/embeddinggemma-300m-GGUF/tree/0f741b5a6585bd53aeb15cd1372c56f2a0f65e12).
 The SHA-256 for that revision's GGUF is
 `b5ce9d77a3fc4b3b39ccb5643c36777911cc4eb46a66962eadfa3f5f60490d63`.
@@ -64,7 +64,7 @@ index file when either changes.
 Search returns up to five results with absolute paths, one-based lines and
 columns, half-open UTF-8 byte ranges, and the indexed content digest. Those
 coordinates refer to decoded Markdown, so they also work for files opened
-by VMarkdown with legacy encodings. Search checks the live document against
+by MarkDocX with legacy encodings. Search checks the live document against
 its digest before returning a result. Run another sync to make changed
 documents searchable again.
 
@@ -137,7 +137,7 @@ over 19 files and 1,800 passages.
 | Workspace | Source | Files | Passages | Queries |
 | --- | --- | ---: | ---: | ---: |
 | vhttpd | `ac418947` | 9 | 1,094 | 19 |
-| VMarkdown | `96b4676` and local documentation edits | 5 | 327 | 17 |
+| `vmarkdown` | `96b4676` and local documentation edits | 5 | 327 | 17 |
 | vjsx | `9debb93` | 5 | 379 | 14 |
 
 Each query had expected evidence marked in the original text. A hit means at
@@ -244,8 +244,8 @@ memory. RSS and clean file mappings are separate measurements.
 
 | Search process | Clean GGUF resident | Physical footprint | Warm median | Warm P95 |
 | --- | ---: | ---: | ---: | ---: |
-| VMarkdown CPU, before | 307 MiB | 375 MiB | 48 ms | 51 ms |
-| VMarkdown CPU, mapped weights and direct BLOB reads | 309 MiB | 68 MiB | 29 ms | 44 ms |
+| `vmarkdown` CPU, before | 307 MiB | 375 MiB | 48 ms | 51 ms |
+| `vmarkdown` CPU, mapped weights and direct BLOB reads | 309 MiB | 68 MiB | 29 ms | 44 ms |
 | qmd 2.9.0, Metal vector search | 312 MiB | 511 MiB | 17 ms | 25 ms |
 | qmd 2.9.0, forced CPU vector search | No named GGUF mapping at sample | 950 MiB | 16 ms | 33 ms |
 

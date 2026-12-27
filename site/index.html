@@ -17,6 +17,10 @@
       content="Edit and review Markdown in MarkDocX on macOS, work in the markdocx terminal editor, or parse a typed AST with the vmarkdown engine for V."
     />
     <meta property="og:url" content="https://markdocx.app/" />
+    <meta property="og:image" content="https://markdocx.app/assets/markdocx.png" />
+    <meta property="og:image:alt" content="MarkDocX" />
+    <link rel="icon" type="image/png" sizes="128x128" href="../assets/markdocx-128.png" />
+    <link rel="apple-touch-icon" href="../assets/markdocx.png" />
     <title>MarkDocX — Markdown, structured for V</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -32,7 +36,7 @@
 
     <header class="site-header">
       <a class="wordmark" href="#top" aria-label="MarkDocX home">
-        <span class="brand-mark" aria-hidden="true"><img src="../assets/vmarkdown_logo.png" alt="" /></span>
+        <span class="brand-mark" aria-hidden="true"><img src="../assets/markdocx-128.png" alt="" /></span>
         <span><strong>Mark</strong>DocX</span>
       </a>
       <nav class="nav" aria-label="Primary navigation">
@@ -102,7 +106,7 @@ doc := vmarkdown.parse(<span class="c-string">'# Hello\n\nBuild **fast**.'</span
         <div class="desktop-heading">
           <div>
             <h2 id="desktop-title">MarkDocX <span>Desktop</span></h2>
-            <p>Write, read, and review Markdown in one workspace. Switch between rendered editing, reading, and syntax-highlighted source with your place in the document preserved.</p>
+            <p>Write, read, and review Markdown in one workspace. Turn on Read Only for any tab, or open the syntax-highlighted source from the View menu.</p>
           </div>
           <a class="button button-primary" href="https://github.com/guweigang/vmarkdown/releases">
             Desktop downloads <span aria-hidden="true">↗</span>
@@ -111,16 +115,16 @@ doc := vmarkdown.parse(<span class="c-string">'# Hello\n\nBuild **fast**.'</span
 
         <figure class="desktop-preview">
           <a href="../assets/desktop_preview.png" aria-label="View the full-size macOS screenshot">
-            <img src="../assets/desktop_preview.png" width="1811" height="1116" loading="lazy" decoding="async"
+            <img src="../assets/desktop_preview.png" width="2468" height="1736" loading="lazy" decoding="async"
               alt="MarkDocX on macOS in dark mode, with document tabs, a workspace tree, a rendered Mermaid diagram, and the outline sidebar" />
           </a>
-          <figcaption>MarkDocX on macOS in Read mode</figcaption>
+          <figcaption>MarkDocX on macOS · Release handbook</figcaption>
         </figure>
 
         <div class="desktop-capabilities">
           <article>
             <h3>Work with long documents</h3>
-            <p>Rendered edits use the Markdown AST to reparse and reflow the affected blocks where possible. Read mode lays out the visible area, prepares nearby pages as you scroll, and keeps the layout cache bounded.</p>
+            <p>Rendered edits use the Markdown AST to reparse and reflow the affected blocks where possible. Switch between continuous and paged views as you write.</p>
           </article>
           <article>
             <h3>Review changes in context</h3>
@@ -128,7 +132,7 @@ doc := vmarkdown.parse(<span class="c-string">'# Hello\n\nBuild **fast**.'</span
           </article>
           <article>
             <h3>Search the whole workspace</h3>
-            <p>Find exact text with ripgrep, including unsaved edits. Results are grouped by file. Select a match to jump to the highlighted text and keep your current Edit, Read, or Source mode.</p>
+            <p>Find exact text with ripgrep, including unsaved edits. Results are grouped by file. Select a match to jump to the highlighted text without changing views.</p>
           </article>
         </div>
 
@@ -302,8 +306,8 @@ Typed Markdown workspace &amp; engine.
         </div>
         <figure class="preview-frame reveal">
           <div class="preview-glow" aria-hidden="true"></div>
-          <img src="../assets/terminal_preview.png" alt="Terminal rendering of a MarkDocX document with headings, lists, code, and a flow diagram" />
-          <figcaption><span>terminal_preview</span><span>ANSI + Unicode</span></figcaption>
+          <img src="../assets/terminal_preview.png" width="1576" height="982" alt="MarkDocX terminal preview with a workflow, table, and checklist" />
+          <figcaption><span>markdocx preview</span><span>ANSI + Unicode</span></figcaption>
         </figure>
       </section>
 
@@ -343,7 +347,7 @@ doc := vmarkdown.parse(<span class="c-string">'# hello\n\nworld'</span>)!
     </main>
 
     <footer>
-      <a class="wordmark" href="#top" aria-label="MarkDocX home"><span class="brand-mark" aria-hidden="true"><img src="../assets/vmarkdown_logo.png" alt="" /></span><span><strong>Mark</strong>DocX</span></a>
+      <a class="wordmark" href="#top" aria-label="MarkDocX home"><span class="brand-mark" aria-hidden="true"><img src="../assets/markdocx-128.png" alt="" /></span><span><strong>Mark</strong>DocX</span></a>
       <p>Markdown workspace &amp; typed engine · <a href="https://markdocx.app">markdocx.app</a></p>
       <p>© <span id="year"></span> MarkDocX</p>
     </footer>

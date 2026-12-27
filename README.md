@@ -1,6 +1,6 @@
-# MarkDocX
+![MarkDocX](assets/markdocx-128.png)
 
-![MarkDocX brand](assets/vmarkdown_brand.png)
+# MarkDocX
 
 **[MarkDocX](https://markdocx.app)** is a Markdown desktop workspace and terminal
 editor powered by `vmarkdown`, a source-aware Markdown engine for V. It wraps
@@ -589,7 +589,7 @@ or inert Unicode characters by default, preventing Markdown text, code, links,
 and raw HTML from injecting terminal escape sequences. Trusted callers can opt
 out with `TerminalRenderOptions{sanitize_control_sequences: false}`.
 
-![terminal preview](assets/terminal_preview.png)
+![MarkDocX terminal preview with a release workflow and delivery plan](assets/terminal_preview.png)
 
 - Heading, list, blockquote, code block, link, and image placeholder styling
 - Mermaid `flowchart` / `graph` code blocks can render as ASCII/Unicode diagrams in terminal
@@ -749,19 +749,21 @@ changed pipeline_stage name, status at stages[0]
 
 Available example payloads for the `vmarkdown` diagram schema:
 
-- [tree.json](/Users/guweigang/Source/vmarkdown/examples/diagrams/tree.json)
-- [dependency.json](/Users/guweigang/Source/vmarkdown/examples/diagrams/dependency.json)
-- [call.json](/Users/guweigang/Source/vmarkdown/examples/diagrams/call.json)
-- [org.json](/Users/guweigang/Source/vmarkdown/examples/diagrams/org.json)
-- [timeline.json](/Users/guweigang/Source/vmarkdown/examples/diagrams/timeline.json)
-- [pipeline.json](/Users/guweigang/Source/vmarkdown/examples/diagrams/pipeline.json)
-- [state.json](/Users/guweigang/Source/vmarkdown/examples/diagrams/state.json)
+- [tree.json](examples/diagrams/tree.json)
+- [dependency.json](examples/diagrams/dependency.json)
+- [call.json](examples/diagrams/call.json)
+- [org.json](examples/diagrams/org.json)
+- [timeline.json](examples/diagrams/timeline.json)
+- [pipeline.json](examples/diagrams/pipeline.json)
+- [state.json](examples/diagrams/state.json)
 
 ## MarkDocX for macOS
 
 [MarkDocX](desktop/README.md) ([markdocx.app](https://markdocx.app)) uses vlang/ui for tabbed Markdown
-editing with syntax highlighting, a preview, a heading outline, and footnote
-navigation.
+editing with continuous and paged views, a per-tab read-only switch, a heading
+outline, and syntax-highlighted source.
+
+![MarkDocX on macOS with a Mermaid workflow and a delivery plan](assets/desktop_preview.png)
 
 **MarkDocX releases are available for macOS 15.0 or later.** Choose the ZIP for your Mac
 from [GitHub Releases](https://github.com/guweigang/vmarkdown/releases).
