@@ -70,6 +70,8 @@ $if desktop_ui_test ? {
 			return
 		}
 		capture_studio_snapshot('wrap')
+		// Reproduce moving onto a symbol during the automatic signature debounce.
+		C.vmd_code_navigation(1, ui.text_area_caret(ui.code_editor_text_id(plugin_studio_editor)))
 		assert C.vmd_test_code_hover(false)
 		C.vmd_test_after(1.2, finish_studio_hover)
 	}

@@ -86,9 +86,12 @@ static VMDNavigationCallback VMDNavigate;
         [self performSelector:@selector(requestNavigation) withObject:nil afterDelay:0.08];
 }
 - (void)track:(NSPoint)p {
-    if (_kind) return;
-    [self dismiss];
+    // A pending automatic lookup must not swallow the last mouse move
+    // before the pointer settles. Keep explicit and visible help intact.
+    if (_kind > 1 || (_kind && VMDTip.isVisible)) return;
     NSInteger pos = [self symbolAt:p];
+    if (_kind && pos == NSNotFound) return;
+    [self dismiss];
     if (pos == NSNotFound) return;
     _position = (int)pos;
     _point = p;
