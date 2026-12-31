@@ -122,18 +122,29 @@ $if desktop_ui_test ? {
 		visible_y := body.frame.y - ui.scroll_offset(scroll)
 		if visible_y >= frame.height - 70 {
 			assert attempts > 0, 'Edge autoscroll did not reach the second-page paragraph'
+			fire_quote_block(1, TableMenuPointer{frame.x + frame.width / 2, frame.y + frame.height - 4}, false)
 			after_native_test(fn [baseline, anchored, before, attempts, focus_losses, focus_retries] () {
 				finish_native_image_drag(baseline, anchored, before, attempts - 1, focus_losses, focus_retries)
 			})
 			return
 		}
 		assert ui.scroll_offset(scroll) > before, 'Drag did not autoscroll at the lower edge'
-		target := layout.lines[body.line].frame
+		// Aim at the visible text, not the middle of an entire line box.
+		// If a slow frame scrolled past it, reverse using the same drag.
+		if visible_y < drag_scroll_edge {
+			assert attempts > 0, 'Could not bring the anchor into the viewport'
+			fire_quote_block(1, TableMenuPointer{frame.x + frame.width / 2, frame.y + 4}, false)
+			after_native_test(fn [baseline, anchored, before, attempts, focus_losses, focus_retries] () {
+				finish_native_image_drag(baseline, anchored, before, attempts - 1, focus_losses, focus_retries)
+			})
+			return
+		}
+		target := body.frame
 		point := rail_view_point(app, ui.rect(reader_inset(frame.width) + target.x,
 			target.y, target.width, target.height))
 		fire_quote_block(1, point, false)
 		drag := app.image_move or { panic('Cross-page drag lost pointer ownership') }
-		drop := drag.drop or { panic('No anchor on the second page') }
+		drop := drag.drop or { panic('No anchor on the second page; point=${point} frame=${frame} target=${target} scroll=${ui.scroll_offset(scroll)}') }
 		assert app.source[drop.at..].starts_with('续页验收说明')
 		fire_quote_block(2, point, false)
 		moved := app.source
