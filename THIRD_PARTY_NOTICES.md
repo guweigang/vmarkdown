@@ -28,3 +28,17 @@ source tree and is reproduced below for binary distributions.
 > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
+
+## Intelligent Document Workbench
+
+The macOS document helper embeds VJSX with QuickJS and runs a bundled
+JavaScript module built from @earendil-works/pi-durable, pi-ai, pi-schema
+and chord 1.6.1 (MIT). Package versions and integrity hashes are in
+desktop/agent/package-lock.json. No model weights are distributed.
+
+### MathJax
+
+The macOS chat renderer bundles MathJax 3.2.2 (mathjax-full), Copyright MathJax
+Consortium, under Apache License 2.0. The offline bundle selects the TeX base
+and AMS packages and SVG output. See Resources/MathJax-LICENSE in the application
+and https://github.com/mathjax/MathJax-src.

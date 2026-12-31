@@ -178,9 +178,11 @@ fn update_plugin_position(_ voidptr) {
 	id := ui.code_editor_text_id(plugin_studio_editor)
 	if !studio.open || ui.focused_text_area_id() != id || visual_has_marked_text() { return }
 	caret := ui.text_area_caret(id)
-	if caret != studio.caret {
+	length := ui.text_area_selection_length(id)
+	if caret != studio.caret || length != studio.selection_length {
 		studio.caret = caret
-		if ui.text_area_selection_length(id) == 0 && caret > 0 && !window.script_busy
+		studio.selection_length = length
+		if length == 0 && caret > 0 && !window.script_busy
 			&& studio.text.len <= 128 * 1024 && studio.text.contains('(') {
 			C.vmd_code_navigation(1, caret)
 		} else {
@@ -194,6 +196,8 @@ fn update_plugin_position(_ voidptr) {
 // A keyed AppKit text view can survive switching scripts. Its ranges and
 // undo entries are only valid for the script they were recorded against.
 fn reset_plugin_editor() {
+	$if studio_sci ? { C.mdx_reset()
+		return }
 	id := ui.code_editor_text_id(plugin_studio_editor)
 	if editor := native_text_view(id) {
 		macos.msg_void(macos.msg_id(editor, 'undoManager'), 'removeAllActions')

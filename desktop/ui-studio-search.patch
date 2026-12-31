@@ -1,0 +1,108 @@
+--- a/core/component_editor_search.v
++++ b/core/component_editor_search.v
+@@ -1101,6 +1101,7 @@
+ // search.open.
+ pub struct CodeSearchBarConfig {
+ pub:
++	chinese  bool
+ 	id       string // The editor's id: the bar's actions are named after it.
+ 	frame    Rect
+ 	state    CodeSearchState
+@@ -1184,7 +1185,7 @@
+ 			'chevron.down'
+ 		} else {
+ 			'chevron.right'
+-		}, disclosure, if bar.replace { 'Hide replace' } else { 'Show replace' }, true,
++		}, disclosure, if bar.replace { if config.chinese { '收起替换' } else { 'Hide replace' } } else { if config.chinese { '显示替换' } else { 'Show replace' } }, true,
+ 			theme, icon - 2)
+ 		x += 18 + m.gap / 2
+ 	}
+@@ -1196,14 +1197,14 @@
+ 		id:                  component_part_id(config.id, 'search:query')
+ 		frame:               rect(x, pad, field_w, row_h)
+ 		text:                bar.query
+-		placeholder:         'Find'
++		placeholder:         if config.chinese { '查找' } else { 'Find' }
+ 		invalid:             config.error.len > 0
+ 		addons:              [
+-			code_search_toggle('case', 'Aa', 'Match case', opts.match_case),
+-			code_search_toggle('word', 'ab', 'Match whole word', opts.whole_word),
+-			code_search_toggle('regex', '.*', 'Use regular expression', opts.regex),
++			code_search_toggle('case', 'Aa', if config.chinese { '区分大小写' } else { 'Match case' }, opts.match_case),
++			code_search_toggle('word', 'ab', if config.chinese { '匹配整个单词' } else { 'Match whole word' }, opts.whole_word),
++			code_search_toggle('regex', '.*', if config.chinese { '使用正则表达式' } else { 'Use regular expression' }, opts.regex),
+ 		]
+-		accessibility_label: 'Find'
++		accessibility_label: if config.chinese { '查找' } else { 'Find' }
+ 		size:                config.size
+ 		theme:               theme
+ 	})!
+@@ -1213,15 +1214,15 @@
+ 	}
+ 	count_x := x + field_w + m.gap
+ 	count := if config.error.len > 0 {
+-		'Invalid'
++		if config.chinese { '无效' } else { 'Invalid' }
+ 	} else if bar.query.len == 0 {
+ 		''
+ 	} else if config.matches == 0 {
+-		'No results'
++		if config.chinese { '无结果' } else { 'No results' }
+ 	} else if bar.current >= 0 && bar.current < config.matches {
+-		'${bar.current + 1} of ${config.matches}'
++		if config.chinese { '${bar.current + 1} / ${config.matches}' } else { '${bar.current + 1} of ${config.matches}' }
+ 	} else {
+-		'${config.matches} found'
++		if config.chinese { '共 ${config.matches} 处' } else { '${config.matches} found' }
+ 	}
+ 	children << Element{
+ 		...label('', count, rect(count_x, pad, count_w, row_h), TextStyle{
+@@ -1240,19 +1241,19 @@
+ 	bx := count_x + count_w
+ 	has := config.matches > 0
+ 	children << code_search_icon_button(config.id, 'search:previous', 'arrow.up', rect(bx,
+-		pad, row_h, row_h), 'Previous match', has, theme, icon)
++		pad, row_h, row_h), if config.chinese { '上一处' } else { 'Previous match' }, has, theme, icon)
+ 	children << code_search_icon_button(config.id, 'search:next', 'arrow.down', rect(bx +
+-		row_h, pad, row_h, row_h), 'Next match', has, theme, icon)
++		row_h, pad, row_h, row_h), if config.chinese { '下一处' } else { 'Next match' }, has, theme, icon)
+ 	children << code_search_icon_button(config.id, 'search:close', 'xmark', rect(bx + 2 * row_h,
+-		pad, row_h, row_h), 'Close', true, theme, icon - 2)
++		pad, row_h, row_h), if config.chinese { '关闭' } else { 'Close' }, true, theme, icon - 2)
+ 	if bar.replace && config.editable {
+ 		y := pad + row_h + m.gap
+ 		replace := input_group(InputGroupConfig{
+ 			id:                  component_part_id(config.id, 'search:replace')
+ 			frame:               rect(x, y, field_w, row_h)
+ 			text:                bar.replacement
+-			placeholder:         'Replace'
+-			accessibility_label: 'Replace'
++			placeholder:         if config.chinese { '替换' } else { 'Replace' }
++			accessibility_label: if config.chinese { '替换' } else { 'Replace' }
+ 			size:                config.size
+ 			theme:               theme
+ 		})!
+@@ -1260,11 +1261,11 @@
+ 			...replace
+ 			key: 'replace'
+ 		}
+-		one_w := measure_text_width('Replace', TextStyle{ size: m.font_size }) + 2 * m.padding
+-		all_w := measure_text_width('All', TextStyle{ size: m.font_size }) + 2 * m.padding
+-		children << code_search_text_button(config.id, 'search:replace_one', 'Replace', rect(count_x,
++		one_w := measure_text_width(if config.chinese { '替换' } else { 'Replace' }, TextStyle{ size: m.font_size }) + 2 * m.padding
++		all_w := measure_text_width(if config.chinese { '全部' } else { 'All' }, TextStyle{ size: m.font_size }) + 2 * m.padding
++		children << code_search_text_button(config.id, 'search:replace_one', if config.chinese { '替换' } else { 'Replace' }, rect(count_x,
+ 			y, one_w, row_h), has, theme, m.font_size)
+-		children << code_search_text_button(config.id, 'search:replace_all', 'All', rect(count_x +
++		children << code_search_text_button(config.id, 'search:replace_all', if config.chinese { '全部' } else { 'All' }, rect(count_x +
+ 			one_w + m.gap, y, all_w, row_h), has, theme, m.font_size)
+ 	}
+ 	box, mut panel := popover_panel(config.frame, theme.background, theme.border, m.radius,
+@@ -1274,6 +1275,6 @@
+ 		...view(component_part_id(config.id, 'search'), config.frame, box, panel)
+ 		clickable:           true
+ 		accessibility_role:  'search'
+-		accessibility_label: 'Find'
++		accessibility_label: if config.chinese { '查找' } else { 'Find' }
+ 	})
+ }

@@ -35,6 +35,9 @@ fn handle_studio_navigation_key(key ui.KeyCode) bool {
 		return true
 	}
 	if window.handle_plugin_completion_key(key) { return true }
+	$if studio_sci ? {
+		if C.mdx_focused() && key == .enter { return window.run_plugin_editor_command(.newline) }
+	}
 	if key == .escape && !window.script_busy {
 		return window.handle_plugin_studio('plugin-studio:close')
 	}
@@ -92,8 +95,13 @@ fn (window &DesktopWindow) render_studio_window(theme ui.ComponentTheme) {
 fn studio_did_mount() {
 	window := unsafe { desktop }
 	studio := window.plugin_studio
+	$if studio_sci ? {
+		window.mount_scintilla()
+		return
+	}
 	if editor := native_text_view(ui.code_editor_text_id(plugin_studio_editor)) {
 		studio_sync_layout(voidptr(editor), studio, window.studio_wrap)
+		studio_paint_brackets(voidptr(editor), studio)
 	}
 }
 

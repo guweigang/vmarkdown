@@ -57,6 +57,8 @@ $if desktop_ui_test ? {
 			}
 			7 {
 				assert C.vmd_test_studio_hint(c'round(', c'x:')
+				C.vmd_test_hover_document_point(ui.native_window_handle(), 10, 10)
+				assert C.vmd_test_studio_hint(c'round(', c'x:')
 				assert C.vmd_test_studio_symbol(c'discount(amount', 2, true)
 			}
 			8 {

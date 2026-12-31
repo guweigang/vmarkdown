@@ -7,7 +7,9 @@ fn C.vmd_code_reveal(voidptr, int, int)
 fn C.vmd_code_anchor(voidptr, int, &f64, &f64) bool
 fn C.vmd_code_tip(int, &char)
 
-fn studio_brackets(config ui.CodeEditorConfig, dark bool) []ui.CodeDecoration {
+fn C.vmd_code_brackets(voidptr, int, int, bool)
+
+fn studio_brackets(config ui.CodeEditorConfig) []int {
 	if config.selection.anchor != config.selection.caret { return [] }
 	runes := config.text.runes()
 	caret := config.selection.caret
@@ -47,8 +49,26 @@ fn studio_brackets(config ui.CodeEditorConfig, dark bool) []ui.CodeDecoration {
 		}
 	}
 	if match_at < 0 { return [] }
-	color := if dark { u32(0x305680) } else { u32(0xc6e2ff) }
-	return [match_at, partner].map(ui.CodeDecoration{ start: it, end: it + 1, style: .fill, color: color })
+	return [match_at, partner]
+}
+
+// Use TextKit's temporary attributes so a caret move changes neither the
+// source nor its undo stack. The generic fill blends at just 12% opacity.
+fn studio_paint_brackets(editor voidptr, studio DesktopPluginStudio) {
+	id := ui.code_editor_text_id(plugin_studio_editor)
+	mut left, mut right := -1, -1
+	if ui.focused_text_area_id() == id && !visual_has_marked_text() {
+		pair := studio_brackets(ui.CodeEditorConfig{
+			text: studio.text
+			selection: desktop_text_selection(id, studio.text)
+			language: if studio.path.ends_with('.js') { .javascript } else { .typescript }
+		})
+		if pair.len == 2 {
+			start, length := ui.code_editor_selection_to_native(studio.text, ui.TextSelection{pair[0], pair[1]})
+			left, right = start, start + length
+		}
+	}
+	C.vmd_code_brackets(editor, left, right, desktop_is_dark())
 }
 
 fn (mut window DesktopWindow) handle_studio_display(action string) bool {
@@ -58,6 +78,7 @@ fn (mut window DesktopWindow) handle_studio_display(action string) bool {
 		window.install_menus()
 	} else if action == 'plugin-studio:expand' {
 		studio.folds.clear()
+		$if studio_sci ? { C.mdx_expand() }
 	} else if action.starts_with(plugin_studio_editor + ':component:') {
 		config := window.plugin_studio_editor_config(studio_bounds())
 		step := ui.code_editor_update(config, action) or { return false }
@@ -156,7 +177,7 @@ fn studio_sync_layout(editor voidptr, studio DesktopPluginStudio, wrap bool) {
 // Keep the completion menu at the real prefix even when the declaration
 // above it wraps over multiple visual rows or a block has been folded.
 fn studio_completion_position(config ui.CodeCompletionConfig) ui.CodeCompletionConfig {
-	view := native_text_view(ui.code_editor_text_id(plugin_studio_editor)) or { return config }
+	view := studio_input_view() or { return config }
 	editor := config.editor
 	prefix := ui.code_completion_prefix(editor.text, editor.selection, ui.code_editor_settings(editor))
 	location, _ := ui.code_editor_selection_to_native(editor.text, ui.TextSelection{prefix.start, prefix.start})

@@ -1,0 +1,166 @@
+--- a/cocoa/ScintillaView.mm
++++ b/cocoa/ScintillaView.mm
+@@ -223,6 +223,8 @@
+ 
+ 	// Set when we are in composition mode and partial input is displayed.
+ 	NSRange mMarkedTextRange;
++	NSRange compositionSelection;
++	NSString *beforeComposition;
+ }
+ 
+ @synthesize owner = mOwner;
+@@ -533,30 +535,20 @@
+  * First removes the replacementRange.
+  */
+ - (void) insertText: (id) aString replacementRange: (NSRange) replacementRange {
+-	if ((mMarkedTextRange.location != NSNotFound) && (replacementRange.location != NSNotFound)) {
+-		NSLog(@"Trying to insertText when there is both a marked range and a replacement range");
+-	}
+-
+-	// Remove any previously marked text first.
+-	mOwner.backend->CompositionUndo();
+-	if (mMarkedTextRange.location != NSNotFound) {
+-		const NSRange posRangeMark = mOwner.backend->PositionsFromCharacters(mMarkedTextRange);
+-		[mOwner message: SCI_SETEMPTYSELECTION wParam: posRangeMark.location];
++	// Replacement ranges refer to the buffer before tentative input is undone.
++	// Never delete a second span from the restored document on commit.
++	const bool composing = mMarkedTextRange.length > 0;
++	if (composing) {
++		mOwner.backend->CompositionUndo();
++		[mOwner message:SCI_SETSEL wParam:compositionSelection.location lParam:NSMaxRange(compositionSelection)];
++	} else if (replacementRange.location == NSNotFound - 1) {
++		return;
++	} else if (replacementRange.location != NSNotFound) {
++		const NSRange bytes = mOwner.backend->PositionsFromCharacters(replacementRange);
++		[mOwner message:SCI_SETSEL wParam:bytes.location lParam:NSMaxRange(bytes)];
+ 	}
+ 	mMarkedTextRange = NSMakeRange(NSNotFound, 0);
+-
+-	if (replacementRange.location == (NSNotFound-1))
+-		// This occurs when the accent popup is visible and menu selected.
+-		// Its replacing a non-existent position so do nothing.
+-		return;
+-
+-	if (replacementRange.location != NSNotFound) {
+-		const NSRange posRangeReplacement = mOwner.backend->PositionsFromCharacters(replacementRange);
+-		[mOwner message: SCI_DELETERANGE
+-			 wParam: posRangeReplacement.location
+-			 lParam: posRangeReplacement.length];
+-		[mOwner message: SCI_SETEMPTYSELECTION wParam: posRangeReplacement.location];
+-	}
++	beforeComposition = nil;
+ 
+ 	NSString *newText = @"";
+ 	if ([aString isKindOfClass: [NSString class]])
+@@ -564,7 +556,11 @@
+ 	else if ([aString isKindOfClass: [NSAttributedString class]])
+ 		newText = (NSString *) [aString string];
+ 
++	const BOOL group = composing || newText.length > 1 || [mOwner selectedRangePositions].length;
++	compositionSelection = NSMakeRange(0, 0);
++	if (group) [mOwner message:SCI_BEGINUNDOACTION];
+ 	mOwner.backend->InsertText(newText, CharacterSource::DirectInput);
++	if (group) [mOwner message:SCI_ENDUNDOACTION];
+ }
+ 
+ //--------------------------------------------------------------------------------------------------
+@@ -610,41 +606,20 @@
+ 	else if ([aString isKindOfClass: [NSAttributedString class]])
+ 		newText = (NSString *) [aString string];
+ 
+-	// Replace marked text if there is one.
+-	if (mMarkedTextRange.length > 0) {
++	// The IME may send several marks for one selection. Each mark starts
++	// with the same original bytes, even after a surrogate pair.
++	if (mMarkedTextRange.length) {
+ 		mOwner.backend->CompositionUndo();
+-		if (replacementRange.location != NSNotFound) {
+-			// This situation makes no sense and has not occurred in practice.
+-			NSLog(@"Can not handle a replacement range when there is also a marked range");
+-		} else {
+-			replacementRange = mMarkedTextRange;
+-			const NSRange posRangeMark = mOwner.backend->PositionsFromCharacters(mMarkedTextRange);
+-			[mOwner message: SCI_SETEMPTYSELECTION wParam: posRangeMark.location];
+-		}
+ 	} else {
+-		// Must perform deletion before entering composition mode or else
+-		// both document and undo history will not contain the deleted text
+-		// leading to an inaccurate and unusable undo history.
+-
+-		// Convert selection virtual space into real space
+-		mOwner.backend->ConvertSelectionVirtualSpace();
+-
+-		if (replacementRange.location != NSNotFound) {
+-			const NSRange posRangeReplacement = mOwner.backend->PositionsFromCharacters(replacementRange);
+-			[mOwner message: SCI_DELETERANGE
+-				 wParam: posRangeReplacement.location
+-				 lParam: posRangeReplacement.length];
+-		} else { // No marked or replacement range, so replace selection
+-			if (!mOwner.backend->ScintillaCocoa::ClearAllSelections()) {
+-				// Some of the selection is protected so can not perform composition here
+-				return;
+-			}
+-			// Ensure only a single selection.
+-			mOwner.backend->SelectOnlyMainSelection();
+-			const NSRange posRangeSel = [mOwner selectedRangePositions];
+-			replacementRange = mOwner.backend->CharactersFromPositions(posRangeSel);
+-		}
+-	}
++		if (!newText.length || [mOwner message:SCI_GETREADONLY]) return;
++		// Virtual space is disabled. ConvertSelectionVirtualSpace also deletes the selection.
++		mOwner.backend->SelectOnlyMainSelection();
++		compositionSelection = replacementRange.location == NSNotFound
++			? [mOwner selectedRangePositions] : mOwner.backend->PositionsFromCharacters(replacementRange);
++		beforeComposition = [mOwner string];
++	}
++	replacementRange = mOwner.backend->CharactersFromPositions(compositionSelection);
++	[mOwner message:SCI_SETEMPTYSELECTION wParam:compositionSelection.location];
+ 
+ 	// To support IME input to multiple selections, the following code would
+ 	// need to insert newText at each selection, mark each piece of new text and then
+@@ -653,6 +628,8 @@
+ 	if (newText.length) {
+ 		// Switching into composition.
+ 		mOwner.backend->CompositionStart();
++		if (compositionSelection.length)
++			[mOwner message:SCI_DELETERANGE wParam:compositionSelection.location lParam:compositionSelection.length];
+ 
+ 		NSRange posRangeCurrent = mOwner.backend->PositionsFromCharacters(NSMakeRange(replacementRange.location, 0));
+ 		// Note: Scintilla internally works almost always with bytes instead chars, so we need to take
+@@ -669,6 +646,10 @@
+ 		mMarkedTextRange = NSMakeRange(NSNotFound, 0);
+ 		// Re-enable undo action collection if composition ended (indicated by an empty mark string).
+ 		mOwner.backend->CompositionCommit();
++		[mOwner message:SCI_SETSEL wParam:compositionSelection.location lParam:NSMaxRange(compositionSelection)];
++		compositionSelection = NSMakeRange(0, 0);
++		beforeComposition = nil;
++		return;
+ 	}
+ 
+ 	// Select the part which is indicated in the given range. It does not scroll the caret into view.
+@@ -682,7 +663,13 @@
+ 
+ //--------------------------------------------------------------------------------------------------
+ 
++- (NSString *)mdxCommittedText {
++	return beforeComposition ?: [mOwner string];
++}
++
+ - (void) unmarkText {
++	beforeComposition = nil;
++	compositionSelection = NSMakeRange(0, 0);
+ 	if (mMarkedTextRange.length > 0) {
+ 		mOwner.backend->CompositionCommit();
+ 		mMarkedTextRange = NSMakeRange(NSNotFound, 0);
+@@ -811,6 +798,11 @@
+  * The editor is losing the input focus.
+  */
+ - (BOOL) resignFirstResponder {
++	// A transfer to another control must not leave a live composition in a parked tab.
++	if (mMarkedTextRange.length) {
++		[self setMarkedText:@"" selectedRange:NSMakeRange(0,0) replacementRange:NSMakeRange(NSNotFound,0)];
++		[self.inputContext discardMarkedText];
++	}
+ 	mOwner.backend->SetFirstResponder(false);
+ 	return YES;
+ }

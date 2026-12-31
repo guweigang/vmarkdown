@@ -173,8 +173,12 @@ fn (mut window DesktopWindow) new_formula_draft() {
 }
 
 fn (mut window DesktopWindow) new_plugin_draft() {
-	template := plugin_studio_template.to_string().replace_once('"id":"app.markdocx.links"',
+	mut template := plugin_studio_template.to_string().replace_once('"id":"app.markdocx.links"',
 		'"id":"local.plugin.' + rand.uuid_v4() + '"')
+	if !window.preferences.chinese() {
+		template = template.replace_each(['链接工具', 'Link Tools', '统计链接', 'Count Links',
+			'已整理链接：', 'Links organized: ', '整理链接', 'Organize Links', '链接数：', 'Links: '])
+	}
 	window.add_script(DesktopPluginStudio{ text: template, saved_text: template, command: 'count' })
 }
 
@@ -498,6 +502,10 @@ fn (mut window DesktopWindow) jump_to_plugin_line(line int) {
 }
 
 fn (mut window DesktopWindow) reveal_plugin_range(location int, length int) {
+	$if studio_sci ? {
+		C.mdx_reveal(location, length)
+		return
+	}
 	if window.plugin_studio.folds.len > 0 {
 		window.plugin_studio.folds.clear()
 		ui.refresh()
@@ -592,28 +600,27 @@ fn (window &DesktopWindow) plugin_studio_view(frame ui.Rect, theme ui.ComponentT
 	left := config.frame.width
 	side := math.min(360.0, frame.width * 0.42)
 	top := 108.0
-	display := ui.CodeEditorConfig{ ...config, decorations: studio_brackets(config, desktop_is_dark()) }
-	editor := ui.code_editor(display) or {
-		ui.label('studio-editor-error', err.msg(), config.frame, ui.TextStyle{ color: theme.danger })
-	}
+	editor := studio_surface(config, studio.folds, window.studio_wrap, theme)
 	path := if studio.path == '' { tr(.plugin_studio_draft) } else { studio.path }
 	dirty := if studio.text != studio.saved_text { '●  ' } else { '' }
 	titles := [tr(.macro_templates), tr(.macro_record), tr(.macro_properties), tr(.studio_macro), tr(.plugin_studio_new), tr(.plugin_studio_open), tr(.save)]
 	full_widths := titles.map(math.ceil(ui.measure_text_width(it, ui.TextStyle{ size: 13 })) + 53)
 	mut full_width := 0.0
 	for w in full_widths { full_width += w }
-	title_width := ui.measure_text_width(tr(.plugin_studio_title), ui.TextStyle{ size: 22, bold: true })
-	compact := frame.width < full_width + title_width + 104
+	title_width := ui.measure_text_width(tr(.plugin_studio_title), ui.TextStyle{ size: 18, bold: true })
+	compact := frame.width < full_width + title_width + 122
 	widths := if compact { []f64{len:titles.len,init:44.0} } else { full_widths }
 	group_width := if compact { 44.0 * titles.len } else { full_width }
 	close_frame := ui.rect(frame.width - 58, 14, 38, 38)
-	group_x := close_frame.x - 12 - group_width
+	group_x := close_frame.x - 12 - group_width - 10
+	macro_width := widths[0] + widths[1] + widths[2] + widths[3]
 	close_control := toolbar_icon_at('plugin-studio:close', tr(.plugin_studio_close), 'xmark',
 		close_frame, 15, false, theme)
 	mut children := [
 		ui.label('studio-title', tr(.plugin_studio_title), ui.rect(20, 14, group_x - 34, 38),
-			ui.TextStyle{ size: 22, bold: true, color: theme.foreground }),
-		control_glass('plugin-studio-files', ui.rect(group_x, 14, group_width, 38), theme),
+			ui.TextStyle{ size: 18, bold: true, color: theme.foreground }),
+		control_glass('plugin-studio-macros', ui.rect(group_x, 14, macro_width, 38), theme),
+		control_glass('plugin-studio-files', ui.rect(group_x + macro_width + 10, 14, group_width - macro_width, 38), theme),
 		control_glass('plugin-studio-close', close_frame, theme),
 		ui.Element{
 			...close_control
@@ -628,7 +635,9 @@ fn (window &DesktopWindow) plugin_studio_view(frame ui.Rect, theme ui.ComponentT
 	]
 	mut x := group_x
 	for i, title in titles {
-		if i > 0 {
+		if i == 4 {
+			x += 10
+		} else if i > 0 {
 			children << ui.view('', ui.rect(x, 25, 1, 16), ui.BoxStyle{ bg: theme.border }, [])
 		}
 		children << plugin_studio_toolbar_button(['plugin-studio:templates', 'plugin-studio:record', 'plugin-studio:properties', 'plugin-studio:macro', 'plugin-studio:new', 'plugin-studio:open',
@@ -650,7 +659,7 @@ fn (window &DesktopWindow) plugin_studio_view(frame ui.Rect, theme ui.ComponentT
 		ui.rect(20 + left - 64, top - 4, 30, 26), true, !window.script_busy, theme)
 	children << plugin_studio_toolbar_button('plugin-studio:panel', tr(.studio_panel) + '  ⌥⌘0', 'sidebar.right',
 		ui.rect(20 + left - 32, top - 4, 30, 26), true, !window.script_busy, theme)
-	children << studio_editor_surface(editor, studio.folds, window.studio_wrap, ui.code_position(config.text, config.selection.caret).line)
+	children << editor
 	// Keep the toolbar off the first source lines. On narrow windows the
 	// search fields can span both columns without covering the run controls.
 	bar := studio_search_height(studio.search)
@@ -658,6 +667,7 @@ fn (window &DesktopWindow) plugin_studio_view(frame ui.Rect, theme ui.ComponentT
 	if studio.search.open {
 		search_width := if wide_search { frame.width - 40 } else { left }
 		if search := ui.code_search_bar(ui.CodeSearchBarConfig{
+			chinese: window.preferences.chinese()
 			id: plugin_studio_editor
 			frame: ui.rect(20, 131, search_width, bar - 4)
 			state: studio.search

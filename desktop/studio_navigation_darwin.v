@@ -19,9 +19,13 @@ fn (mut window DesktopWindow) handle_studio_navigation(action string) bool {
 		point := window.plugin_studio.returns.pop()
 		ui.text_area_set_selection(id, point.location, point.length)
 		window.reveal_plugin_range(point.location, point.length)
-		ui.scroll_to_offset(ui.code_editor_scroll_id(plugin_studio_editor), point.y)
+		$if studio_sci ? { C.mdx_scroll(int(point.y), false) } $else {
+			ui.scroll_to_offset(ui.code_editor_scroll_id(plugin_studio_editor), point.y)
+		}
 		if !window.studio_wrap {
-			ui.scroll_to_horizontal_offset(ui.code_editor_hscroll_id(plugin_studio_editor), point.x)
+			$if studio_sci ? { C.mdx_scroll(int(point.x), true) } $else {
+				ui.scroll_to_horizontal_offset(ui.code_editor_hscroll_id(plugin_studio_editor), point.x)
+			}
 		}
 	} else {
 		C.vmd_code_navigation(if action.ends_with(':signature') { 2 } else { 3 }, ui.text_area_caret(id))
@@ -107,8 +111,8 @@ fn (mut window DesktopWindow) finish_navigation(reply PluginLanguageReply) {
 	studio.returns << StudioReturnPoint{
 		location: ui.text_area_caret(id)
 		length:   ui.text_area_selection_length(id)
-		x:        ui.scroll_horizontal_offset(ui.code_editor_hscroll_id(plugin_studio_editor))
-		y:        ui.scroll_offset(ui.code_editor_scroll_id(plugin_studio_editor))
+		x:        studio_first_offset(true)
+		y:        studio_first_offset(false)
 	}
 	ui.focus(id)
 	ui.text_area_set_selection(id, result.position, result.length)

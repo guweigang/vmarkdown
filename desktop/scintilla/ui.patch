@@ -1,0 +1,91 @@
+--- a/appkit/ui_macos_darwin.v
++++ b/appkit/ui_macos_darwin.v
+@@ -552,7 +552,18 @@
+ 	st.pending_scroll_x.delete(id)
+ }
+ 
++fn C.mdx_set(&char)
++fn C.mdx_text() &char
++fn C.mdx_focused() bool
++fn C.mdx_focus()
++fn C.mdx_select(int, int)
++fn C.mdx_offset(bool) int
++fn C.mdx_insert(&char)
++
+ pub fn text(id string) string {
++	if id == code_editor_text_id('plugin-studio-editor') {
++		return unsafe { cstring_to_vstring(C.mdx_text()) }
++	}
+ 	st := state()
+ 	native := st.views[id] or { return '' }
+ 	kind := st.view_kinds[id] or { Kind.view }
+@@ -571,6 +582,10 @@
+ }
+ 
+ pub fn set_text(id string, t string) {
++	if id == code_editor_text_id('plugin-studio-editor') {
++		C.mdx_set(t.str)
++		return
++	}
+ 	st := state()
+ 	native := st.views[id] or { return }
+ 	kind := st.view_kinds[id] or { Kind.view }
+@@ -676,6 +691,10 @@
+ }
+ 
+ pub fn focus(id string) {
++	if id == code_editor_text_id('plugin-studio-editor') {
++		C.mdx_focus()
++		return
++	}
+ 	st := state()
+ 	native := st.views[id] or { return }
+ 	if (st.view_kinds[id] or { Kind.view }) == .text_area {
+@@ -755,6 +774,9 @@
+ // event, so this lets callers target the editor the user is actually editing
+ // instead of tracking focus changes manually.
+ pub fn focused_text_area_id() string {
++	if C.mdx_focused() {
++		return code_editor_text_id('plugin-studio-editor')
++	}
+ 	st := state()
+ 	if native_is_nil(st.window) {
+ 		return ''
+@@ -769,6 +791,10 @@
+ // text_area_set_selection selects a UTF-16 range, matching NSTextView's native
+ // selection storage and the offsets exposed by text_area_caret.
+ pub fn text_area_set_selection(id string, location int, length int) {
++	if id == code_editor_text_id('plugin-studio-editor') {
++		C.mdx_select(location, length)
++		return
++	}
+ 	tv := text_area_document_view(id) or { return }
+ 	start := if location < 0 { u64(0) } else { u64(location) }
+ 	selection_length := if length < 0 { u64(0) } else { u64(length) }
+@@ -781,16 +807,26 @@
+ }
+ 
+ pub fn text_area_caret(id string) int {
++	if id == code_editor_text_id('plugin-studio-editor') {
++		return C.mdx_offset(false)
++	}
+ 	tv := text_area_document_view(id) or { return 0 }
+ 	return int(native_text_view_selected_range(tv).location)
+ }
+ 
+ pub fn text_area_selection_length(id string) int {
++	if id == code_editor_text_id('plugin-studio-editor') {
++		return C.mdx_offset(true)
++	}
+ 	tv := text_area_document_view(id) or { return 0 }
+ 	return int(native_text_view_selected_range(tv).length)
+ }
+ 
+ pub fn insert_text_area_text(id string, text string) {
++	if id == code_editor_text_id('plugin-studio-editor') {
++		C.mdx_insert(text.str)
++		return
++	}
+ 	tv := text_area_document_view(id) or { return }
+ 	native_text_view_insert_text(tv, text)
+ }

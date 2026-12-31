@@ -63,6 +63,13 @@ static VMDNavigationCallback VMDNavigate;
 }
 - (NSInteger)symbolAt:(NSPoint)p {
     if (!_editor.window.isKeyWindow || _editor.hasMarkedText || !NSPointInRect(p,_editor.visibleRect)) return NSNotFound;
+    if (![_editor isKindOfClass:NSTextView.class]) {
+        NSPoint screen = [_editor.window convertPointToScreen:[_editor convertPoint:p toView:nil]];
+        NSUInteger pos = [_editor characterIndexForPoint:screen];
+        if (pos == NSNotFound) return NSNotFound;
+        NSRect r = [_editor firstRectForCharacterRange:NSMakeRange(pos,1) actualRange:NULL];
+        return NSPointInRect(screen,r) ? pos : NSNotFound;
+    }
     NSPoint q = NSMakePoint(p.x-_editor.textContainerOrigin.x,p.y-_editor.textContainerOrigin.y);
     NSLayoutManager *lm = _editor.layoutManager;
     NSUInteger g = [lm glyphIndexForPoint:q inTextContainer:_editor.textContainer];
@@ -179,7 +186,10 @@ static void vmd_code_watch(NSTextView *editor) {
         [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskMouseMoved|NSEventMaskLeftMouseDown|
             NSEventMaskRightMouseDown|NSEventMaskKeyDown|NSEventMaskScrollWheel handler:^NSEvent *(NSEvent *event) {
             NSTextView *view = VMDHover.editor;
-            if (!view) return event;
+            // This monitor observes the entire process. Moving across the
+            // document or the help panel must not cancel a Studio signature.
+            // The Studio delegate dismisses it when key focus actually changes.
+            if (!view || event.window != view.window) return event;
             if (event.type == NSEventTypeKeyDown && event.keyCode == 53 && VMDTip.isVisible &&
                 event.window == view.window && !view.hasMarkedText) {
                 [VMDHover dismiss];
@@ -210,9 +220,15 @@ static void vmd_code_watch(NSTextView *editor) {
     }
 }
 
+static void vmd_studio_watch(void *input, VMDInfoCallback info, VMDNavigationCallback navigation) {
+    VMDRequestInfo = info;
+    VMDNavigate = navigation;
+    vmd_code_watch(input);
+}
+
 static bool vmd_code_anchor(void *view, int location, double *x, double *y) {
     NSTextView *editor = view;
-    if (location < 0 || location > editor.string.length || !editor.window) return false;
+    if (location < 0 || !editor.window || ([editor isKindOfClass:NSTextView.class] && location > editor.string.length)) return false;
     NSRect rect = [editor firstRectForCharacterRange:NSMakeRange(location,0) actualRange:NULL];
     if (!rect.size.height) return false;
     rect = [editor.window.contentView convertRect:[editor.window convertRectFromScreen:rect] fromView:nil];
@@ -244,6 +260,35 @@ static void vmd_code_marks(NSView *parent, CGFloat *tops, NSUInteger count, NSIn
             [key containsString:@"-body-g"])) rect.size.height = tops[line+1]-tops[line];
         item.frame = rect;
     }
+}
+
+// Track only our temporary ranges. TextKit moves these as characters are
+// inserted or deleted. Never clear spelling, diagnostics or search globally.
+static NSString *const VMDBracketMark = @"MarkDocX.Bracket";
+static void vmd_code_brackets(void *view, int left, int right, bool dark) {
+    NSTextView *editor = view;
+    NSLayoutManager *lm = editor.layoutManager;
+    NSUInteger n = editor.string.length;
+    static char painted;
+    if (objc_getAssociatedObject(lm,&painted)) {
+        for (NSUInteger i=0; i<n;) {
+            NSRange range;
+            if ([lm temporaryAttribute:VMDBracketMark atCharacterIndex:i effectiveRange:&range]) {
+                for (NSString *key in @[VMDBracketMark,NSBackgroundColorAttributeName,NSForegroundColorAttributeName])
+                    [lm removeTemporaryAttribute:key forCharacterRange:range];
+            }
+            i = MAX(i+1,NSMaxRange(range));
+        }
+        objc_setAssociatedObject(lm,&painted,nil,OBJC_ASSOCIATION_ASSIGN);
+    }
+    if (left<0 || right<=left || right>=n || editor.hasMarkedText || editor.selectedRange.length) return;
+    NSColor *bg = dark ? [NSColor colorWithSRGBRed:0.40 green:0.73 blue:1 alpha:1]
+                       : [NSColor colorWithSRGBRed:0.0 green:0.35 blue:0.81 alpha:1];
+    NSDictionary *attrs = @{VMDBracketMark:@YES, NSBackgroundColorAttributeName:bg,
+                             NSForegroundColorAttributeName:dark ? NSColor.blackColor : NSColor.whiteColor};
+    [lm addTemporaryAttributes:attrs forCharacterRange:NSMakeRange(left,1)];
+    [lm addTemporaryAttributes:attrs forCharacterRange:NSMakeRange(right,1)];
+    objc_setAssociatedObject(lm,&painted,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 static void vmd_code_sync(void *view, const int *lines, int size, bool wrap, VMDInfoCallback callback, VMDNavigationCallback navigation) {

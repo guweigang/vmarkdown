@@ -59,7 +59,16 @@ fn test_studio_brackets_skip_literals_and_match_in_rune_offsets() {
 					selection: ui.TextSelection{pos,pos}
 					language: .typescript
 				}
-				assert studio_brackets(config,false).map(it.start) == pair
+				assert studio_brackets(config) == pair
+			}
+		}
+		for code in ['🙂{ 中 }', '🙂( 中 )', '🙂[ 中 ]'] {
+			for pos in [1, 2, 5, 6] {
+				assert studio_brackets(ui.CodeEditorConfig{
+					text: code
+					selection: ui.TextSelection{pos, pos}
+					language: .javascript
+				}) == [1, 5]
 			}
 		}
 		for invalid in ['// ()','"()"','/* () */','([)]'] {
@@ -68,7 +77,7 @@ fn test_studio_brackets_skip_literals_and_match_in_rune_offsets() {
 				text: invalid
 				selection: ui.TextSelection{caret,caret}
 				language: .javascript
-			},true).len == 0
+			}).len == 0
 		}
 	}
 }

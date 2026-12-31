@@ -6,7 +6,7 @@ $if desktop_ui_test ? {
 	fn C.vmd_test_code_layout(bool, bool) bool
 	fn C.vmd_test_code_hover(bool) bool
 	fn C.vmd_test_code_hover_interrupted() bool
-	fn C.vmd_test_code_brackets() bool
+	fn C.vmd_test_code_brackets(int, bool) bool
 
 	fn check_studio_display() {
 		if !C.vmd_test_window_ready(ui.native_window_handle()) {
@@ -54,11 +54,19 @@ $if desktop_ui_test ? {
 		assert C.vmd_test_code_layout(true, false)
 		click_studio_button('plugin-studio-editor:component:line:2')
 		assert desktop_text_selection(id, source).anchor == ui.code_offset(source, 2, 0)
-		opening := source.all_before('function run(').runes().len + 'function run'.len
-		location, _ := ui.code_editor_selection_to_native(source, ui.TextSelection{opening, opening})
-		ui.text_area_set_caret(id, location)
-		ui.refresh()
-		assert C.vmd_test_code_brackets()
+		assert C.vmd_test_code_brackets(0, true)
+		after_native_test(fn () { check_studio_pair(0) })
+	}
+
+	fn check_studio_pair(step int) {
+		assert C.vmd_test_code_brackets(step, false), 'bracket step ' + step.str()
+		if step in [2,6,10] { capture_studio_snapshot('pair-' + step.str()) }
+		if step < 12 {
+			assert C.vmd_test_code_brackets(step+1, true)
+			after_native_test(fn [step] () { check_studio_pair(step+1) })
+			return
+		}
+		println('PASS: both sides of (), {}, [] and clearing the pair on selection.')
 		println('PASS: Studio wrap, gutter, fold, line selection and native undo.')
 		after_native_test(check_studio_hover)
 	}
