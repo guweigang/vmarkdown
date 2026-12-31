@@ -166,9 +166,8 @@ static bool vmd_test_record_step(int tag) {
         if (![b isKindOfClass:NSButton.class]) continue;
         NSString *action = tag == -1 ? @"complete:" : tag == -2 ? @"remove:" : tag == -3 ? @"editSteps:" : @"addStep:";
         if (b.action == NSSelectorFromString(action) && (tag < 0 || tag == b.tag)) {
-            if (!b.enabled) return false;
-            [b performClick:nil];
-            return true;
+            if (!b.enabled) { NSLog(@"Disabled recorder action %@",action); return false; }
+            return [b sendAction:b.action to:b.target];
         }
     }
     return false;
@@ -189,16 +188,21 @@ static void vmd_test_steps(int mode, const char *path) {
         NSView *view = panel.contentView;
         NSTableView *list = (NSTableView *)vmd_test_view(view, @"steps-list");
         NSButton *done = (NSButton *)vmd_test_view(view, @"steps-done");
-        if (!list) { [NSApp stopModalWithCode:NSModalResponseCancel]; return; }
+        if (!list) { NSLog(@"Expected step editor, got %@",panel.class); [NSApp stopModalWithCode:NSModalResponseCancel]; return; }
         if (mode == 5) {
             NSPopUpButton *actions = (NSPopUpButton *)vmd_test_view(view,@"steps-actions");
             NSButton *add = (NSButton *)vmd_test_view(view,@"steps-add");
             void (^append)(NSInteger) = ^(NSInteger i) {
+                // Commit the shared text editor before switching the row it edits.
+                [panel makeFirstResponder:nil];
                 [actions selectItemAtIndex:i];
-                [add performClick:nil];
+                NSInteger before = list.numberOfRows;
+                if (!add.enabled || ![add sendAction:add.action to:add.target] || list.numberOfRows <= before)
+                    NSLog(@"Failed to append step %ld after %ld rows",(long)i,(long)before);
             };
             void (^fill)(NSString *,NSString *) = ^(NSString *key,NSString *value) {
                 NSTextField *field = (NSTextField *)vmd_test_view(view,key);
+                [panel makeFirstResponder:nil];
                 field.stringValue = value;
                 [field.delegate controlTextDidChange:[NSNotification notificationWithName:NSControlTextDidChangeNotification object:field]];
             };
@@ -209,12 +213,14 @@ static void vmd_test_steps(int mode, const char *path) {
             [source selectItemAtIndex:1];
             [source sendAction:source.action to:source.target];
             fill(@"steps-value",@"星河");
-            if (done.enabled) { [NSApp stopModalWithCode:NSModalResponseCancel]; return; }
+            if (done.enabled) { NSLog(@"Empty branch accepted"); [NSApp stopModalWithCode:NSModalResponseCancel]; return; }
             append(0);
             append(10);
+            [panel makeFirstResponder:nil];
             NSMenuItem *item = [[[NSMenuItem alloc] initWithTitle:@"客户" action:@selector(insertVariable:) keyEquivalent:@""] autorelease];
             item.representedObject = vmd_test_view(view,@"steps-first-insert");
             [NSApp sendAction:item.action to:panel from:item];
+            [panel makeFirstResponder:nil];
             [list selectRowIndexes:[NSIndexSet indexSetWithIndex:4] byExtendingSelection:NO];
             append(2);
         } else if (mode == 4) {
@@ -254,8 +260,11 @@ static void vmd_test_steps(int mode, const char *path) {
             }
         }
         if (snapshot.length) vmd_test_snapshot(panel, snapshot.UTF8String);
-        if (done.enabled) [done performClick:nil];
-        else [NSApp stopModalWithCode:NSModalResponseCancel];
+        if (done.enabled) [done sendAction:done.action to:done.target];
+        else {
+            NSLog(@"Step test %d failed: %@, rows=%@",mode,[[panel valueForKey:@"notice"] stringValue],[panel valueForKey:@"rows"]);
+            [NSApp stopModalWithCode:NSModalResponseCancel];
+        }
     }];
     [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
 }
