@@ -250,6 +250,7 @@ fn account_manage_links() {
 fn refresh_account_header() {
 	window := unsafe { desktop }
 	ui.refresh_element('document-header', window.tab_header(ui.bounds().width, desktop_theme()))
+	C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, update_toolbar_glass)
 }
 
 fn account_control(frame ui.Rect, zh bool, theme ui.ComponentTheme) ui.Element {

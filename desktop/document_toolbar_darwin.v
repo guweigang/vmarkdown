@@ -102,7 +102,7 @@ fn (window &DesktopWindow) document_toolbar(width f64, theme ui.ComponentTheme) 
 	top := (header_height - size) / 2
 	// In full screen the traffic lights live in a transient AppKit overlay.
 	// The entire header clears the overlay vertically, including the menu anchor.
-	view_x := if C.vmd_document_full_screen(ui.native_window_handle()) { header_edge_inset } else { 95.0 }
+	view_x := document_navigation_x()
 	title_x := view_x + size + 14
 	mut controls := [toolbar_glass('navigation', view_x, size, header_height),
 		toolbar_icon_at('chrome:view', tr(.view), 'sidebar.left', ui.rect(view_x, top, size, size), document_glyph_size, window.left_width(width) > 0, theme)]
@@ -147,6 +147,7 @@ fn (window &DesktopWindow) document_toolbar(width f64, theme ui.ComponentTheme) 
 		]
 	}
 	mut right := width - header_edge_inset - size
+	controls << toolbar_glass('account', right, size, header_height)
 	controls << account_control(ui.rect(right, top, size, size), zh, theme)
 	gap := if width < 780 { 4.0 } else { 8.0 }
 	right -= gap

@@ -8,6 +8,11 @@ import ui
 
 fn C.vmd_document_toolbar_inset(voidptr) f64
 fn C.vmd_document_full_screen(voidptr) bool
+
+fn document_navigation_x() f64 {
+	return if C.vmd_document_full_screen(ui.native_window_handle()) { header_edge_inset } else { 95.0 }
+}
+
 fn C.vmd_configure_document_window(voidptr, f64, f64, f64, voidptr, fn ())
 fn C.vmd_insert_edit_menu(macos.Id, fn () bool, fn () bool, fn () bool, fn (int, bool) bool)
 fn C.vmd_localize_app_menu(&char, &char, &char, &char, &char)

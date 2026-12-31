@@ -60,6 +60,9 @@ static bool vmd_test_about_contents(void *handle, const char *version, const cha
     }
     NSImageView *logo = (NSImageView *)vmd_test_view(page, @"about-logo");
     NSView *back = vmd_test_view(page, @"about-back");
+    NSButton *zoom = [window standardWindowButton:NSWindowZoomButton];
+    if (!back || (zoom && !zoom.hiddenOrHasHiddenAncestor &&
+        NSMinX([back convertRect:back.bounds toView:nil]) <= NSMaxX([zoom convertRect:zoom.bounds toView:nil]))) return false;
     NSImageView *backArrow = nil;
     NSTextField *backLabel = nil;
     for (NSView *child in back.subviews) {

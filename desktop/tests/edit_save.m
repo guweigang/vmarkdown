@@ -90,6 +90,9 @@ static bool vmd_test_document_tool_group_ready(void *handle, int *check) {
     NSView *account = vmd_test_view(header, @"chrome:account");
     if (!account) { *check = __LINE__; return false; }
     NSRect box = [account convertRect:account.bounds toView:content];
+    NSView *ring = vmd_test_view(header, @"toolbar-glass-account");
+    if (!ring || !NSEqualRects(box,[ring convertRect:ring.bounds toView:content]) ||
+        ring.subviews.count != 1 || ring.subviews.firstObject.layer.cornerRadius != 19) { *check = __LINE__; return false; }
     if (NSMinX(box)-previousRight != spacing || NSWidth(box)!=38 || NSHeight(box)!=38 ||
         fabs(NSMidY(box)-NSMinY(headerFrame)-26)>0.5 || NSMaxX(headerFrame)-NSMaxX(box)!=12) { *check = __LINE__; return false; }
     NSPoint center = NSMakePoint(NSMidX(box),NSMidY(box));
