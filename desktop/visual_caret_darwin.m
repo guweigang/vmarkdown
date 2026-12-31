@@ -640,16 +640,35 @@ static void vmd_restore_source_scroll_after_layout(void *editorObject, void *scr
     NSRange selection = editor.selectedRange;
     // The first AppKit layout after Save As can realign the clip to a line.
     // Restore the original offset after that layout without requesting another refresh.
-    dispatch_async(dispatch_get_main_queue(), ^{
+    // A resize can finish after the main queue has drained. Keep the
+    // viewport fixed for this layout only, never across new user input.
+    NSClipView *clip = scroll.contentView;
+    NSEvent *trigger = NSApp.currentEvent;
+    void (^restore)(void) = ^{
         if (!window || editor.window != window || scroll.window != window ||
             editor.hiddenOrHasHiddenAncestor || editor.hasMarkedText ||
             !NSEqualRanges(editor.selectedRange, selection)) return;
-        [window.contentView layoutSubtreeIfNeeded];
-        NSClipView *clip = scroll.contentView;
+        NSEvent *current = NSApp.currentEvent;
+        if (current != trigger && current && (current.type == NSEventTypeScrollWheel ||
+            current.type == NSEventTypeKeyDown || current.type == NSEventTypeLeftMouseDown ||
+            current.type == NSEventTypeLeftMouseDragged)) return;
         NSRect bounds = clip.bounds;
         if (bounds.origin.y == offset) return;
         bounds.origin.y = offset;
         [clip scrollToPoint:[clip constrainBoundsRect:bounds].origin];
         [scroll reflectScrolledClipView:clip];
+    };
+    [window.contentView layoutSubtreeIfNeeded];
+    restore();
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [window.contentView layoutSubtreeIfNeeded];
+        restore();
     });
+    CFRunLoopObserverRef observer = CFRunLoopObserverCreateWithHandler(NULL,
+        kCFRunLoopBeforeWaiting, false, LONG_MAX, ^(CFRunLoopObserverRef unused, CFRunLoopActivity activity) {
+            restore();
+        });
+    if (!observer) return;
+    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
+    CFRelease(observer);
 }

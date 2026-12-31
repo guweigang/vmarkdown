@@ -33,7 +33,14 @@ fn fit_current_source(_ voidptr) {
 		measured: true
 		element: source_measured_element(cached.element, height, rows)
 	}
-	ui.request_refresh()
+	// Apply the measured tree before restoring a reopened document. The
+	// initial estimated bounds can be too short to hold its saved offset.
+	offset := app.source_restore_offset or { 0.0 }
+	app.source_restore_offset = none
+	ui.refresh()
+	if offset > 0 && window.current().id == app.id && app.mode == .source {
+		app.restore_source_save_scroll(offset, true)
+	}
 }
 
 // Persist TextKit geometry before virtualizing the gutter. Scrolling through

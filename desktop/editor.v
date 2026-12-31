@@ -162,6 +162,14 @@ fn (app &Desktop) apply_editor_selection() {
 
 fn (mut app Desktop) restore_editor() {
 	offset := app.editor_y
+	$if macos {
+		app.source_restore_offset = none
+		if cached := app.source_editor_view {
+			if !cached.measured && !app.reveal_source && offset > 0 {
+				app.source_restore_offset = offset
+			}
+		}
+	}
 	app.apply_editor_selection()
 	if app.reveal_source {
 		app.reveal_editor_caret()

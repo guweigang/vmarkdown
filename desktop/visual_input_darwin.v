@@ -258,8 +258,8 @@ fn (app &Desktop) restore_source_save_scroll(offset f64, after_layout bool) {
 	ui.scroll_to_offset(id, offset)
 	if !after_layout { return }
 	editor := native_text_view(app.editor_text_id()) or { return }
-	root := macos.msg_id(macos.Id(ui.native_window_handle()), 'contentView')
-	scroll := find_native_view(root, id, false) or { return }
+	scroll := macos.msg_id(editor, 'enclosingScrollView')
+	if scroll == unsafe { nil } { return }
 	C.vmd_restore_source_scroll_after_layout(editor, scroll, offset)
 }
 
