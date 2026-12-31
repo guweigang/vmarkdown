@@ -118,6 +118,7 @@ fn tick_drag_scroll() {
 		if app.update_table_range(layout, x, y) {
 			app.refresh_visual_at_scroll()
 			window.drag_scroll.timer = ui.after(0.035, tick_drag_scroll)
+			$if desktop_ui_test ? { sample_completed_drag_scroll() }
 			return
 		}
 	}

@@ -20,12 +20,27 @@ $if desktop_ui_test ? {
 	}
 
 	fn prepare_quote_selection(stage int) {
+		// The resize notification and the next focus must not race a queued
+		// scroll from the previous drag. Finish layout before picking endpoints.
 		C.vmd_test_document_width(ui.native_window_handle(), quote_test_widths[(stage / 3) % quote_test_widths.len])
+		ui.refresh()
 		after_native_test(fn [stage] () {
 			mut app := (unsafe { desktop }).current()
 			app.visual.selection = VisualSelection{}
 			delivery_focus(mut app, if stage % 3 == 2 { '公式诊断与依赖' } else { quote_selection_text })
-			after_native_test(fn [stage] () { drag_quote_selection(stage) })
+			after_native_test(fn [stage] () { wait_quote_viewport(stage, ui.scroll_offset(ui.text_view_scroll_id(preview_id)), 20) })
+		})
+	}
+
+	fn wait_quote_viewport(stage int, offset f64, tries int) {
+		after_native_test(fn [stage, offset, tries] () {
+			current := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
+			if current != offset {
+				assert tries > 0, 'Quote viewport kept moving before drag'
+				wait_quote_viewport(stage, current, tries - 1)
+				return
+			}
+			drag_quote_selection(stage)
 		})
 	}
 

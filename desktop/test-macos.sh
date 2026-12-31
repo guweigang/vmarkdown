@@ -171,7 +171,7 @@ for paged in 0 1; do
 done
 quote_fixture="$scratch/documents/采购报价单.md"
 cp desktop/tests/quote-selection.md "$quote_fixture"
-VMD_TEST_CASE=quote-selection run_native_test 55 "$quote_fixture"
+VMD_TEST_CASE=quote-selection run_native_test 100 "$quote_fixture"
 VMD_TEST_CASE=table-insert-press run_native_test 75 "$quote_fixture"
 VMD_TEST_INSERT_ZOOM=50 VMD_TEST_CASE=table-insert-press run_native_test 75 "$quote_fixture"
 VMD_TEST_INSERT_MOMENTUM=1 VMD_TEST_CASE=table-insert-press run_native_test 75 "$quote_fixture"
@@ -188,14 +188,14 @@ for viewport in 620:0 620:50 620:125 620:200 1100:100 1100:150; do
   VMD_TEST_RAIL_WIDTH="${viewport%:*}" VMD_TEST_RAIL_ZOOM="${viewport#*:}" VMD_TEST_CASE=table-rails run_native_test 65 "$quote_fixture"
 done
 for paged in 0 1; do
-  VMD_TEST_PLUGINS="$scratch/table-range-plugins-$paged" VMD_TEST_TABLE_RANGE_PAGED="$paged" VMD_TEST_CASE=table-range run_native_test 65 "$quote_fixture"
+  VMD_TEST_PLUGINS="$scratch/table-range-plugins-$paged" VMD_TEST_TABLE_RANGE_PAGED="$paged" VMD_TEST_CASE=table-range run_native_test 125 "$quote_fixture"
 done
 # Small headers must leave the amount in the first data row draggable.
 # At high zoom the same drag also exercises horizontal scrolling.
 for viewport in 550:50 620:200; do
   VMD_TEST_PLUGINS="$scratch/table-range-plugins-$viewport" VMD_TEST_TABLE_RANGE_PAGED=1 \
     VMD_TEST_RANGE_WIDTH="${viewport%:*}" VMD_TEST_RANGE_ZOOM="${viewport#*:}" VMD_TEST_RANGE_AMOUNT=1 \
-    VMD_TEST_CASE=table-range run_native_test 65 "$quote_fixture"
+    VMD_TEST_CASE=table-range run_native_test 125 "$quote_fixture"
 done
 for paged in 0 1; do
   VMD_TEST_TABLE_CONTEXT_PAGED="$paged" VMD_TEST_CASE=table-context run_native_test 65 "$quote_fixture"

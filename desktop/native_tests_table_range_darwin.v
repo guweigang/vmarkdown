@@ -205,7 +205,8 @@ $if desktop_ui_test ? {
 	}
 
 	fn verify_quote_cross_page(baseline string, anchor string, destination string, start f64, tries int) {
-		after_native_test(fn [baseline, anchor, destination, start, tries] () {
+		mut observer := unsafe { long_drag_observer }
+		observer.callback = fn [baseline, anchor, destination, start, tries] () {
 			mut app := (unsafe { desktop }).current()
 			frame := app.content_frame(ui.bounds())
 			x, y := quote_range_point(app, destination)
@@ -246,7 +247,7 @@ $if desktop_ui_test ? {
 				assert C.vmd_test_paste_selection(ui.native_window_handle(), c'已核', false)
 				verify_cross_page_paste(baseline, r, 45)
 			})
-		})
+		}
 	}
 
 	fn verify_cross_page_paste(baseline string, range TableCellRange, tries int) {
