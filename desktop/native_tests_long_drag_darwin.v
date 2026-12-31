@@ -59,10 +59,12 @@ $if desktop_ui_test ? {
 				pages := math.abs(int((item.frame.y - first_page) / period) - int((other.frame.y - first_page) / period))
 				assert pages >= if stage < 4 { 1 } else { 2 }, 'fixture endpoints must span the intended pages'
 			}
-			app.preview_y = math.max(0, item.frame.y - frame.height * (if reverse { 0.72 } else { 0.28 }))
+			target_y := math.max(0, item.frame.y - frame.height * (if reverse { 0.72 } else { 0.28 }))
+			app.preview_y = target_y
 			app.reader_scroll = none
 			ui.refresh()
-			ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), app.preview_y)
+			app.restore_visual_selection()
+			ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), target_y)
 			after_native_test(fn [stage, reverse, anchor, end] () {
 				mut app := (unsafe { desktop }).current()
 				frame := app.content_frame(ui.bounds())
@@ -71,6 +73,8 @@ $if desktop_ui_test ? {
 				assert y > frame.y && y < frame.y + frame.height
 				handle := ui.native_window_handle()
 				offset := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
+				eprintln('Long drag ${stage}: start ${x},${y}, offset ${offset}')
+				if os.getenv('GITHUB_ACTIONS') == 'true' { C.vmd_test_move_document_pointer(handle, x, y) }
 				C.vmd_test_document_drag_event(handle, 0, x, y)
 				C.vmd_test_document_drag_event(handle, 1, x, if reverse { frame.y - 4 } else { frame.y + frame.height + 4 })
 				await_long_drag_scroll(LongDragTest{stage, anchor, end, offset}, 0)
@@ -116,6 +120,7 @@ $if desktop_ui_test ? {
 			offset := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
 			x, y := long_drag_point(app, frame, layout, test.end)
 			travel := if test.stage % 2 == 0 { offset - test.offset } else { test.offset - offset }
+			if tick % 10 == 0 { eprintln('Long drag ${test.stage}: tick ${tick} travel ${travel} target y ${y}') }
 			assert tick < 120, 'stage ${test.stage}: edge scroll traveled ${travel} pt, target y=${y}, viewport=${frame}'
 			if travel < 60 || y < frame.y + 72 || y > frame.y + frame.height - 72 {
 				await_long_drag_scroll(test, tick + 1)

@@ -708,9 +708,12 @@ static void vmd_test_document_drag_event(void *handle, int phase, double x, doub
     NSEvent *event = [NSEvent mouseEventWithType:type location:point modifierFlags:0
         timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
         context:nil eventNumber:phase + 1 clickCount:1 pressure:phase == 2 ? 0 : 1];
-    // A live drag has no queued mouse-up yet. Dispatch each event through
-    // AppKit now so a display update cannot overtake the down/drag pair.
-    [NSApp sendEvent:event];
+    // NSTextView may enter a nested tracking loop during mouseDown. Queue
+    // the initial pair together so the drag is available to that loop.
+    [NSApp postEvent:event atStart:NO];
+    // Tracking mode only dequeues drag and release events. Wait for the
+    // application-defined completion marker only after mouse-up.
+    if (phase == 2) VMDPendingGesture = YES;
 }
 
 static void vmd_test_axis_drag_event(void *handle, int phase, double x, double y) {
