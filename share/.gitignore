@@ -1,0 +1,15 @@
+node_modules/
+app.mts
+u3.json
+data/
+.wrangler/
+client.js
+generated/
+host-v2.js
+
+legacy.sha256
+owner.sha256
+edge.sha256
+pgpass
+*.sql.dump
+altare.mjs.map
