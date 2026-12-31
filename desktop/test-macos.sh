@@ -133,7 +133,9 @@ clang -fobjc-arc -fblocks -framework Cocoa -framework WebKit desktop/tests/share
 VMD_TEST_CASE=edit-save run_native_test 60 "$mixed_fixture"
 tail_fixture="$scratch/documents/Source Tail.md"
 awk 'BEGIN { for(i=1;i<370;i++) print "中文 Markdown 段落和图片。"; printf "![示例](https://example.org/"; for(i=0;i<180;i++) printf "long-image-component%%20"; print ")" }' > "$tail_fixture"
-VMD_TEST_CASE=source-tail run_native_test 45 "$tail_fixture"
+for width in 1100 550; do
+  VMD_TAIL_WIDTH="$width" VMD_TEST_CASE=source-tail run_native_test 45 "$tail_fixture"
+done
 about_fixture="$scratch/documents/About Check.md"
 printf 'Original\n' > "$about_fixture"
 VMD_TEST_CASE=about run_native_test 45 "$about_fixture"

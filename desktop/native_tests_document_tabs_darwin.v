@@ -284,7 +284,8 @@ $if desktop_ui_test ? {
 			assert !C.vmd_test_has_view(handle, dot.str), 'A clean document still shows a yellow dot'
 			editor := native_text_view(doc.visual_id()) or { panic('Missing native document editor') }
 			assert C.vmd_test_insert_text(handle, editor, c'新增')
-			after_native_test(fn [id, filename, path, dot] () {
+			assert doc.dirty()
+			await_dirty_dot(dot, 10, fn [id, filename, path, dot] () {
 				assert_dirty_tab_layout(id, filename, dot, true)
 				on_action('new-tab')
 				after_native_test(fn [id, filename, path, dot] () {
@@ -306,6 +307,19 @@ $if desktop_ui_test ? {
 					})
 				})
 			})
+		})
+	}
+
+	// Editing posts the header refresh asynchronously. Wait for its first paint
+	// without forcing a refresh or delaying the model assertion.
+	fn await_dirty_dot(dot string, remaining int, ready fn ()) {
+		after_native_test(fn [dot, remaining, ready] () {
+			if C.vmd_test_has_view(ui.native_window_handle(), dot.str) {
+				ready()
+				return
+			}
+			assert remaining > 0, 'Missing unsaved indicator ${dot} after editing'
+			await_dirty_dot(dot, remaining - 1, ready)
 		})
 	}
 

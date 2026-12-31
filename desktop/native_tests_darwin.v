@@ -200,6 +200,7 @@ $if desktop_ui_test ? {
 			return
 		}
 		if os.getenv('VMD_TEST_CASE') == 'source-tail' {
+			C.vmd_test_document_size(ui.native_window_handle(), os.getenv('VMD_TAIL_WIDTH').int(), 700)
 			after_native_test(fn () {
 				mut app := (unsafe { desktop }).current()
 				app.switch_mode(.source)
@@ -520,10 +521,16 @@ $if desktop_ui_test ? {
 		scroll := macos.msg_id(field, 'enclosingScrollView')
 		visible := macos.msg_rect(scroll, 'documentVisibleRect')
 		manager := macos.msg_id(field, 'layoutManager')
+		// A gutter refresh can invalidate TextKit's extra fragment until the next paint.
+		macos.msg_void1(manager, 'ensureLayoutForTextContainer:', macos.msg_id(field, 'textContainer'))
 		last := macos.msg_rect(manager, 'extraLineFragmentRect')
 		y := ui.scroll_offset(id)
 		assert ui.text(app.editor_text_id()) == app.source && !app.dirty()
+		doc := macos.msg_rect(macos.msg_id(scroll, 'documentView'), 'frame')
+		cached := app.source_editor_view or { panic('No source view cache') }
+		eprintln('source-tail step=${step}, measured=${cached.measured}, focus=${cached.config.focused}, width=${visible.width}, visible=${visible.y + visible.height}, doc=${doc.height}, last=${last.y}+${last.height}')
 		if step > 1 {
+			assert cached.measured
 			assert y > 5000 && math.abs(y - previous) < 1, 'Source bounced at step ${step} from ${previous} to ${y}'
 			assert last.height > 0 && visible.y + visible.height >= last.y + last.height + 8
 		}
