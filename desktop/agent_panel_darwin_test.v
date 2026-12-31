@@ -448,3 +448,14 @@ fn test_inventory_status_filter() ! {
 	assert req.rows.len == 1 && req.rows.first().text.contains('检查库存'), req.rows.str()
 	assert !DocumentCall{ tool: 'list_objects', kind: 'image', operation: 'list', state: 'open' }.valid()
 }
+
+fn test_calculation_scope_is_never_sampled() ! {
+	doc := '## 预算\n\n' + '支出 12 元\n'.repeat(20) + '\n## 其他\n\n成本 22 元'
+	app := Desktop{source: doc}
+	base := AgentRequest{prompt:'合计预算'}
+	call := DocumentCall{tool:'calculate', scope:'document', section:'预算'}
+	rows := app.document_request(base, call)!.rows
+	assert rows.len == 22 && !rows.any(it.text.contains('22 元'))
+	assert calculation_rows(doc, '1 + 2', DocumentCall{scope:'question'})!.len == 1
+	if _ := calculation_rows(doc.repeat(9), '合计', DocumentCall{scope:'document'}) { assert false }
+}

@@ -248,6 +248,10 @@ fn (mut app Desktop) request_answer(prompt string, mode int, retry int) ! {
 // version. Enumeration is exact, while synthesis uses ranked evidence.
 fn (app &Desktop) document_request(base AgentRequest, call DocumentCall) !AgentRequest {
 	if !call.valid() { return error('Invalid document query') }
+	if call.tool == 'calculate' {
+		return AgentRequest{ ...base, select_tool: false, tool: call.tool, history: [],
+			rows: calculation_rows(app.source, base.prompt, call)! }
+	}
 	if call.tool == 'read_section' {
 		return AgentRequest{ ...base, select_tool: false, tool: call.tool, stream: true,
 			rows: section_evidence(app.source, call)!, history: [] }

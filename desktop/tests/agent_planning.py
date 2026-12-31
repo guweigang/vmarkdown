@@ -62,6 +62,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Selector) as server:
         ("list_headings", {"level": 3, "operation": "count", "keyword": "Harness"}),
         ("read_table", {"query": "纸箱"}),
         ("list_objects", {"kind": "image", "operation": "list"}),
+        ("calculate", {"scope":"document"}),
         ("read_section", {"section": "背景", "compare": "结论"}),
         ("find_text", {"keyword": "许可", "operation": "count"}),
         ("unsupported", {}),
@@ -77,7 +78,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Selector) as server:
         assert body["tool_choice"] == "auto"
         assert {t["function"]["name"] for t in body["tools"]} == {
             "list_headings", "read_table", "list_formulas", "read_reviews", "read_passages",
-            "list_objects", "find_text", "read_section", "suggest_edits", "unsupported", "check_consistency"}
+            "calculate", "list_objects", "find_text", "read_section", "suggest_edits", "unsupported", "check_consistency"}
         if tool == "quota":
             assert result == {"error": "quota"}, result
         elif tool == "unsupported":
@@ -88,3 +89,43 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Selector) as server:
             assert result["tool"] == tool and args.items() <= result.items(), result
     server.shutdown()
 print("Model-selected document tools and argument validation passed.")
+
+
+class Arithmetic(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert not body["stream"]
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        plan = json.dumps(dict(op=op, ids=ids, answer=999999))
+        self.wfile.write(json.dumps(dict(choices=[dict(message=dict(content=plan))])).encode())
+
+
+with ThreadingHTTPServer(("127.0.0.1", 0), Arithmetic) as server:
+    Thread(target=server.serve_forever, daemon=True).start()
+    for op, terms, expected in [
+        ("difference", ["1200 元", "1500 元"], " = 300元"),
+        ("change_percent", ["1200", "1500"], " = 25%"),
+        ("sum", ["0.1", "0.2"], " = 0.3"),
+        ("sum", ["1,200.35", "0.65"], " = 1201"),
+        ("product", ["1500", "15%"], " = 225"),
+        ("average", ["-5", "3"], " = -1"),
+        ("divide", ["1", "3"], " ≈ 0.33333333"),
+        ("divide", ["1", "0"], None),
+        ("sum", ["1 元", "10 万元"], None),
+        ("write", ["1", "2"], None),
+        ("subtract", ["1"], None),
+        ("max", ["123", "456"], None),
+    ]:
+        ids = ["N0", "N99" if op == "max" else "N1"]
+        req = dict(mode=0, tool="calculate", prompt="计算", port=server.server_port, model="qa",
+                   rows=[dict(line=i+2, text=t) for i,t in enumerate(terms)])
+        result = json.loads(subprocess.check_output([helper], input=json.dumps(req), text=True, timeout=10))
+        assert "999999" not in result["answer"]
+        if expected:
+            assert expected in result["answer"] and result["line"] == 2, result
+        else:
+            assert result["line"] == 0 and "无法可靠计算" in result["answer"], result
+    server.shutdown()
+print("Exact arithmetic, source references, units, invalid operands and divide-by-zero passed.")

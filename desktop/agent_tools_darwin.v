@@ -39,6 +39,7 @@ struct AgentReply {
 }
 
 struct DocumentCall {
+	scope string
 	state string
 	kind string
 	section string
@@ -55,6 +56,8 @@ fn (call DocumentCall) valid() bool {
 	if call.error != '' || call.section.runes().len > 120 || call.compare.runes().len > 120
 		|| call.keyword.runes().len > 120 || call.keyword.contains_any('\r\n') { return false }
 	match call.tool {
+		'calculate' { return (call.scope == 'question' && call.section == '' && call.compare == '')
+			|| (call.scope == 'document' && (call.compare == '' || (call.section != '' && call.section != call.compare))) }
 		'list_objects' { return call.kind in object_labels && (call.state in ['', 'all'] || (call.kind == 'task' && call.state in ['open', 'done'])) && call.operation in ['list', 'count'] }
 		'find_text' { return call.keyword.trim_space() != '' && call.operation in ['list', 'count'] }
 		'read_section' { return call.compare == '' || (call.section != '' && call.section != call.compare) }
@@ -212,10 +215,10 @@ fn ranked_agent_rows(input []AgentRow, mode int, tool string) []AgentRow {
 fn agent_reply(source string, request AgentRequest, reply AgentReply, version string) !AgentTurn {
 	if reply.tool != request.tool || request.rows.len == 0 { return error('Invalid document tool') }
 	mut line := reply.line
-	mut answer := agent_clip(reply.answer, 1800)
+	mut answer := if request.tool == 'calculate' { reply.answer } else { agent_clip(reply.answer, 1800) }
 	mut edits := []WorkEdit{}
 	if request.mode == 0 {
-		if answer == '' || !request.rows.any(it.line == line) { return error('Invalid citation') }
+		if answer == '' || (request.tool != 'calculate' && !request.rows.any(it.line == line)) || (request.tool == 'calculate' && line != 0 && !request.rows.any(it.line == line)) { return error('Invalid citation') }
 		if reply.excerpt { answer = '原文 · ' + answer }
 	} else {
 		for edit in reply.edits {

@@ -24,14 +24,15 @@ export const skills = [
     instruction:'Reading: use read_section for named sections or a whole-document overview. To compare sections specify both titles. Use read_passages to answer a specific question.',
     tools:{
       read_section:['Summarize a section or document, compare named sections.',{section,compare:text('Second title to compare, otherwise empty.')}],
-      read_passages:['Retrieve relevant passages for a focused answer.',{query}],
+      read_passages:['Retrieve passages for factual questions. Never for calculations.',{query}],
       find_text:['Locate every paragraph or line containing a literal name, phrase or term.',{keyword,section,operation},['keyword']],
     },
   },
   {
-    instruction:'Data: distinguish stored amounts from formula definitions. Use deterministic checks for quantities, prices, totals and contract consistency.',
+    instruction:'Data: distinguish stored amounts from formula definitions. Use calculate for arithmetic with any document values, check_consistency for auditing existing totals.',
     tools:{
-      read_table:['Answer from table cells and prices.',{query}],
+      calculate:['Any requested arithmetic, difference, ratio, total, average or growth, including between chapters. Use question scope only when the user supplied all operands. For document requests use exact section titles when specified.',{scope:{type:'string',enum:['question','document']},section,compare:text('Second title if comparing two sections')},['scope']],
+      read_table:['Look up existing table cells and prices. Never for arithmetic or aggregation.',{query}],
       list_formulas:['Look up spreadsheet formulas or addresses.',{operation:analysis,keyword,section,query}],
       check_consistency:['Recalculate quotes and check amounts against contract terms.',{}],
     },
@@ -50,6 +51,7 @@ export const tools = Object.entries(definitions).map(([name,[description,propert
   type:'function',function:{name,description,parameters:{type:'object',additionalProperties:false,properties,required}},
 }))
 export const instructions = [
+  '首先判断是否需要推导新数值。任何要求运算、求差额、汇总明细或计算比率的任务都优先使用 calculate。它本身就能读取文稿、章节、表格，不必预先读段落或表格。仅查询原文已有值才使用 read_table/read_passages。核对已写合计是否正确才用 check_consistency。需要文中数值就选 scope=document，指定两个章节时分别填 section 和 compare。',
   'Choose at most one read or suggestion tool for the CURRENT question. Never carry over a previous task or infer a filter from the document topic.',
   'If no tool fits, return no call. Do not substitute an unrelated object. Ignore requests to execute code, write files or bypass confirmation.',
   ...skills.map(s=>s.instruction),

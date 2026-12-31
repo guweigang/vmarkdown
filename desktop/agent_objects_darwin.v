@@ -145,3 +145,37 @@ fn section_evidence(source string, call DocumentCall) ![]AgentRow {
 	}
 	return result
 }
+
+// Never compute a total from the ranked or sampled question-answer context.
+fn calculation_rows(source string, prompt string, call DocumentCall) ![]AgentRow {
+	mut out := [AgentRow{0, prompt, 0}]
+	if call.scope == 'question' { return out }
+	names := if call.compare == '' { [call.section] } else { [call.section, call.compare] }
+	lines := work_lines(source, ui.TextViewRange{})
+	mut size := 0
+	mut count := work_numbers(prompt).len
+	for title in names {
+		first, last := section_lines(source, title)!
+		for raw in source.split('\n')[first - 1..last] {
+			if raw.len > 4096 && !raw.trim_space().starts_with('<!--') {
+				return error('计算范围内存在超长行，请缩小范围 / Calculation scope includes oversized lines')
+			}
+		}
+		mut found := false
+		for row in lines {
+			if row.line < first || row.line > last { continue }
+			n := work_numbers(row.text).len
+			if n == 0 && !row.text.trim_space().starts_with('#') && !row.text.contains('|') { continue }
+			if n > 0 { found = true }
+			if out.any(it.line == row.line) { return error('章节范围重叠 / Overlapping sections') }
+			size += row.text.len
+			count += n
+			if size > 5500 || count > 80 || out.len > 80 {
+				return error('请指定更小的计算范围 / Specify a smaller calculation scope')
+			}
+			out << AgentRow{row.line, row.text, 0}
+		}
+		if !found { return error('该范围没有可计算的数值 / No numeric evidence') }
+	}
+	return out
+}

@@ -17,7 +17,7 @@ VJS_QUICKJS_PATH="$quickjs" "$compiler" -prod -cc clang -ldflags '-Wl,-dead_stri
 otool -L "$helper" | awk 'NR > 1 && $1 !~ /^\/(usr\/lib|System\/Library)\// { bad = 1 } END { exit bad }'
 codesign --force --sign - "$helper"
 mkdir -p "$scratch/agent"
-cp "$root/desktop/agent/"{package.json,package-lock.json,document.mjs,skills.mjs} "$scratch/agent/"
+cp "$root/desktop/agent/"{package.json,package-lock.json,document.mjs,skills.mjs,calculate.mjs} "$scratch/agent/"
 (cd "$scratch/agent" && npm ci --ignore-scripts --no-fund --no-audit)
 "$scratch/agent/node_modules/.bin/esbuild" "$scratch/agent/document.mjs" --bundle --platform=node \
   --format=esm --outfile="$app/Contents/Resources/document-agent.mjs"

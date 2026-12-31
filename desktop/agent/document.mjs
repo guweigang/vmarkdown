@@ -1,3 +1,4 @@
+import { calculate } from './calculate.mjs'
 import { tools, instructions as skillInstructions, parseCall } from './skills.mjs'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
@@ -69,6 +70,7 @@ const registry = createRegistry()
 const tool = input.tool
 const direct = input.direct === true
 if ((mode === 3) !== (tool === 'plan_task')) throw Error('Invalid planner scope')
+if (tool==='calculate' && (mode!==0 || direct || outline)) throw Error('Invalid calculation scope')
 let called = false
 if (tool) {
   if (tool === 'unsupported' || (tool !== 'plan_task' && !tools.some(t=>t.function.name===tool))) throw Error('Unknown tool')
@@ -82,6 +84,10 @@ if (tool) {
       async execute(args) {
         if (called) throw Error('Duplicate tool call')
         called = true
+        if(tool==='calculate') {
+          const result=await calculate(rows,prompt,id,postCompletion)
+          return {output:[{type:'text',text:JSON.stringify(result)}]}
+        }
         if (outline) {
           // Pi bounds tool messages. Refer to the host's immutable snapshot
           // by its ordered range instead of serializing every title twice.
@@ -135,6 +141,10 @@ const models = {
         return stream
       }
       const evidence = JSON.parse(result.content[0].text)
+      if (tool==='calculate') {
+        stream.push({type:'done',reason:'stop',message:{...base,usage:emptyUsage,content:[{type:'text',text:JSON.stringify(evidence)}],stopReason:'stop'}})
+        return stream
+      }
       if (outline) {
         // The host already owns these rows. Acknowledge the exact result
         // after Pi dispatches the read tool, without forwarding it to a model.
@@ -249,7 +259,7 @@ try {
     const line = Number(parsed.line)
     const text = String(parsed.answer ?? '').trim()
     const supported = grounded(parsed)
-    const result = supported || direct ? {line, answer:text} :
+    const result = supported || direct || tool==='calculate' ? {line, answer:text} :
       {line:rows[0].line,answer:rows[0].text,excerpt:true}
     console.log(JSON.stringify(tool ? {...result,tool} : supported ? result : {}))
   } else {
