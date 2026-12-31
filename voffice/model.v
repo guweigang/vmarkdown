@@ -24,19 +24,21 @@ pub enum RunKind {
 
 pub struct Run {
 pub:
-	kind        RunKind
-	target      int
-	wrap        Wrap
-	text        string
-	link        string
-	bold        bool
-	italic      bool
-	underline   bool
-	strike      bool
-	code        bool
-	highlight   bool
-	superscript bool
-	subscript   bool
+	size_half_points int      @[omitempty]
+	reviews          []Review @[omitempty]
+	kind             RunKind
+	target           int
+	wrap             Wrap
+	text             string
+	link             string
+	bold             bool
+	italic           bool
+	underline        bool
+	strike           bool
+	code             bool
+	highlight        bool
+	superscript      bool
+	subscript        bool
 	// Image index in the host's resource array. Text holds alternative text.
 	resource int
 	width    f64
@@ -70,18 +72,30 @@ pub:
 	cells     []Cell
 }
 
+// Distances are twips. Automatic line spacing uses 240 units per line.
+pub struct ParagraphLayout {
+pub:
+	left   int
+	first  int
+	right  int
+	before int
+	after  int
+	line   int
+}
+
 pub struct Block {
 pub:
-	kind     BlockKind
-	bookmark int
+	paragraph  ParagraphLayout @[omitempty]
+	kind       BlockKind
+	bookmark   int
 	page_label string // Formatted page of this bookmark in the host print layout.
-	sequence Sequence
-	number   int
-	layout   Section
-	level    int
-	runs     []Run
-	rows     []Row
-	list_id  int
+	sequence   Sequence
+	number     int
+	layout     Section
+	level      int
+	runs       []Run
+	rows       []Row
+	list_id    int
 }
 
 pub struct List {
@@ -134,7 +148,8 @@ pub:
 // The host owns the resource bytes. They never cross the script boundary.
 pub struct Resources {
 pub:
-	images [][]u8
+	return_id string
+	images    [][]u8
 }
 
 pub struct ExportRequest {

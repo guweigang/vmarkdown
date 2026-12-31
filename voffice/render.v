@@ -46,6 +46,9 @@ fn word_run(run Run, header bool) string {
 	text := run.text
 	if text == '' { return '' }
 	mut props := ''
+	if run.size_half_points >= 12 && run.size_half_points <= 144 {
+		props += '<w:sz w:val="${run.size_half_points}"/>'
+	}
 	flags := [run.code, run.bold || header, run.italic, run.strike, run.link != '', run.highlight,
 		run.underline || run.link != '', run.superscript, run.subscript]
 	for index, tag in [
@@ -77,10 +80,16 @@ fn (mut w WordDocument) runs(runs []Run, resources Resources, header bool) !stri
 				if run.target !in w.bookmarks { return error('Unknown Word reference') }
 				command := if run.kind == .reference { 'REF' } else { 'PAGEREF' }
 				label := w.bookmarks[run.target]
-				cache := if run.kind == .reference { run.text } else if label != '' { label } else { '…' }
+				cache := if run.kind == .reference {
+					run.text
+				} else if label != '' {
+					label
+				} else {
+					'…'
+				}
 				field(command + ' MDX${run.target} \\h', cache)
 			}
-			.text { word_run(run, header) }
+			.text { w.reviewed_run(run, header)! }
 			.image { w.picture(run, resources)! }
 			.line_break { '<w:r><w:br/></w:r>' }
 			.page_break { '<w:r><w:br w:type="page"/></w:r>' }

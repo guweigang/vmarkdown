@@ -244,3 +244,9 @@ fn markdown_bom(encoding MarkdownEncoding) []u8 {
 		.gbk, .gb18030 { []u8{} }
 	}
 }
+
+// replace_file_bytes_if_unchanged atomically publishes a binary document using
+// the same compare-before-rename and locking rules as Markdown saves.
+pub fn replace_file_bytes_if_unchanged(path string, expected []u8, data []u8) ! {
+	atomic_write_markdown_file_bytes(path, data, expected)!
+}

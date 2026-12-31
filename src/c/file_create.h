@@ -1,7 +1,7 @@
 #pragma once
 #include <errno.h>
 #include <fcntl.h>
-#include <stdio.h>
+#include <stddef.h>
 #ifdef _WIN32
 #include <io.h>
 #include <sys/stat.h>

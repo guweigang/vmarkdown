@@ -12,6 +12,9 @@ struct WordDocument {
 	page    Page
 	facing  bool
 mut:
+	comments []string
+	threads []string
+	revision_id int
 	parts          map[string][]u8
 	relationships  []string
 	abstract_lists []string
@@ -48,7 +51,7 @@ fn word_styles(color string) string {
 	return styles + '<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:rPr><w:sz w:val="20"/></w:rPr></w:style></w:styles>'
 }
 
-fn (mut w WordDocument) package(body string) ![]u8 {
+fn (mut w WordDocument) package(body string, return_id string) ![]u8 {
 	mut types := '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/>'
 	for name, kind in {
 		'document':  'document.main'
@@ -64,8 +67,15 @@ fn (mut w WordDocument) package(body string) ![]u8 {
 	update := if body.contains('w:dirty="true"') { '<w:updateFields w:val="true"/>' } else { '' }
 	w.parts['word/settings.xml'] = (word_xml + '<w:settings xmlns:w="${word_ns}">${even}${update}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>').bytes()
 	w.relation('numbering', 'numbering.xml')
+	w.package_comments()
+	mut extra := ''
+	if return_id != '' {
+		extra = '<Relationship Id="rId2" Type="${word_rel}/custom-properties" Target="docProps/custom.xml"/>'
+		types += '<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/>'
+		w.parts['docProps/custom.xml'] = (word_xml + '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2" name="MarkDocXReturn"><vt:lpwstr>' + word_escape(return_id) + '</vt:lpwstr></property></Properties>').bytes()
+	}
 	w.parts['[Content_Types].xml'] = (word_xml + types + w.overrides + '</Types>').bytes()
-	w.parts['_rels/.rels'] = (word_xml + word_rels + '<Relationship Id="rId1" Type="${word_rel}/officeDocument" Target="word/document.xml"/></Relationships>').bytes()
+	w.parts['_rels/.rels'] = (word_xml + word_rels + '<Relationship Id="rId1" Type="${word_rel}/officeDocument" Target="word/document.xml"/>${extra}</Relationships>').bytes()
 	w.parts['word/_rels/document.xml.rels'] = (word_xml + word_rels + w.relationships.join('') + '</Relationships>').bytes()
 	w.parts['word/styles.xml'] = (word_xml + word_styles(w.options.heading_color)).bytes()
 	w.parts['word/numbering.xml'] = (word_xml + '<w:numbering xmlns:w="${word_ns}">' + w.abstract_lists.join('') + w.lists.join('') + '</w:numbering>').bytes()

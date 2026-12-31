@@ -159,6 +159,7 @@ fn write_docx(doc Document, resources Resources, options Options) ![]u8 {
 				'<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${b.list_id}"/></w:numPr>'
 			}
 			.rule { '<w:pBdr><w:bottom w:val="single" w:sz="6" w:color="999999"/></w:pBdr>' }
+			.paragraph { b.paragraph.properties()! }
 			else { '' }
 		}
 		mut content := w.runs(b.runs, resources, false)!
@@ -172,5 +173,15 @@ fn write_docx(doc Document, resources Resources, options Options) ![]u8 {
 	}
 	if doc.blocks.len == 0 || doc.blocks.last().kind == .table { out.write_string('<w:p/>') }
 	out.write_string(w.section(current, first)!)
-	return w.package(out.str())
+	return w.package(out.str(), resources.return_id)
+}
+
+fn (p ParagraphLayout) properties() !string {
+	if p == ParagraphLayout{} { return '' }
+	if p.left < 0 || p.left > 20000 || p.right < 0 || p.right > 20000 || p.first < -p.left || p.first > 20000 || p.before < 0 || p.before > 7200 || p.after < 0 || p.after > 7200 || (p.line != 0 && (p.line < 240 || p.line > 960)) {
+		return error('Invalid paragraph layout')
+	}
+	line := if p.line > 0 { ' w:line="${p.line}" w:lineRule="auto"' } else { '' }
+	first := if p.first < 0 { 'w:hanging="${-p.first}"' } else { 'w:firstLine="${p.first}"' }
+	return '<w:spacing w:before="${p.before}" w:after="${p.after}"${line}/><w:ind w:left="${p.left}" w:right="${p.right}" ${first}/>'
 }
