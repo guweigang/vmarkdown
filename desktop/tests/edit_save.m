@@ -1480,8 +1480,20 @@ static bool vmd_test_studio_symbol(const char *needle, int offset, bool click) {
         if (!click) {mdx_select(point.location,0);return true;}
     }
 #endif
-    NSRect rect = [editor firstRectForCharacterRange:NSMakeRange(point.location,1) actualRange:NULL];
-    NSPoint p = [editor.window convertPointFromScreen:NSMakePoint(NSMidX(rect),NSMidY(rect))];
+    NSPoint p;
+    if (kit) {
+        // firstRectForCharacterRange can give the insertion edge. Aim at
+        // the visible glyph, including on short windows and 1x displays.
+        NSLayoutManager *layout = editor.layoutManager;
+        NSRange glyphs = [layout glyphRangeForCharacterRange:NSMakeRange(point.location,1) actualCharacterRange:NULL];
+        NSRect rect = [layout boundingRectForGlyphRange:glyphs inTextContainer:editor.textContainer];
+        rect = NSOffsetRect(rect,editor.textContainerOrigin.x,editor.textContainerOrigin.y);
+        [editor scrollRectToVisible:NSInsetRect(rect,-4,-8)];
+        p = [editor convertPoint:NSMakePoint(NSMidX(rect),NSMidY(rect)) toView:nil];
+    } else {
+        NSRect rect = [editor firstRectForCharacterRange:NSMakeRange(point.location,1) actualRange:NULL];
+        p = [editor.window convertPointFromScreen:NSMakePoint(NSMidX(rect),NSMidY(rect))];
+    }
     for (NSNumber *type in @[@(NSEventTypeLeftMouseDown),@(NSEventTypeLeftMouseUp)]) {
         [NSApp sendEvent:[NSEvent mouseEventWithType:type.integerValue location:p
             modifierFlags:NSEventModifierFlagCommand timestamp:NSProcessInfo.processInfo.systemUptime

@@ -95,15 +95,28 @@ $if desktop_ui_test ? {
 			y + item.frame.y + item.frame.height / 2
 	}
 
+	// Observe each completed edge-scroll step. A wall-clock poll can jump
+	// over the entire visible target on a short, busy hosted display.
+	const long_drag_observer = &NativeTestTimer{}
+
+	fn sample_completed_drag_scroll() {
+		mut observer := unsafe { long_drag_observer }
+		if observer.callback == unsafe { nil } { return }
+		callback := observer.callback
+		observer.callback = unsafe { nil }
+		callback()
+	}
+
 	fn await_long_drag_scroll(test LongDragTest, tick int) {
-		sample_native_drag(fn [test, tick] () {
+		mut observer := unsafe { long_drag_observer }
+		observer.callback = fn [test, tick] () {
 			mut app := (unsafe { desktop }).current()
 			frame := app.content_frame(ui.bounds())
 			layout := app.reader_display_layout(frame)
 			offset := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
 			x, y := long_drag_point(app, frame, layout, test.end)
 			travel := if test.stage % 2 == 0 { offset - test.offset } else { test.offset - offset }
-			assert tick < 55, 'stage ${test.stage}: edge scroll traveled ${travel} pt, target y=${y}, viewport=${frame}'
+			assert tick < 120, 'stage ${test.stage}: edge scroll traveled ${travel} pt, target y=${y}, viewport=${frame}'
 			if travel < 60 || y < frame.y + 72 || y > frame.y + frame.height - 72 {
 				await_long_drag_scroll(test, tick + 1)
 				return
@@ -119,7 +132,7 @@ $if desktop_ui_test ? {
 			}
 			C.vmd_test_document_drag_event(handle, 1, x, y)
 			after_native_test(fn [test] () { settle_long_drag(test) })
-		})
+		}
 	}
 
 	fn verify_release_at_edge(test LongDragTest) {

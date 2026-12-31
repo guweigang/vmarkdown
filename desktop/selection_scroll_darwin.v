@@ -125,4 +125,7 @@ fn tick_drag_scroll() {
 		app.visual.selection.end = position
 	}
 	window.drag_scroll.timer = ui.after(0.035, tick_drag_scroll)
+	$if desktop_ui_test ? {
+		sample_completed_drag_scroll()
+	}
 }

@@ -72,8 +72,17 @@ $if desktop_ui_test ? {
 		assert_quote_cell_hit(handle, x, y)
 		assert_quote_cell_hit(handle, end_x, end_y)
 		C.vmd_test_drag_document_text(handle, x, y, end_x, end_y)
-		after_native_test(fn [baseline, paged, from_amount] () {
+		await_quote_range_release(baseline, paged, from_amount, 20)
+	}
+
+	fn await_quote_range_release(baseline string, paged bool, from_amount bool, tries int) {
+		after_native_test(fn [baseline, paged, from_amount, tries] () {
 			mut app := (unsafe { desktop }).current()
+			// A timer can run between posted drag events. Never repeat the gesture.
+			if app.table_range_drag != none && tries > 0 {
+				await_quote_range_release(baseline, paged, from_amount, tries - 1)
+				return
+			}
 			r := quote_selected_range(app)
 			col := if from_amount { 1 } else { 0 }
 			assert r == TableCellRange{TableCoordinate{1, col}, TableCoordinate{2, 1 - col}}, '${r}'
