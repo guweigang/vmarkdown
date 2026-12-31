@@ -24,15 +24,15 @@ static bool vmd_test_app_active(void) {
     return NSApp.isActive;
 }
 
-static bool vmd_test_document_tool_group(void *handle) {
+static bool vmd_test_document_tool_group_ready(void *handle, int *check) {
     NSView *content = [(NSWindow *)handle contentView];
     NSView *header = vmd_test_view(content, @"document-header");
-    if (vmd_test_view(header, @"plugin:workbench")) return false;
+    if (vmd_test_view(header, @"plugin:workbench")) { *check = __LINE__; return false; }
     NSMutableArray *groups=[NSMutableArray arrayWithObjects:@[@"toolbar-glass-navigation",@"chrome:view"],nil];
     CGFloat width=NSWidth(header.bounds);
     CGFloat spacing=width<780 ? 4 : 8;
     if(width>=600)[groups addObject:@[@"toolbar-glass-group-new-tab",@"new-tab"]];
-    else if(vmd_test_view(header,@"new-tab"))return false;
+    else if(vmd_test_view(header,@"new-tab")){ *check = __LINE__; return false; }
     if(width<676)
         [groups addObject:@[@"toolbar-glass-group-chrome:more",@"chrome:more"]];
     else if(width<740 && vmd_test_view(header,@"chrome:insert"))
@@ -47,15 +47,15 @@ static bool vmd_test_document_tool_group(void *handle) {
     CGFloat previousRight = NSMinX(headerFrame);
     for (NSArray *identifiers in groups) {
         NSView *group = vmd_test_view(header, identifiers[0]);
-        if (!group || group.subviews.count != 1) return false;
+        if (!group || group.subviews.count != 1) { *check = __LINE__; return false; }
         NSRect groupFrame = [group convertRect:group.bounds toView:content];
-        if (NSHeight(groupFrame) != 38 || fabs(NSMidY(groupFrame)-NSMinY(headerFrame)-26)>0.5) return false;
+        if (NSHeight(groupFrame) != 38 || fabs(NSMidY(groupFrame)-NSMinY(headerFrame)-26)>0.5) { *check = __LINE__; return false; }
         CGFloat gap = NSMinX(groupFrame) - previousRight;
         if (identifiers == groups[0]) {
-            if (gap!=95) return false;
+            if (gap!=95) { *check = __LINE__; return false; }
         } else if (identifiers == groups[1]) {
-            if (gap<8) return false;
-        } else if (gap!=spacing) return false;
+            if (gap<8) { *check = __LINE__; return false; }
+        } else if (gap!=spacing) { *check = __LINE__; return false; }
         previousRight=NSMaxX(groupFrame);
         NSView *effect = group.subviews.firstObject.subviews.firstObject;
         CGFloat radius = effect.layer.cornerRadius;
@@ -64,41 +64,73 @@ static bool vmd_test_document_tool_group(void *handle) {
             if ([effect isKindOfClass:NSGlassEffectView.class]) radius = ((NSGlassEffectView *)effect).cornerRadius;
         }
 #endif
-        if (radius != 19) return false;
+        if (radius != 19) { *check = __LINE__; return false; }
         for (NSUInteger i = 1; i < identifiers.count; ++i) {
             NSView *button = vmd_test_view(header, identifiers[i]);
             NSRect buttonFrame = [button convertRect:button.bounds toView:content];
             if (!button || !NSContainsRect(groupFrame, buttonFrame) ||
-                NSMinX(buttonFrame) != NSMinX(groupFrame) + 40 * (i - 1)) return false;
+                NSMinX(buttonFrame) != NSMinX(groupFrame) + 40 * (i - 1)) { *check = __LINE__; return false; }
             NSPoint center = NSMakePoint(NSMidX(button.bounds), NSMidY(button.bounds));
             NSView *hit = [content hitTest:[button convertPoint:center toView:content.superview]];
             while (hit && hit != button) hit = hit.superview;
-            if (hit != button) return false;
+            if (hit != button) { *check = __LINE__; return false; }
         }
     }
     if (NSHeight(headerFrame) > 52) {
         NSView *rail = vmd_test_view(header, @"toolbar-glass-tab-rail");
         NSView *pill = vmd_test_view(header, @"documents:component:indicator");
-        if (!rail || !pill) return false;
+        if (!rail || !pill) { *check = __LINE__; return false; }
         NSRect outer = [rail convertRect:rail.bounds toView:header];
         NSRect inner = [pill convertRect:pill.bounds toView:header];
         CGFloat top = NSMinY(inner) - NSMinY(outer);
         CGFloat bottom = NSMaxY(outer) - NSMaxY(inner);
         fprintf(stderr, "Tab selection insets: %.1f / %.1f pt\n", top, bottom);
-        if (fabs(top - 3) > 0.01 || fabs(bottom - 3) > 0.01) return false;
+        if (fabs(top - 3) > 0.01 || fabs(bottom - 3) > 0.01) { *check = __LINE__; return false; }
     }
     NSView *account = vmd_test_view(header, @"chrome:account");
-    if (!account) return false;
+    if (!account) { *check = __LINE__; return false; }
     NSRect box = [account convertRect:account.bounds toView:content];
     if (NSMinX(box)-previousRight != spacing || NSWidth(box)!=38 || NSHeight(box)!=38 ||
-        fabs(NSMidY(box)-NSMinY(headerFrame)-26)>0.5 || NSMaxX(headerFrame)-NSMaxX(box)!=12) return false;
+        fabs(NSMidY(box)-NSMinY(headerFrame)-26)>0.5 || NSMaxX(headerFrame)-NSMaxX(box)!=12) { *check = __LINE__; return false; }
     NSPoint center = NSMakePoint(NSMidX(box),NSMidY(box));
     NSView *hit = [content hitTest:[content convertPoint:center toView:content.superview]];
     while (hit && hit!=account) hit=hit.superview;
+    *check = __LINE__;
     return hit==account;
 }
 
+static bool vmd_test_document_tool_group(void *handle) {
+    // Glass installation is dispatched after the window rebuild.
+    NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 1;
+    int check = 0;
+    while (!vmd_test_document_tool_group_ready(handle, &check)) {
+        if (NSProcessInfo.processInfo.systemUptime >= deadline) {
+            NSLog(@"Toolbar validation failed at line %d",check);
+            return false;
+        }
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    }
+    return true;
+}
+
+// Posted mouse events can still be waiting when a run-loop timer fires.
+// A sentinel behind the last event starts the assertion delay after dispatch.
+static BOOL VMDPendingGesture;
 static void vmd_test_after(double delay, void (*callback)(void)) {
+    if (VMDPendingGesture) {
+        VMDPendingGesture = 0;
+        __block id monitor = nil;
+        monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskApplicationDefined handler:^NSEvent *(NSEvent *event) {
+            if (event.subtype != 1208 || event.data1 != 0x4d4458) return event;
+            [NSEvent removeMonitor:monitor];
+            vmd_test_after(delay,callback);
+            return nil;
+        }];
+        [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint
+            modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:0 context:nil
+            subtype:1208 data1:0x4d4458 data2:0] atStart:NO];
+        return;
+    }
     NSTimer *timer = [NSTimer timerWithTimeInterval:delay repeats:NO block:^(NSTimer *timer) {
         @try {
             callback();
@@ -649,6 +681,7 @@ static void vmd_test_drag_document_text(void *handle, double x1, double y1, doub
     }
     // Send the entire gesture through the window's event dispatch and monitors.
     for (NSEvent *event in events) [NSApp postEvent:event atStart:NO];
+    VMDPendingGesture = YES;
 }
 
 static void vmd_test_document_width(void *handle, double width) {
@@ -671,6 +704,7 @@ static void vmd_test_document_drag_event(void *handle, int phase, double x, doub
         timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
         context:nil eventNumber:phase + 1 clickCount:1 pressure:phase == 2 ? 0 : 1];
     [NSApp postEvent:event atStart:NO];
+    VMDPendingGesture = YES;
 }
 
 static void vmd_test_axis_drag_event(void *handle, int phase, double x, double y) {
