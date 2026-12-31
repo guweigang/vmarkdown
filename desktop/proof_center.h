@@ -88,7 +88,7 @@
         NSString *text=[NSString stringWithFormat:@"%@ · %@ · %@",r[@"group"],r[@"title"],r[@"reason"]];
         [rows addObject:@{@"line":@(i+1),@"text":[text substringToIndex:NSMaxRange([text rangeOfComposedCharacterSequencesForRange:NSMakeRange(0,MIN(text.length,120))])],@"score":@0}];
     }
-    NSDictionary *request=@{@"mode":@0,@"tool":@"read_passages",@"model":@(mdx_agent_model()),@"port":@(mdx_agent_port()),@"rows":rows,@"history":@[],@"offline":@NO,@"stream":@NO,@"prompt":@"从问题中选择对交付影响最大的一项，优先考虑金额偏差的源头。line 只能取输入的 line 编号，answer 仅写类别，不含数字。"};
+    NSDictionary *request=@{@"mode":@0,@"tool":@"read_passages",@"model":@(mdx_agent_model()),@"port":@(mdx_agent_port()),@"rows":rows,@"history":@[],@"stream":@NO,@"prompt":@"从问题中选择对交付影响最大的一项，优先考虑金额偏差的源头。line 只能取输入的 line 编号，answer 仅写类别，不含数字。"};
     NSData *data=[NSJSONSerialization dataWithJSONObject:request options:0 error:nil];
     NSString *key=NSUUID.UUID.UUIDString;
     if(!mdx_agent_start(key.UTF8String,[[[NSString alloc]initWithData:data encoding:NSUTF8StringEncoding]autorelease].UTF8String)){hint.stringValue=@"模型暂不可用";return;}

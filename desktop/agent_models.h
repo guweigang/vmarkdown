@@ -69,7 +69,7 @@
             if(token!=self->generation)return;
             BOOL ok=!error && code==200 && found;
             self->status.textColor=ok?NSColor.systemGreenColor:NSColor.systemOrangeColor;
-            self->status.stringValue=ok?(self->zh?@"已连接，模型可用":@"Connected · Model listed"):
+            self->status.stringValue=ok?(self->zh?@"已连接，模型已列出":@"Connected · Model listed"):
                 (code==200?(self->zh?@"已连接，列表未找到此模型":@"Connected · Model not listed"):(self->zh?@"连接失败，请检查端口和服务":@"Check the service and port"));
         });
     }]resume];
@@ -94,29 +94,28 @@
 }
 - (void)remove:(id)sender {
     if(selected<0)return;
-    [items removeObjectAtIndex:selected];selected=-1;[self render];
+    [items removeObjectAtIndex:selected];selected=items.count?0:-1;[self render];
 }
 - (void)render {
     generation++;[panel makeFirstResponder:nil];
     [list setSubviews:@[]];[details setSubviews:@[]];
     CGFloat y=8;
-    for(NSInteger i=-1;i<(NSInteger)items.count;i++) {
-        NSDictionary *p=i<0?nil:items[i];BOOL mag=mdxGateway(p),active=i==selected;
-        NSString *label=i<0?(zh?@"离线模式":@"Offline"):mdxPretty(p);
+    for(NSInteger i=0;i<(NSInteger)items.count;i++) {
+        NSDictionary *p=items[i];BOOL mag=mdxGateway(p),active=i==selected;
+        NSString *label=mdxPretty(p);
         if(!label.length)label=zh?@"新模型":@"New model";
         MDXSurface *row=mdxBox(list,MDXRect(10,y,198,56),10,active?mdxTint(.13):nil,nil);
-        mdxIcon(row,i<0?@"bolt.slash":mag?@"cloud":@"server.rack",MDXRect(9,15,24,24),16,active?MDXBlue:MDXMuted);
+        mdxIcon(row,mag?@"cloud":@"server.rack",MDXRect(9,15,24,24),16,active?MDXBlue:MDXMuted);
         mdxLabel(row,label,MDXRect(40,8,151,20),13,NSFontWeightSemibold,active?MDXBlue:MDXText).toolTip=label;
-        mdxLabel(row,i<0?(zh?@"仅使用文档工具":@"Document tools only"):mag?@"Magpie · OpenCode":[@"127.0.0.1:" stringByAppendingString:p[@"port"]],MDXRect(40,30,150,17),11,0,MDXMuted);
+        mdxLabel(row,mag?@"Magpie · OpenCode":[@"127.0.0.1:" stringByAppendingString:p[@"port"]],MDXRect(40,30,150,17),11,0,MDXMuted);
         MDXAction *hit=mdxButton(row,self,@selector(choose:),@"select",@"",nil,row.bounds,nil,MDXText);
         hit.tag=i;hit.accessibilityLabel=label;y+=59;
     }
     [list setFrameSize:NSMakeSize(218,y+8)];
-    if(selected>=0)[list scrollRectToVisible:MDXRect(0,8+59*(selected+1),218,56)];
+    if(selected>=0)[list scrollRectToVisible:MDXRect(0,8+59*selected,218,56)];
     if(selected<0){
-        mdxIcon(details,@"bolt.slash",MDXRect(26,36,36,36),26,MDXBlue);
-        mdxLabel(details,zh?@"离线模式":@"Offline",MDXRect(27,84,393,32),21,NSFontWeightSemibold,MDXText);
-        mdxParagraph(details,zh?@"可查看文档大纲、表格和审阅记录，也能运行采购核查。内容保留在本机。选择左侧模型可使用生成式问答、改写和校对。":@"Explore headings, tables and reviews and run purchase checks locally. Select a model for chat, rewriting and proofreading.",26,134,365,14,MDXMuted);
+        mdxLabel(details,zh?@"添加模型":@"Add a model",MDXRect(27,84,393,32),21,NSFontWeightSemibold,MDXText);
+        mdxParagraph(details,zh?@"添加支持工具调用的模型后即可使用文稿助手。":@"Add a model that supports tool calls to use the document assistant.",26,134,365,14,MDXMuted);
         return;
     }
     NSDictionary *p=items[selected];
@@ -140,7 +139,7 @@
 - (void)run:(BOOL)chinese {
     zh=chinese;items=[NSMutableArray arrayWithArray:mdxProfiles()];
     selected=mdx_agent_enabled()?mdxActive(items):-1;
-    if(selected==NSNotFound)selected=-1;
+    if(selected==NSNotFound||selected<0)selected=items.count?0:-1;
     session=[NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration delegate:self delegateQueue:nil];
     panel=[[NSPanel alloc]initWithContentRect:MDXRect(0,0,668,490) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
     panel.releasedWhenClosed=NO;panel.delegate=self;

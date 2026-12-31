@@ -46,12 +46,13 @@ static NSInteger mdx_relevance(NSString *source, NSString *query) {
         rewrite?(ai?(zh?@"例如，改写成正式的采购说明":@"Describe the rewrite"):(zh?@"本地规则 · 精简常见冗余表达":@"Rules · Simplify common phrases")):
         (zh?@"检查错别字、重复词和标点":@"Check typos, repetition and punctuation");
     primary.title=ask?(zh?@"定位来源":@"Show Source"):(zh?@"加入审阅…":@"Send to Review…");
-    summary.stringValue=ai?(zh?@"仅发送匹配片段到 127.0.0.1，请确认服务可信。":@"Only matching excerpts go to 127.0.0.1. Use a trusted local server."):
+    summary.stringValue=ai?(zh?@"匹配片段会发送到所选模型，网关可能转发至外部服务。":@"The gateway may forward matching excerpts to an external model."):
         (zh?@"本地规则 · 问答显示原文摘录，改写与校对仅处理普通正文。":@"Offline rules · Extracts matching passages and checks plain paragraphs.");
 }
 - (void)controlTextDidChange:(NSNotification *)note { [self resetOutput]; }
 - (void)busy:(BOOL)value {
-    filter.enabled=scope.enabled=engine.enabled=!value;
+    filter.enabled=scope.enabled=!value;
+    engine.enabled=!value && [NSUserDefaults.standardUserDefaults boolForKey:@"MDXChatModelEnabled"];
     port.enabled=model.enabled=!value && engine.state==NSControlStateValueOn;
     question.enabled=!value && (filter.selectedSegment==0 || (model.enabled && filter.selectedSegment==1));
     run.title=value?(zh?@"停止":@"Stop"):(zh?@"运行":@"Run");
@@ -76,7 +77,7 @@ static NSInteger mdx_relevance(NSString *source, NSString *query) {
         for (NSDictionary *row in evidence)
             [text appendFormat:@"%@ L%@    %@\n\n",[row[@"line"] integerValue]==target?@"→":@"  ",row[@"line"],row[@"text"]];
         primary.enabled=target>0;
-        summary.stringValue=generated?(zh?@"本机模型 · 请核对下方引用":@"Local model · Verify the evidence below"):
+        summary.stringValue=generated?(zh?@"已配置模型 · 请核对下方引用":@"Configured model · Verify the evidence below"):
             (zh?@"原文摘录 · 定位箭头所指来源":@"Document excerpts · Show the marked source");
     } else {
         NSMutableArray *valid=[NSMutableArray array];
@@ -99,7 +100,7 @@ static NSInteger mdx_relevance(NSString *source, NSString *query) {
         edits=[valid copy];
         primary.enabled=writable && edits.count>0;
         summary.stringValue=[NSString stringWithFormat:zh?@"%@ · %ld 条候选建议，加入审阅后逐条接受或拒绝。":@"%@ · %ld candidates. Accept or reject individually in Review.",
-            engine.state?(zh?@"本机模型":@"Local model"):(zh?@"本地规则":@"Offline rules"),(long)edits.count];
+            engine.state?(zh?@"已配置模型":@"Configured model"):(zh?@"本地规则":@"Offline rules"),(long)edits.count];
         if (!text.length) [text appendString:zh?@"没有可匹配原文的建议。可缩小选区后重试。":@"No matching suggestions. Try a smaller selection."];
     }
     details.string=text;
@@ -114,7 +115,7 @@ static NSInteger mdx_relevance(NSString *source, NSString *query) {
     }
     [self stopRequest];
     if ([reply isKindOfClass:NSDictionary.class]) [self display:reply];
-    else summary.stringValue=zh?@"本机模型未返回有效结果。请检查端口、模型名或切换本地规则。":@"No valid response. Check port and model or switch to offline rules.";
+    else summary.stringValue=zh?@"已配置模型未返回有效结果。请检查端口、模型名或切换本地规则。":@"No valid response. Check port and model or switch to offline rules.";
 }
 - (void)generate:(id)sender {
     if (task) { [self stopRequest]; summary.stringValue=zh?@"已停止":@"Stopped"; return; }
@@ -187,8 +188,6 @@ static NSInteger mdx_relevance(NSString *source, NSString *query) {
             countLabel.stringValue=[NSString stringWithFormat:zh?@"仅取用第 %ld 行":@"Using line %ld only",(long)requested];
         }
     }
-    [NSUserDefaults.standardUserDefaults setInteger:port.integerValue forKey:@"MDXLocalModelPort"];
-    [NSUserDefaults.standardUserDefaults setObject:model.stringValue forKey:@"MDXLocalModelName"];
     NSData *input=[NSJSONSerialization dataWithJSONObject:@{@"mode":@(mode),@"prompt":prompt,@"port":@(port.integerValue),@"model":model.stringValue,@"rows":rows} options:0 error:NULL];
     task=[[NSTask alloc] init];
     task.executableURL=[NSBundle.mainBundle.executableURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"markdocx-ai"];
@@ -200,7 +199,7 @@ static NSInteger mdx_relevance(NSString *source, NSString *query) {
     @try { [pipe.fileHandleForWriting writeData:input]; } @catch (NSException *error) {}
     [pipe.fileHandleForWriting closeFile];
     [self busy:YES];
-    summary.stringValue=zh?@"Pi Durable · 正在请求本机模型…":@"Pi Durable · Waiting for local model…";
+    summary.stringValue=zh?@"Pi Durable · 正在请求已配置模型…":@"Pi Durable · Waiting for model…";
     deadline=NSProcessInfo.processInfo.systemUptime+60;
     timer=[NSTimer timerWithTimeInterval:0.2 target:self selector:@selector(poll:) userInfo:nil repeats:YES];
     [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
@@ -227,15 +226,17 @@ static NSInteger mdx_relevance(NSString *source, NSString *query) {
     [scope setEnabled:selected forSegment:1];
     scope.selectedSegment=selected?1:0;
     [self.contentView addSubview:scope];
-    engine=[NSButton checkboxWithTitle:zh?@"使用本机模型 · VJSX + Pi Durable":@"Local model · VJSX + Pi Durable" target:self action:@selector(configure:)];
+    engine=[NSButton checkboxWithTitle:zh?@"使用已配置的模型 · VJSX + Pi Durable":@"Configured model · VJSX + Pi Durable" target:self action:@selector(configure:)];
+    engine.enabled=[NSUserDefaults.standardUserDefaults boolForKey:@"MDXChatModelEnabled"];
     engine.frame=NSMakeRect(22,443,284,28);
     [self.contentView addSubview:engine];
     [self label:@"127.0.0.1" frame:NSMakeRect(312,442,76,25) size:12];
-    port=[NSTextField textFieldWithString:[NSUserDefaults.standardUserDefaults stringForKey:@"MDXLocalModelPort"]?:@"8080"];
+    port=[NSTextField textFieldWithString:[NSUserDefaults.standardUserDefaults stringForKey:@"MDXLocalModelPort"]?:@""];
     port.frame=NSMakeRect(389,445,76,24);
     [self label:zh?@"模型":@"Model" frame:NSMakeRect(482,442,60,25) size:12];
-    model=[NSTextField textFieldWithString:[NSUserDefaults.standardUserDefaults stringForKey:@"MDXLocalModelName"]?:@"local"];
+    model=[NSTextField textFieldWithString:[NSUserDefaults.standardUserDefaults stringForKey:@"MDXLocalModelName"]?:@""];
     model.frame=NSMakeRect(542,445,176,24);
+    port.editable=model.editable=NO;
     question=[NSTextField textFieldWithString:@""];
     question.frame=NSMakeRect(22,399,573,29);
     question.target=self; question.action=@selector(generate:);

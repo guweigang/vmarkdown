@@ -76,12 +76,13 @@ static const char *mdx_agent_take(const char *key) {
     return "";
 }
 static BOOL mdx_agent_enabled(void) {
-    return [NSUserDefaults.standardUserDefaults boolForKey:@"MDXChatModelEnabled"];
+    NSUserDefaults *d=NSUserDefaults.standardUserDefaults;
+    return [d boolForKey:@"MDXChatModelEnabled"] && [d stringForKey:@"MDXLocalModelName"].length>0;
 }
 static int mdx_agent_port(void) {
     return (int)[NSUserDefaults.standardUserDefaults integerForKey:@"MDXLocalModelPort"] ?: 8080;
 }
 static const char *mdx_agent_model(void) {
-    return [NSUserDefaults.standardUserDefaults stringForKey:@"MDXLocalModelName"].UTF8String ?: "local";
+    return [NSUserDefaults.standardUserDefaults stringForKey:@"MDXLocalModelName"].UTF8String ?: "";
 }
 #include "agent_chat.h"

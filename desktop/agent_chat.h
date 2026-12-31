@@ -255,7 +255,6 @@ static const CGFloat mdxAnswerFooter=29+34+17;
         }
     }else if([key isEqual:@"model"]){
         NSArray *items=mdxProfiles();
-        [self option:menu title:zh?@"离线模式":@"Offline" symbol:@"bolt.slash" key:@"choose"].state=!mdx_agent_enabled();
         for(NSDictionary *p in items){
             NSMenuItem *m=[self option:menu title:mdxPretty(p) symbol:mdxGateway(p)?@"cloud":@"server.rack" key:@"choose"];
             m.representedObject=p;m.state=mdx_agent_enabled()&&[items indexOfObject:p]==mdxActive(items);
@@ -563,7 +562,7 @@ static const CGFloat mdxAnswerFooter=29+34+17;
     MDXAction *modeButton=mdxButton(composer,self,@selector(press:),@"mode",asking?(zh?@"答复":@"Reply"):self.modes[mode],nil,MDXRect(8,0,67,30),mdxShade(.055),MDXText);
     modeButton.image=mdxSymbol(@"chevron.down",9);modeButton.imagePosition=NSImageTrailing;modeButton.enabled=!asking&&!busy;
     NSArray *profiles=mdxProfiles();NSInteger idx=mdxActive(profiles);
-    NSString *model=mdx_agent_enabled()&&idx!=NSNotFound?mdxPretty(profiles[idx]):(zh?@"离线模式":@"Offline");
+    NSString *model=mdx_agent_enabled()&&idx!=NSNotFound?mdxPretty(profiles[idx]):(zh?@"选择模型":@"Select model");
     if(w<306&&[model isEqual:@"DeepSeek V4.1 Flash"])model=@"DeepSeek";
     CGFloat mw=MIN(w-150,ceil([model sizeWithAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12]}].width)+31);
     MDXAction *modelButton=mdxButton(composer,self,@selector(press:),@"model",model,nil,MDXRect(79,0,mw,30),nil,MDXMuted);
