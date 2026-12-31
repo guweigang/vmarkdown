@@ -61,3 +61,28 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
                 assert not proc.returncode and messages[-1]["answer"].endswith("1200")
     server.shutdown()
 print("Live drafts, ordinary JSON and interrupted streams passed")
+
+class Compare(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        requests.append(body)
+        answer = "相差 300 元" if len(requests) == 1 or invalid else "预算从 1200 元调整为 1500 元"
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        content = json.dumps(dict(line=1, answer=answer))
+        self.wfile.write(json.dumps(dict(choices=[dict(message=dict(content=content))])).encode())
+
+with ThreadingHTTPServer(("127.0.0.1", 0), Compare) as server:
+    Thread(target=server.serve_forever, daemon=True).start()
+    for invalid in (False, True):
+        requests = []
+        payload = dict(mode=0, stream=False, tool="read_section", port=server.server_port,
+                       model="qa", prompt="核对预算", rows=[dict(line=1, text="1200 元"), dict(line=7, text="1500 元")])
+        answer = json.loads(subprocess.check_output([helper], input=json.dumps(payload), text=True, timeout=10))
+        assert len(requests) == 2 and requests[0]["messages"][1] == requests[1]["messages"][1]
+        assert bool(answer.get("excerpt")) == invalid
+        if not invalid:
+            assert "1500" in answer["answer"]
+    server.shutdown()
+print("Cross-section numbers, bounded rephrasing and unsupported number rejection passed.")

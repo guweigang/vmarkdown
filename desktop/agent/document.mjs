@@ -106,6 +106,21 @@ if (tool) {
 }
 const emptyUsage = {input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,
   cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}
+// Validate against the entire granted evidence, including multi-section answers.
+// Formatting and source references aren't document amounts.
+function grounded(value) {
+  const line = Number(value.line)
+  const answer = String(value.answer ?? '').trim()
+  if (!answer || answer === prompt.trim() || !rows.some(r=>r.line===line)) return false
+  let valid = true
+  const facts = answer.replace(/第\s*(\d+)\s*行|\bL(\d+)\b/g, (_,cn,en)=>{
+    if (!rows.some(r=>r.line===Number(cn||en))) valid=false
+    return ''
+  }).replace(/^\s*\d+[.)]\s+/gm,'')
+  const numbers = text => (text.match(/\d+(?:,\d{3})*(?:\.\d+)?/g)||[]).map(n=>n.replace(/,/g,''))
+  const available = new Set(rows.flatMap(r=>numbers(r.text)))
+  return valid && numbers(facts).every(n=>available.has(n))
+}
 const models = {
   getModel: () => model, getAuth: () => undefined,
   streamSimple(_, { messages }) {
@@ -180,8 +195,19 @@ const models = {
         if (!response.ok) throw Error('Model unavailable')
         data = await response.json()
       }
-      const text = data.choices[0].message.content
+      let text = data.choices[0].message.content
       if (typeof text !== 'string' || text.length>16000) throw Error('Invalid output')
+      if (mode===0 && !direct && tool && rows.length>1 && !grounded(JSON.parse(text))) {
+        // At most one rephrasing, using exactly the same scoped evidence.
+        const retry = JSON.parse(body)
+        retry.stream = false
+        retry.messages[0].content += ' Restate ONLY the original values verbatim. Do not calculate or add differences, percentages or estimates. Use unnumbered bullets. If requested arithmetic is unavailable, say so.'
+        const response = await postCompletion(JSON.stringify(retry))
+        if (!response.ok) throw Error('Rephrasing unavailable')
+        const revised = (await response.json()).choices[0].message.content
+        if (typeof revised !== 'string' || revised.length>16000) throw Error('Invalid correction')
+        text = revised
+      }
       const usage = {input:data.usage?.prompt_tokens||0, output:data.usage?.completion_tokens||0,
         totalTokens:data.usage?.total_tokens||0,cacheRead:0,cacheWrite:0,
         cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}
@@ -221,14 +247,8 @@ try {
     console.log(JSON.stringify({tool, edits}))
   } else if (mode === 0) {
     const line = Number(parsed.line)
-    const source = rows.find(row => row.line === line)
     const text = String(parsed.answer ?? '').trim()
-    // A citation is metadata only when it matches the validated source line.
-    const facts = text.replace(/第\s*(\d+)\s*行|\bL(\d+)\b/g,
-      (ref,cn,en)=>Number(cn||en)===line ? '' : ref)
-    const numbers = new Set(rows.flatMap(r=>r.text.match(/[0-9]+(?:[.,][0-9]+)*/g) || []))
-    const supported = source && text !== prompt.trim() &&
-      (facts.match(/[0-9]+(?:[.,][0-9]+)*/g) || []).every(n => numbers.has(n))
+    const supported = grounded(parsed)
     const result = supported || direct ? {line, answer:text} :
       {line:rows[0].line,answer:rows[0].text,excerpt:true}
     console.log(JSON.stringify(tool ? {...result,tool} : supported ? result : {}))
