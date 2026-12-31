@@ -59,6 +59,16 @@ $if desktop_ui_test ? {
 	}
 
 	fn check_studio_pair(step int) {
+		wait_studio_pair(step, 10)
+	}
+
+	fn wait_studio_pair(step int, retries int) {
+		// A selection notification schedules the temporary layout attributes.
+		// Observe the same selection without moving the caret again.
+		if !C.vmd_test_code_brackets(step, false) && retries > 0 {
+			after_native_test(fn [step, retries] () { wait_studio_pair(step, retries - 1) })
+			return
+		}
 		assert C.vmd_test_code_brackets(step, false), 'bracket step ' + step.str()
 		if step in [2,6,10] { capture_studio_snapshot('pair-' + step.str()) }
 		if step < 12 {

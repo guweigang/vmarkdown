@@ -3813,20 +3813,27 @@ $if desktop_ui_test ? {
 		println('PASS: Native tab switches reveal unloaded workspace folders and preserve the root until Show in File Tree.')
 		assert C.vmd_test_directory_has_no_glass(ui.native_window_handle())
 		assert C.vmd_test_run_plugin(tr(.plugin_studio).str)
+		after_native_test(fn [outside] () { wait_tree_studio(outside, 15) })
+	}
+
+	fn wait_tree_studio(outside string, retries int) {
+		owner := unsafe { desktop }
+		assert owner.plugin_studio.open
+		// Native material is installed after the initial button hierarchy.
+		if retries > 0 && !C.vmd_test_studio_toolbar(C.vmd_studio_window()) {
+			after_native_test(fn [outside, retries] () { wait_tree_studio(outside, retries - 1) })
+			return
+		}
+		assert C.vmd_test_studio_toolbar(C.vmd_studio_window())
+		assert C.vmd_test_click_studio_button(C.vmd_studio_window(),c'plugin-studio:close')
 		after_native_test(fn [outside] () {
 			window := unsafe { desktop }
-			assert window.plugin_studio.open
-			assert C.vmd_test_studio_toolbar(C.vmd_studio_window())
-			assert C.vmd_test_click_studio_button(C.vmd_studio_window(),c'plugin-studio:close')
-			after_native_test(fn [outside] () {
-				window := unsafe { desktop }
-				assert !window.plugin_studio.open
-				assert window.directory.root == os.dir(outside)
-				assert C.vmd_test_directory_has_no_glass(ui.native_window_handle()),
-					'Closing Plugin Development left a glass backdrop in the file tree.'
-				println('PASS: Closing Plugin Development leaves the file tree visible without a glass backdrop.')
-				exit(0)
-			})
+			assert !window.plugin_studio.open
+			assert window.directory.root == os.dir(outside)
+			assert C.vmd_test_directory_has_no_glass(ui.native_window_handle()),
+				'Closing Plugin Development left a glass backdrop in the file tree.'
+			println('PASS: Closing Plugin Development leaves the file tree visible without a glass backdrop.')
+			exit(0)
 		})
 	}
 
