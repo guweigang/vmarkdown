@@ -239,7 +239,7 @@ static const CGFloat mdxAnswerFooter=29+34+17;
     }
     if([key hasPrefix:@"agent:"]){
         if(editor.hasMarkedText)return;
-        if([key hasPrefix:@"agent:retry:"])forceBottom=YES;
+        if([key hasPrefix:@"agent:retry:"]||[key hasPrefix:@"agent:example:"])forceBottom=YES;
         if([key hasPrefix:@"agent:follow:"]||[key hasPrefix:@"agent:mode:"])[self.window makeFirstResponder:editor];
         if([key isEqual:@"agent:new"]||[key hasPrefix:@"agent:history:"]){
             forceBottom=YES;[expanded removeAllObjects];
@@ -305,12 +305,13 @@ static const CGFloat mdxAnswerFooter=29+34+17;
 - (void)messages:(BOOL)follow {
     CGFloat w=scroll.contentSize.width,y=15,height=scroll.contentSize.height;
     if(w<120)return;
-    CGFloat old=scroll.contentView.bounds.origin.y;
+    CGFloat old=scroll.contentView.bounds.origin.y,outlineTop=-1;
     live=nil;liveStatus=nil;
     [feed setSubviews:@[]];NSArray *turns=state[@"turns"];
     if(!turns.count&&!busy)y=[self welcome:w height:height];
     for(NSInteger i=0;i<turns.count;i++){
         NSDictionary *turn=turns[i];
+        if(i+1==turns.count&&[turn[@"outline"]boolValue]&&!busy)outlineTop=MAX(0,y-12);
         NSString *tool=turn[@"tool"];
         BOOL plan=[tool isEqual:@"task:plan"],step=[tool hasPrefix:@"task:"]&&!plan;
         BOOL current=[turn[@"version"]isEqual:state[@"version"]];
@@ -370,7 +371,7 @@ static const CGFloat mdxAnswerFooter=29+34+17;
             }
             y+=30;
         }
-        BOOL rich=!step&&!plan&&[turn[@"model"]boolValue]&&![turn[@"edits"]count]&&![tool hasPrefix:@"audit:"]&&![answer hasPrefix:@"原文 · "];
+        BOOL rich=!step&&!plan&&([turn[@"model"]boolValue]||[turn[@"outline"]boolValue])&&![turn[@"edits"]count]&&![tool hasPrefix:@"audit:"]&&![answer hasPrefix:@"原文 · "];
         if(rich){
             feed.taskTarget=busy?nil:self;
             feed.turnIndex=i;
@@ -490,7 +491,9 @@ static const CGFloat mdxAnswerFooter=29+34+17;
     }
     if([state[@"notice"]length])y+=mdxParagraph(feed,state[@"notice"],15,y,w-30,12,MDXMuted);
     [feed setFrameSize:NSMakeSize(w,MAX(height,y+12))];
-    [scroll.contentView scrollToPoint:NSMakePoint(0,follow?MAX(0,feed.frame.size.height-height):old)];
+    CGFloat end=MAX(0,feed.frame.size.height-height);
+    if(forceBottom&&outlineTop>=0)end=MIN(end,outlineTop);
+    [scroll.contentView scrollToPoint:NSMakePoint(0,follow?end:old)];
     [scroll reflectScrolledClipView:scroll.contentView];
 }
 - (void)resizeComposer {

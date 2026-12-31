@@ -364,3 +364,21 @@ fn test_polish_extracts_prose_in_source_order_only() ! {
 	assert polish_line('**' + long + '**', 0).len == 0
 	assert !C.mdx_inline_safe(c'金额为125。', c'金额为-125。')
 }
+
+fn test_complete_local_document_outline() ! {
+	assert wants_document_outline('查看章节大纲')
+	assert wants_document_outline('List headings')
+	assert wants_document_outline('请列出所有章节。')
+	assert !wants_document_outline('请分析第二章的章节结构')
+	source := '开头\n\n## 概念\n### Context Engineering\n#### 细节\n~~~\n# 伪标题\n~~~\n' +
+		'## 采购报告与合同条款一致性核查\n'.repeat(160) + '结语\n----\n'
+	turn := document_outline_turn(source, '查看章节大纲', 'v', true)!
+	assert turn.outline && !turn.model && turn.line == 3
+	assert turn.answer.contains('164 项')
+	assert turn.answer.contains('- 概念\n  - Context Engineering\n    - 细节\n- 采购')
+	assert !turn.answer.contains('伪标题')
+	assert turn.answer.ends_with('\n- 结语')
+	assert turn.answer.runes().len > 1800
+	empty := document_outline_turn('body', 'List headings', 'v', false)!
+	assert empty.line == 0 && empty.answer.contains('No headings')
+}

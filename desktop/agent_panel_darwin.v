@@ -163,14 +163,18 @@ fn agent_finish(mut app Desktop, job AgentJob, text string) ! {
 		for edit in job.edits { answer += '\nL${edit.line}  ' + edit.before + ' → ' + edit.after }
 		turn = AgentTurn{ ...turn, tool: 'audit:${job.step}', answer: answer, edits: job.edits }
 	}
+	app.append_answer(turn, job.key)!
+	if job.step > 0 && job.step < 3 { app.run_audit()! }
+}
+
+fn (mut app Desktop) append_answer(turn AgentTurn, key string) ! {
 	app.agent.turns << turn
 	if app.agent.turns.len > 30 {
 		app.agent.turns.delete(0)
 		if app.agent.follow > 0 { app.agent.follow-- }
 	}
 	app.agent.notice = ''
-	save_chats(job.key, app.agent.turns, app.agent.archives) or { return error(agent_text('会话未能保存', 'Could not save chat')) }
-	if job.step > 0 && job.step < 3 { app.run_audit()! }
+	save_chats(key, app.agent.turns, app.agent.archives) or { return error(agent_text('会话未能保存', 'Could not save chat')) }
 }
 
 fn (mut app Desktop) send_agent(prompt string, mode int) ! {
@@ -199,6 +203,17 @@ fn (mut app Desktop) request_answer(prompt string, mode int, retry int) ! {
 		} else {
 			history = app.agent.context(version)
 		}
+	}
+	// Listing the document structure needs neither ranked excerpts nor a model.
+	if mode == 0 && wants_document_outline(prompt) {
+		turn := document_outline_turn(app.source, prompt, version, (unsafe { desktop }).preferences.chinese())!
+		if retry < 0 {
+			app.agent.draft = ''
+			app.agent.follow = 0
+		}
+		app.append_answer(turn, app.agent.key)!
+		ui.refresh()
+		return
 	}
 	mut tool := agent_route(prompt, mode)
 	mut query := prompt
@@ -379,7 +394,7 @@ fn (mut window DesktopWindow) agent_action(action string) ! {
 	if turn.version != review_digest(app.source) {
 		return error(agent_text('正文已改变，请重新提问。', 'Document changed. Ask again.'))
 	}
-	if turn.model && turn.edits.len == 0 && !turn.tool.starts_with('task:') && !turn.tool.starts_with('audit:') {
+	if (turn.model || turn.outline) && turn.edits.len == 0 && !turn.tool.starts_with('task:') && !turn.tool.starts_with('audit:') {
 		idx := action.all_after_last(':').int()
 		if action.starts_with('agent:follow:') {
 			app.agent.follow = idx + 1
@@ -426,4 +441,45 @@ fn (mut window DesktopWindow) agent_action(action string) ! {
 	app.review.ai_only = after.entries.last().ai_suggestion()
 	window.show_review_tab(mut app)
 	ui.refresh()
+}
+
+fn wants_document_outline(prompt string) bool {
+	q := prompt.to_lower().trim_space().trim_right('。？?!！.').replace(' ', '')
+	if q in ['listheadings', 'listallheadings', 'showoutline', 'showdocumentoutline',
+		'tableofcontents', 'listchapters', 'listallchapters', '有哪些章节', '有哪些标题',
+		'本文有哪些章节', '这篇文章有哪些章节', '文档有哪些章节'] {
+		return true
+	}
+	name := q.trim_string_left('请').trim_string_left('帮我').trim_string_left('查看')
+		.trim_string_left('显示').trim_string_left('列出').trim_string_left('全文')
+		.trim_string_left('全部').trim_string_left('所有')
+	return name in ['章节', '标题', '目录', '大纲', '章节目录', '章节大纲', '文档大纲', '文稿目录', '文档目录', '章节结构']
+}
+
+fn document_outline_turn(source string, prompt string, version string, zh bool) !AgentTurn {
+	headings := source_headings(source)!
+	mut lines := [if zh { '### 章节大纲（共 ${headings.len} 项）' } else { '### Outline (${headings.len} headings)' }]
+	mut levels := []int{}
+	for heading in headings {
+		for levels.len > 0 && levels.last() >= heading.level {
+			levels.pop()
+		}
+		label := heading.label.replace('[', '\\[').replace(']', '\\]')
+		lines << '  '.repeat(levels.len) + '- ' + label
+		levels << heading.level
+	}
+	mut line := 0
+	if headings.len == 0 {
+		lines << if zh { '当前文稿没有标题。' } else { 'No headings in this document.' }
+	} else if headings[0].source_offset >= 0 {
+		line = 1 + source[..headings[0].source_offset].count('\n')
+	}
+	return AgentTurn{
+		outline: true
+		tool: 'list_headings'
+		version: version
+		question: prompt
+		answer: lines.join('\n')
+		line: line
+	}
 }

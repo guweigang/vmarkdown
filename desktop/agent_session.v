@@ -12,6 +12,7 @@ struct WorkEdit {
 }
 
 struct AgentTurn {
+	outline    bool @[omitempty]
 	model_name string @[omitempty]
 	question   string
 	answer     string
