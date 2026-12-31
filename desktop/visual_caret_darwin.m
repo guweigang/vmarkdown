@@ -638,37 +638,48 @@ static void vmd_restore_source_scroll_after_layout(void *editorObject, void *scr
     NSScrollView *scroll = scrollObject;
     NSWindow *window = editor.window;
     NSRange selection = editor.selectedRange;
-    // The first AppKit layout after Save As can realign the clip to a line.
-    // Restore the original offset after that layout without requesting another refresh.
-    // A resize can finish after the main queue has drained. Keep the
-    // viewport fixed for this layout only, never across new user input.
+    // Caret reveal may continue scrolling for several display frames after
+    // a tab is restored. Preserve this transaction only until the next input,
+    // selection change or explicit restoration of the same viewport.
+    static char transactionKey;
     NSClipView *clip = scroll.contentView;
-    NSEvent *trigger = NSApp.currentEvent;
+    if (!window || !clip || ![editor isDescendantOf:scroll]) return;
+    NSObject *token = [[[NSObject alloc] init] autorelease];
+    objc_setAssociatedObject(clip, &transactionKey, token, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __block BOOL cancelled = NO, restoring = NO;
+    id input = [NSEvent addLocalMonitorForEventsMatchingMask:
+        NSEventMaskScrollWheel | NSEventMaskKeyDown | NSEventMaskLeftMouseDown |
+        NSEventMaskLeftMouseDragged | NSEventMaskRightMouseDown handler:^NSEvent *(NSEvent *e) {
+            cancelled = YES;
+            return e;
+        }];
     void (^restore)(void) = ^{
-        if (!window || editor.window != window || scroll.window != window ||
-            editor.hiddenOrHasHiddenAncestor || editor.hasMarkedText ||
-            !NSEqualRanges(editor.selectedRange, selection)) return;
-        NSEvent *current = NSApp.currentEvent;
-        if (current != trigger && current && (current.type == NSEventTypeScrollWheel ||
-            current.type == NSEventTypeKeyDown || current.type == NSEventTypeLeftMouseDown ||
-            current.type == NSEventTypeLeftMouseDragged)) return;
+        if (cancelled || restoring || objc_getAssociatedObject(clip, &transactionKey) != token) return;
+        if (editor.window != window || scroll.window != window || editor.hiddenOrHasHiddenAncestor ||
+            editor.hasMarkedText || !NSEqualRanges(editor.selectedRange, selection)) {
+            cancelled = YES;
+            return;
+        }
         NSRect bounds = clip.bounds;
-        if (bounds.origin.y == offset) return;
         bounds.origin.y = offset;
-        [clip scrollToPoint:[clip constrainBoundsRect:bounds].origin];
+        NSPoint target = [clip constrainBoundsRect:bounds].origin;
+        if (target.y == clip.bounds.origin.y) return;
+        restoring = YES;
+        [clip scrollToPoint:target];
         [scroll reflectScrolledClipView:clip];
+        restoring = NO;
     };
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    id observer = [center addObserverForName:NSViewBoundsDidChangeNotification object:clip
+        queue:nil usingBlock:^(NSNotification *note) {
+            if (!restoring && !cancelled) dispatch_async(dispatch_get_main_queue(), restore);
+        }];
     [window.contentView layoutSubtreeIfNeeded];
     restore();
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [window.contentView layoutSubtreeIfNeeded];
-        restore();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        [center removeObserver:observer];
+        if (input) [NSEvent removeMonitor:input];
+        if (objc_getAssociatedObject(clip, &transactionKey) == token)
+            objc_setAssociatedObject(clip, &transactionKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     });
-    CFRunLoopObserverRef observer = CFRunLoopObserverCreateWithHandler(NULL,
-        kCFRunLoopBeforeWaiting, false, LONG_MAX, ^(CFRunLoopObserverRef unused, CFRunLoopActivity activity) {
-            restore();
-        });
-    if (!observer) return;
-    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
-    CFRelease(observer);
 }
