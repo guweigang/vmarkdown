@@ -220,15 +220,26 @@ $if desktop_ui_test ? {
 				await_axis_cross_page(baseline, name, x, start, tries - 1)
 				return
 			}
-			assert target.y > frame.y && page > 0, 'target y=${target.y} on page ${page}, viewport=${frame}, offset=${offset}'
 			handle := ui.native_window_handle()
-			C.vmd_test_axis_drag_event(handle, 1, target.x, target.y)
-			after_native_test(fn [baseline, target, row, page] () {
+			// If a busy display already scrolled past this row, leave the edge
+			// and bring the same destination back into view during the drag.
+			assert page > 0 && offset >= start + 40
+			if target.y <= frame.y + 28 {
+				center := frame.y + frame.height / 2
+				C.vmd_test_axis_drag_event(handle, 1, x, center)
+				assert (unsafe { desktop }).drag_scroll.timer == 0 && app.table_axis_drag != none
+				ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), offset + target.y - center)
+			}
+			point, final_row, final_page := axis_quote_row_point(app, name, x, 0.8)
+			assert final_row == row && final_page == page
+			assert point.y > frame.y + 28 && point.y < frame.y + frame.height - 28
+			C.vmd_test_axis_drag_event(handle, 1, point.x, point.y)
+			after_native_test(fn [baseline, point, row, page] () {
 				app := (unsafe { desktop }).current()
 				drop := axis_drag_test_drop(app, 'cross-page row')
 				assert drop.page == page && drop.slot == row + 1 && drop.error == ''
 				assert app.source == baseline && app.object_drag == none
-				C.vmd_test_axis_drag_event(ui.native_window_handle(), 2, target.x, target.y)
+				C.vmd_test_axis_drag_event(ui.native_window_handle(), 2, point.x, point.y)
 				after_native_test(fn [baseline, row] () { verify_axis_row_drop(baseline, row) })
 			})
 		})

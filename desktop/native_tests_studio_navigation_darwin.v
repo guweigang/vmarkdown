@@ -27,14 +27,19 @@ $if desktop_ui_test ? {
 				assert C.vmd_test_studio_hint(c'find(', c'needle')
 				C.vmd_test_press_text_key(handle, c'\x1b', 53, false)
 				assert window.plugin_studio.open && C.vmd_test_studio_hint(c'', c'')
-				assert C.vmd_test_studio_symbol(c'doc.find(', 5, true)
+				// Let AppKit finish ordering out the signature panel before the next click.
+				after_native_test(fn () { test_navigation_step(3) })
+				return
 			}
 			3 {
+				assert C.vmd_test_studio_symbol(c'doc.find(', 5, true)
+			}
+			4 {
 				assert C.vmd_test_studio_hint(c'markdocx.d.ts:', c'')
 				assert window.plugin_studio.returns.len == 0
 				assert C.vmd_test_studio_symbol(c'doc.find(', 1, true)
 			}
-			4 {
+			5 {
 				assert window.plugin_studio.returns.len == 1
 				assert ui.text_area_selection_length(id) == 3
 				assert ui.text_area_caret(id) == window.plugin_studio.text.all_before('doc = ctx.document').runes().len
@@ -44,24 +49,24 @@ $if desktop_ui_test ? {
 				println('PASS: Macro signature, Esc, SDK declaration, Command-click local definition and back.')
 				on_action('plugin-studio:formula')
 			}
-			5 {
+			6 {
 				source := window.plugin_studio.text.replace('Math.round(amount * rate * 100) / 100', 'discount(amount, Math.round(rate * 100)) / 100') +
 					'\n// 采购🙂\nfunction discount(value: number, percent: number) {\n  return value * percent;\n}\n'
 				ui.set_text(id, source)
 				on_action(id)
 				assert C.vmd_test_studio_symbol(c'discount(amount, ', 17, false)
 			}
-			6 {
+			7 {
 				assert C.vmd_test_studio_hint(c'discount(', c'percent')
 				assert C.vmd_test_studio_symbol(c'Math.round(', 11, false)
 			}
-			7 {
+			8 {
 				assert C.vmd_test_studio_hint(c'round(', c'x:')
 				C.vmd_test_hover_document_point(ui.native_window_handle(), 10, 10)
 				assert C.vmd_test_studio_hint(c'round(', c'x:')
 				assert C.vmd_test_studio_symbol(c'discount(amount', 2, true)
 			}
-			8 {
+			9 {
 				assert window.plugin_studio.returns.len == 1
 				assert ui.text_area_selection_length(id) == 8
 				assert ui.text_area_caret(id) == ui.text(id).all_before('discount(value').runes().len + 1
@@ -69,9 +74,9 @@ $if desktop_ui_test ? {
 				assert ui.text_area_caret(id) == ui.text(id).all_before('Math.round(').runes().len + 11
 				on_action('plugin-studio:run')
 			}
-			9 {
+			10 {
 				if window.script_busy {
-					after_native_test(fn () { test_navigation_step(9) })
+					after_native_test(fn () { test_navigation_step(10) })
 					return
 				}
 				trial := window.plugin_studio.test or { panic(window.plugin_studio.error) }

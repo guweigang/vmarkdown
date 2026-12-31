@@ -1522,11 +1522,25 @@ static bool vmd_test_studio_symbol(const char *needle, int offset, bool click) {
         NSRange glyphs = [layout glyphRangeForCharacterRange:NSMakeRange(point.location,1) actualCharacterRange:NULL];
         NSRect rect = [layout boundingRectForGlyphRange:glyphs inTextContainer:editor.textContainer];
         rect = NSOffsetRect(rect,editor.textContainerOrigin.x,editor.textContainerOrigin.y);
+        NSScrollView *scroll = editor.enclosingScrollView;
+        NSClipView *clip = scroll.contentView;
+        if (clip.documentView == editor) {
+            NSRect visible = clip.bounds;
+            visible.origin.y = NSMidY(rect) - NSHeight(visible)/2;
+            [clip scrollToPoint:[clip constrainBoundsRect:visible].origin];
+            [scroll reflectScrolledClipView:clip];
+        }
         [editor scrollRectToVisible:NSInsetRect(rect,-4,-8)];
+        [editor.window.contentView layoutSubtreeIfNeeded];
         p = [editor convertPoint:NSMakePoint(NSMidX(rect),NSMidY(rect)) toView:nil];
     } else {
         NSRect rect = [editor firstRectForCharacterRange:NSMakeRange(point.location,1) actualRange:NULL];
         p = [editor.window convertPointFromScreen:NSMakePoint(NSMidX(rect),NSMidY(rect))];
+    }
+    NSPoint local = [editor convertPoint:p fromView:nil];
+    if ([VMDHover symbolAt:local] == NSNotFound) {
+        NSLog(@"Missing symbol %@ at %@ in %@",name.length ? [source substringWithRange:name] : @"",NSStringFromPoint(local),NSStringFromRect(editor.visibleRect));
+        return false;
     }
     for (NSNumber *type in @[@(NSEventTypeLeftMouseDown),@(NSEventTypeLeftMouseUp)]) {
         [NSApp sendEvent:[NSEvent mouseEventWithType:type.integerValue location:p
