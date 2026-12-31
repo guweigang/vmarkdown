@@ -372,13 +372,22 @@ fn test_complete_local_document_outline() ! {
 	assert !wants_document_outline('请分析第二章的章节结构')
 	source := '开头\n\n## 概念\n### Context Engineering\n#### 细节\n~~~\n# 伪标题\n~~~\n' +
 		'## 采购报告与合同条款一致性核查\n'.repeat(160) + '结语\n----\n'
-	turn := document_outline_turn(source, '查看章节大纲', 'v', true)!
+	prompt := '查看章节大纲'
+	tool := agent_route(prompt, 0)
+	rows := agent_rows(source, [], tool, prompt, 0)!
+	assert rows.len == 164 && rows.last().text == '## 结语'
+	req := AgentRequest{ tool: tool, prompt: prompt, rows: rows, offline: true, outline: true }
+	reply := AgentReply{ tool: tool, outline_count: rows.len, line: rows[0].line, last_line: rows.last().line }
+	if _ := document_outline_turn(req, AgentReply{ ...reply, outline_count: 6 }, 'v', true) {
+		assert false
+	}
+	turn := document_outline_turn(req, reply, 'v', true)!
 	assert turn.outline && !turn.model && turn.line == 3
 	assert turn.answer.contains('164 项')
 	assert turn.answer.contains('- 概念\n  - Context Engineering\n    - 细节\n- 采购')
 	assert !turn.answer.contains('伪标题')
 	assert turn.answer.ends_with('\n- 结语')
 	assert turn.answer.runes().len > 1800
-	empty := document_outline_turn('body', 'List headings', 'v', false)!
+	empty := document_outline_turn(AgentRequest{ ...req, rows: [] }, AgentReply{ tool: tool, outline_count: 0 }, 'v', false)!
 	assert empty.line == 0 && empty.answer.contains('No headings')
 }

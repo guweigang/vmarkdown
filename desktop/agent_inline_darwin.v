@@ -180,7 +180,7 @@ fn (mut e InlineEdit) launch_rewrite(prompt string, rows []AgentRow) ! {
 		e.port = C.mdx_agent_port()
 	}
 	mode := if e.check_summary != '' { 0 } else { 4 }
-	req := AgentRequest{mode, 'read_passages', prompt, rows, [], e.model, e.port, false, false}
+	req := AgentRequest{ mode: mode, tool: 'read_passages', prompt: prompt, rows: rows, model: e.model, port: e.port }
 	key := rand.uuid_v4()
 	if !C.mdx_agent_start(key.str, json2.encode(req).str) {
 		return error(agent_text('无法启动改写', 'Cannot start rewrite'))

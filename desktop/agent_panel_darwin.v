@@ -157,7 +157,11 @@ fn agent_finish(mut app Desktop, job AgentJob, text string) ! {
 		return
 	}
 	reply := json2.decode[AgentReply](text) or { return error(agent_text('未收到完整回答，请重试或检查模型配置', 'Request failed. Check model settings.')) }
-	mut turn := agent_reply(app.source, job.request, reply, job.version)!
+	mut turn := if job.request.outline {
+		document_outline_turn(job.request, reply, job.version, (unsafe { desktop }).preferences.chinese())!
+	} else {
+		agent_reply(app.source, job.request, reply, job.version)!
+	}
 	if job.step > 0 {
 		mut answer := turn.answer
 		for edit in job.edits { answer += '\nL${edit.line}  ' + edit.before + ' → ' + edit.after }
@@ -204,17 +208,6 @@ fn (mut app Desktop) request_answer(prompt string, mode int, retry int) ! {
 			history = app.agent.context(version)
 		}
 	}
-	// Listing the document structure needs neither ranked excerpts nor a model.
-	if mode == 0 && wants_document_outline(prompt) {
-		turn := document_outline_turn(app.source, prompt, version, (unsafe { desktop }).preferences.chinese())!
-		if retry < 0 {
-			app.agent.draft = ''
-			app.agent.follow = 0
-		}
-		app.append_answer(turn, app.agent.key)!
-		ui.refresh()
-		return
-	}
 	mut tool := agent_route(prompt, mode)
 	mut query := prompt
 	if retry >= 0 {
@@ -243,10 +236,17 @@ fn (mut app Desktop) request_answer(prompt string, mode int, retry int) ! {
 		query = if history.len > 0 { history.last().all_before(' → ') } else { '' }
 		if query != '' { rows = agent_rows(app.source, app.review.entries, tool, query, mode)! }
 	}
-	if rows.len == 0 {
+	outline := mode == 0 && tool == 'list_headings' && wants_document_outline(prompt)
+	if rows.len == 0 && !outline {
 		return error(agent_text('没有匹配的文档对象，请换一个问题。', 'No matching objects. Try a different question.'))
 	}
-	req := AgentRequest{mode, tool, prompt, rows, history, unsafe { cstring_to_vstring(C.mdx_agent_model()) }, C.mdx_agent_port(), offline, !offline && mode == 0}
+	req := if outline {
+		AgentRequest{ tool: tool, prompt: prompt, rows: rows, model: 'outline', port: 8080, offline: true, outline: true }
+	} else {
+		AgentRequest{ mode: mode, tool: tool, prompt: prompt, rows: rows, history: history,
+			model: unsafe { cstring_to_vstring(C.mdx_agent_model()) }, port: C.mdx_agent_port(),
+			offline: offline, stream: !offline && mode == 0 }
+	}
 	draft := app.agent.draft
 	app.start_agent(req, version, 0, [])!
 	if retry >= 0 { app.agent.draft = draft } else { app.agent.follow = 0 }
@@ -441,45 +441,4 @@ fn (mut window DesktopWindow) agent_action(action string) ! {
 	app.review.ai_only = after.entries.last().ai_suggestion()
 	window.show_review_tab(mut app)
 	ui.refresh()
-}
-
-fn wants_document_outline(prompt string) bool {
-	q := prompt.to_lower().trim_space().trim_right('。？?!！.').replace(' ', '')
-	if q in ['listheadings', 'listallheadings', 'showoutline', 'showdocumentoutline',
-		'tableofcontents', 'listchapters', 'listallchapters', '有哪些章节', '有哪些标题',
-		'本文有哪些章节', '这篇文章有哪些章节', '文档有哪些章节'] {
-		return true
-	}
-	name := q.trim_string_left('请').trim_string_left('帮我').trim_string_left('查看')
-		.trim_string_left('显示').trim_string_left('列出').trim_string_left('全文')
-		.trim_string_left('全部').trim_string_left('所有')
-	return name in ['章节', '标题', '目录', '大纲', '章节目录', '章节大纲', '文档大纲', '文稿目录', '文档目录', '章节结构']
-}
-
-fn document_outline_turn(source string, prompt string, version string, zh bool) !AgentTurn {
-	headings := source_headings(source)!
-	mut lines := [if zh { '### 章节大纲（共 ${headings.len} 项）' } else { '### Outline (${headings.len} headings)' }]
-	mut levels := []int{}
-	for heading in headings {
-		for levels.len > 0 && levels.last() >= heading.level {
-			levels.pop()
-		}
-		label := heading.label.replace('[', '\\[').replace(']', '\\]')
-		lines << '  '.repeat(levels.len) + '- ' + label
-		levels << heading.level
-	}
-	mut line := 0
-	if headings.len == 0 {
-		lines << if zh { '当前文稿没有标题。' } else { 'No headings in this document.' }
-	} else if headings[0].source_offset >= 0 {
-		line = 1 + source[..headings[0].source_offset].count('\n')
-	}
-	return AgentTurn{
-		outline: true
-		tool: 'list_headings'
-		version: version
-		question: prompt
-		answer: lines.join('\n')
-		line: line
-	}
 }

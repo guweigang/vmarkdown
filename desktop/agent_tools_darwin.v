@@ -18,6 +18,7 @@ struct AgentRequest {
 	port    int
 	offline bool
 	stream  bool
+	outline bool @[omitempty]
 }
 
 struct AgentReply {
@@ -27,10 +28,13 @@ struct AgentReply {
 	answer  string
 	edits   []WorkEdit
 	excerpt bool
+	outline_count int = -1
+	last_line int
 }
 
 fn agent_route(prompt string, mode int) string {
 	if mode != 0 { return 'read_passages' }
+	if wants_document_outline(prompt) { return 'list_headings' }
 	q := prompt.to_lower()
 	if q.contains_any_substr(['公式', 'formula']) { return 'list_formulas' }
 	if q.contains_any_substr(['审阅', '修订', '批注', 'review', 'comment']) {
@@ -70,6 +74,21 @@ fn agent_score(text string, query string) int {
 fn agent_rows(source string, entries []ReviewEntry, tool string, prompt string, mode int) ![]AgentRow {
 	mut rows := []AgentRow{}
 	match tool {
+		'list_headings' {
+			// Use the editor AST for both tool scopes. Only a complete outline
+			// bypasses the relevance budget, and it stays in the local runtime.
+			full := mode == 0 && wants_document_outline(prompt)
+			mut offset := 0
+			mut line := 1
+			for h in source_headings(source)! {
+				if h.source_offset < offset || h.source_offset > source.len { continue }
+				line += source[offset..h.source_offset].count('\n')
+				offset = h.source_offset
+				text := '#'.repeat(h.level) + ' ' + h.label
+				rows << AgentRow{line, text, if full { 0 } else { agent_score(h.label, prompt) }}
+			}
+			if full { return rows }
+		}
 		'read_table', 'list_formulas' {
 			for i, grid in return_grids(source)! {
 				// Grid.start may point to its metadata. Resolve the actual header.
@@ -113,7 +132,6 @@ fn agent_rows(source string, entries []ReviewEntry, tool string, prompt string, 
 		}
 		else {
 			for row in work_lines(source, ui.TextViewRange{}) {
-				if tool == 'list_headings' && !row.text.starts_with('#') { continue }
 				if mode != 0 && !row.editable { continue }
 				score := if mode == 1 && prompt.contains('第${row.line}行') {
 					1000
@@ -172,4 +190,53 @@ fn agent_reply(source string, request AgentRequest, reply AgentReply, version st
 		}
 	}
 	return AgentTurn{ model_name: if request.offline { '' } else { request.model }, question: request.prompt, answer: answer, tool: request.tool, version: version, line: line, edits: edits, model: !request.offline }
+}
+
+fn wants_document_outline(prompt string) bool {
+	q := prompt.to_lower().trim_space().trim_right('。？?!！.').replace(' ', '')
+	if q in ['listheadings', 'listallheadings', 'showoutline', 'showdocumentoutline',
+		'tableofcontents', 'listchapters', 'listallchapters', 'showtheoutline', 'showallheadings',
+		'有哪些章节', '有哪些标题', '这篇文档有哪些章节', '文章有哪些章节', '全文有哪些章节',
+		'本文有哪些章节', '这篇文章有哪些章节', '文档有哪些章节'] {
+		return true
+	}
+	name := q.trim_string_left('请').trim_string_left('帮我').trim_string_left('查看')
+		.trim_string_left('显示').trim_string_left('列出').trim_string_left('这篇文章')
+		.trim_string_left('这份文档').trim_string_left('全文').trim_string_left('的')
+		.trim_string_left('全部').trim_string_left('所有')
+	return name in ['章节', '标题', '目录', '大纲', '章节目录', '章节大纲', '文档大纲', '文稿目录', '文档目录', '章节结构']
+}
+
+// Pi returns a receipt for the full result. Render the exact immutable rows
+// supplied to the tool instead of echoing long documents over the reply pipe.
+fn document_outline_turn(req AgentRequest, reply AgentReply, version string, zh bool) !AgentTurn {
+	headings := req.rows
+	if !req.outline || !req.offline || req.mode != 0 || req.tool != 'list_headings'
+		|| reply.tool != req.tool || reply.outline_count != headings.len
+		|| (headings.len > 0 && (reply.line != headings[0].line || reply.last_line != headings.last().line))
+		|| (headings.len == 0 && (reply.line != 0 || reply.last_line != 0)) {
+		return error('Incomplete heading tool result')
+	}
+	mut lines := [if zh { '### 章节大纲（共 ${headings.len} 项）' } else { '### Outline (${headings.len} headings)' }]
+	mut levels := []int{}
+	for heading in headings {
+		level := heading.text.all_before(' ').len
+		for levels.len > 0 && levels.last() >= level {
+			levels.pop()
+		}
+		label := heading.text.all_after(' ').replace('[', '\\[').replace(']', '\\]')
+		lines << '  '.repeat(levels.len) + '- ' + label
+		levels << level
+	}
+	if headings.len == 0 {
+		lines << if zh { '当前文稿没有标题。' } else { 'No headings in this document.' }
+	}
+	return AgentTurn{
+		outline: true
+		tool: 'list_headings'
+		version: version
+		question: req.prompt
+		answer: lines.join('\n')
+		line: reply.line
+	}
 }

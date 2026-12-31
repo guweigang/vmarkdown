@@ -318,7 +318,8 @@ static const CGFloat mdxAnswerFooter=29+34+17;
         if(!step)y=[self bubble:turn[@"question"] y:y width:w];
         if(!step){
             mdxIcon(feed,@"sparkles",MDXRect(14,y,19,19),14,MDXBlue);
-            mdxLabel(feed,zh?@"文档助手":@"Assistant",MDXRect(39,y+1,w-85,19),12,NSFontWeightSemibold,MDXText);
+            NSString *caption=[turn[@"outline"]boolValue]?(zh?@"已调用 · list_headings":@"Called · list_headings"):(zh?@"文档助手":@"Assistant");
+            mdxLabel(feed,caption,MDXRect(39,y+1,w-85,19),12,NSFontWeightSemibold,MDXText);
 
             y+=28;
         }
@@ -599,6 +600,8 @@ static const CGFloat mdxAnswerFooter=29+34+17;
         }
     }
     BOOL changed=![state[@"id"]isEqual:s[@"id"]];
+    if(busy&&![s[@"busy"]boolValue]&&[[s[@"turns"] lastObject][@"outline"] boolValue]&&
+       ![s[@"turns"] isEqual:state[@"turns"]])forceBottom=YES;
     callback=event;zh=[s[@"zh"]boolValue];busy=[s[@"busy"]boolValue];asking=!busy&&[s[@"ask"]length];
     if(changed){forceBottom=YES;[expanded removeAllObjects];}
     [state release];state=[s retain];

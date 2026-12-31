@@ -32,3 +32,19 @@ audit = dict(mode=0, offline=True, tool="read_passages", port=8080, model="audit
              ])
 result = subprocess.check_output([helper], input=json.dumps(audit), text=True, timeout=10)
 assert json.loads(result)["line"] == 98
+
+# Full outlines dispatch through Pi even when no model is configured. A second
+# copy of all labels would exceed the transport limit in the final case.
+for count in (0, 1, 164, 2200):
+    payload = dict(mode=0, offline=True, outline=True, tool="list_headings",
+                   port=8080, model="outline", prompt="查看章节大纲",
+                   rows=[dict(line=i + 3, text=f"## 第{i}章 采购报告与合同条款一致性核查")
+                         for i in range(count)])
+    result = subprocess.check_output([helper], input=json.dumps(payload), text=True, timeout=10)
+    assert json.loads(result) == dict(tool="list_headings", outline_count=count,
+                                     line=3 if count else 0, last_line=count + 2 if count else 0)
+for override in (dict(tool="read_table"), dict(offline=False), dict(rows=[dict(line=1, text="正文")])):
+    rejected = subprocess.run([helper], text=True, input=json.dumps({**payload, **override}),
+                              capture_output=True, timeout=10)
+    assert rejected.returncode and not rejected.stdout.strip()
+print("Pi outline scope and ordered heading ranges passed.")
