@@ -2373,11 +2373,14 @@ $if desktop_ui_test ? {
 				return
 			}
 			trial := window.plugin_studio.test or { panic(window.plugin_studio.error) }
-			assert trial.origin == '' && trial.outcome.message == '链接数：2'
+			// New Studio drafts localize the sample. Installed fixtures keep their original text.
+			expected := if window.preferences.chinese() { '链接数：2' } else { 'Links: 2' }
+			assert trial.origin == ''
+			assert trial.outcome.message == expected, trial.outcome.message
 			assert trial.outcome.edits.len == 0 && window.current().source == original
 			assert !C.vmd_test_click_studio_button(active_native_window(), c'plugin-studio:apply')
 			click_studio_button('plugin-studio:pane:console')
-			assert window.plugin_studio.log_lines.any(it.contains('链接数：2'))
+			assert window.plugin_studio.log_lines.any(it.contains(expected))
 			click_studio_button('plugin-studio:clear')
 			assert window.plugin_studio.log_lines.len == 0
 			click_studio_button('plugin-studio:pane:')
