@@ -48,11 +48,11 @@ codesign --force --sign - "$helper" >&2
 defuddle="${VMD_DEFUDDLE_ARCHIVE:-$scratch/defuddle-0.19.13.tgz}"
 linkedom="${VMD_LINKEDOM_ARCHIVE:-$scratch/linkedom-0.18.12.tgz}"
 if [[ -z "${VMD_DEFUDDLE_ARCHIVE:-}" ]]; then
-  curl --fail --silent --show-error --location --retry 2 \
+  curl --fail --silent --show-error --location --retry 5 --retry-all-errors --connect-timeout 15 \
     https://registry.npmjs.org/defuddle/-/defuddle-0.19.13.tgz --output "$defuddle"
 fi
 if [[ -z "${VMD_LINKEDOM_ARCHIVE:-}" ]]; then
-  curl --fail --silent --show-error --location --retry 2 \
+  curl --fail --silent --show-error --location --retry 5 --retry-all-errors --connect-timeout 15 \
     https://registry.npmjs.org/linkedom/-/linkedom-0.18.12.tgz --output "$linkedom"
 fi
 printf '%s  %s\n' '888a10efc0ce489732036f5cb4fb4f53da39442495632753361c972c3ac2f54e' "$defuddle" \
@@ -74,7 +74,7 @@ cp "$root/examples/plugins/"*.js "$root/examples/plugins/"*.ts "$app/Contents/Re
 typescript="${VMD_TYPESCRIPT_ARCHIVE:-$vjsx/typescript-5.9.3.tgz}"
 if [[ ! -f "$typescript" && -z "${VMD_TYPESCRIPT_ARCHIVE:-}" ]]; then
   typescript="$scratch/typescript-5.9.3.tgz"
-  curl --fail --silent --show-error --location --retry 2 \
+  curl --fail --silent --show-error --location --retry 5 --retry-all-errors --connect-timeout 15 \
     https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz --output "$typescript"
 fi
 printf '%s  %s\n' '10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3' "$typescript" | shasum -a 256 --check
