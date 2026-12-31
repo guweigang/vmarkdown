@@ -209,6 +209,12 @@ jobs:
           path: .ci-deps/vjsx
           persist-credentials: false
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install locked dependencies for the native share panel
+        run: npm ci --prefix share --ignore-scripts --no-audit --no-fund
+
       - name: Run native desktop regressions
         run: bash desktop/test-macos.sh v .ci-deps/ui
       - name: Package MarkDocX
@@ -224,6 +230,18 @@ jobs:
           codesign --verify --deep --strict "$packaged"
           test -x "$packaged/Contents/MacOS/markdocx-semantic"
           test -z "$(find "$packaged" -iname '*.gguf' -print -quit)"
+      - name: Verify Apple Silicon installer
+        if: matrix.arch == 'arm64'
+        run: |
+          bash desktop/package-macos-adhoc.sh "$RUNNER_TEMP/MarkDocX.app" "$PWD/installer"
+          bash desktop/verify-macos-dmg.sh installer/*.dmg
+          (cd installer && shasum -a 256 -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: matrix.arch == 'arm64'
+        with:
+          name: MarkDocX-installer
+          path: installer/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: MarkDocX-macos-${{ matrix.arch }}
@@ -283,10 +301,15 @@ jobs:
             - Apple Silicon (M-series) — `MarkDocX-macos-arm64.zip`
             - Intel — `MarkDocX-macos-x64.zip`
 
-            Both Desktop packages include the local semantic search helper. Download an EmbeddingGemma GGUF model separately and select it under **Settings → Semantic Search**.
+            Apple Silicon users can also install from the DMG. Check the DMG against SHA256SUMS.
+            The Mac builds are ad hoc signed and have not been notarized by Apple.
+            Back up Markdown files and their associated images and review files before upgrading.
+            [Installation and upgrade notes](https://github.com/guweigang/vmarkdown/blob/${{ github.sha }}/desktop/RELEASE_060.md)
 
             Built from GitHub Actions run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           files: |
+            release-artifacts/MarkDocX-installer/*.dmg
+            release-artifacts/MarkDocX-installer/SHA256SUMS
             release-artifacts/**/*.tar.gz
             release-artifacts/**/markdocx-windows-x64.zip
             release-artifacts/**/MarkDocX-macos-*.zip

@@ -4,9 +4,20 @@ Changes to MarkDocX and the `vmarkdown` engine are documented here. The project 
 [Semantic Versioning](https://semver.org/); before `1.0.0`, minor releases may
 still refine public APIs with migration notes in this file.
 
-## [0.6.0] - Unreleased
+## [0.6.0] - 2026-12-31
 
 ### Desktop
+
+- Edit plugins and macros in Scintilla with code folding, bracket matching,
+  Pinyin composition and independent undo histories for each script.
+
+- Open and edit Markdown without signing in. Save a separate MDocX package with
+  images, layout, review history and macros, or check compatibility before exporting Markdown.
+- Use the account button to pair this Mac through a browser, manage shared links
+  and sign out. Device credentials move to Keychain. Account photos and nicknames sync with the web profile.
+- Collect browser comments in the review sidebar, reply and resolve discussions.
+  Review proposed changes from returned MDocX and Word files before applying them.
+- Preview AI edits before acceptance and keep local editing available offline.
 
 - Use the new MarkDocX icon on macOS and Windows and in the About window.
 - Switch between continuous and paged editing in the main window. Set paper size,

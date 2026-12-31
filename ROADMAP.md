@@ -1,5 +1,11 @@
 # MarkDocX / vmarkdown roadmap
 
+
+**0.6.0 feature freeze** — [Phase 1 · macOS account experience and release gates](desktop/RELEASE_060_ACCOUNT.md). Only account work, regression fixes, data protection and release engineering are in scope.
+## Desktop document architecture
+
+See [the target architecture and acceptance criteria](ARCHITECTURE.md). P0 brings desktop Markdown parsing and rendering behind the V host. P1 uses that host for native online sharing. P2 shares the V reading projection with browser uploads through a local WebAssembly worker. See [validation and rollout limits](share/PORTABLE-HOST.md).
+
 ## Product direction
 
 [MarkDocX](https://markdocx.app) is built on `vmarkdown`, a typed, source-aware Markdown engine for V. Its primary job is to

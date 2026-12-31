@@ -86,6 +86,12 @@ jobs:
           path: .ci-deps/vjsx
           persist-credentials: false
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install locked dependencies for the native share panel
+        run: npm ci --prefix share --ignore-scripts --no-audit --no-fund
+
       - name: Run desktop unit and native UI tests
         shell: bash
         run: bash desktop/test-macos.sh v .ci-deps/ui

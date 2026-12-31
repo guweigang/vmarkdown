@@ -1,5 +1,20 @@
 # MarkDocX for macOS
 
+## 0.6.0 macOS release candidate
+
+See [installation, upgrade and release notes](RELEASE_060.md). The Apple Silicon DMG uses
+ad hoc signing. Developer ID signing and notarization are deferred to 1.0.
+From the repository root, use an empty output directory and a fresh production build.
+
+```sh
+npm ci --prefix share --ignore-scripts --no-audit --no-fund
+bash desktop/build-macos.sh v "$HOME/.vmodules/ui" "$PWD/dist/MarkDocX.app"
+bash desktop/package-macos-adhoc.sh "$PWD/dist/MarkDocX.app" "$PWD/dist/rc"
+bash desktop/verify-macos-dmg.sh "$PWD/dist/rc/MarkDocX-0.6.0-macos-arm64-adhoc.dmg"
+```
+
+If your local Magpie gateway requires authentication, supply `MARKDOCX_MAGPIE_TOKEN` to the application at launch. Release binaries contain no shared gateway token.
+
 ## Download
 
 **MarkDocX releases are available for macOS 15.0 or later.** Download the ZIP for your Mac
@@ -184,12 +199,62 @@ Use **Appearance** to choose Light, Dark, or Follow System. Use **Language**
 to choose English, Simplified Chinese, or Follow System. Both choices default
 to Follow System and are remembered between launches.
 
+## Import a Word document on macOS
+
+Choose **File → Import Word Document…** or search for **Import Word** with
+⇧⌘P. Check the preview before importing. With embedded PNG/JPEG images or
+review records, choose a parent folder. Keep the new Markdown file, assets
+and adjacent review JSON together. Otherwise a new unsaved tab opens.
+The original DOCX stays unchanged.
+
+The importer preserves common inline emphasis, headings, nested lists,
+supported table merges and repeated headers. Comment threads and tracked
+text changes appear in Review. Changes decided in Word import as ordinary
+text without reopening the suggestion. Fields and links keep displayed text.
+Headers, footers and exact page layout are omitted. Nested tables are unsupported.
+Local DOCX files up to 32 MiB with up to 8 MiB per part are supported.
+See [Word import design](DOCX_IMPORT_FIDELITY.md).
+
 ## Export to Microsoft Word on macOS
 
 Choose **File → Export Word Document…** or search for **DOCX** with ⇧⌘P.
 Review the compatibility notes, then save a separate editable copy. The
 export uses the current Markdown text including unsaved edits. It leaves
 the Markdown file, review history and save state alone.
+
+When comments or pending changes exist, choose **Clean Copy** for delivery
+or **Review Copy** for collaboration. Clean copies omit all review metadata.
+Review copies share authors, comment threads and pending text revisions
+with Word. Comments and revisions must each fit a single text run. Resolve
+conflicts before exporting. Notes attached to suggestions stay local.
+See [Word review](DOCX_REVIEW.md).
+
+### Compare a returned copy
+
+Export from a named Markdown file, then open that same file and choose
+**File → Compare and Merge Returned Word Document…**. Save local edits and
+turn off read-only and tracking first. Inspect each item against the export
+and local versions. Use Word, keep local or defer. Apply and Save records
+one undoable batch in Review. For matched top-level tables, review each
+cell, row or column insertion/deletion, merge and split. Check addresses
+before choosing Word, especially when prices changed on both sides.
+Local formulas are remapped and recalculated. A missing reference blocks
+the entire save. Formula results in Word do not replace local formulas.
+See [Table merge](DOCX_TABLE_MERGE.md). Unmatched layouts stay local.
+New exports support [picture replacements, captions and reference changes](DOCX_OBJECT_MERGE.md).
+Accepted images are stored under assets beside the Markdown file. Undo
+restores the old reference and keeps both files available for redo.
+
+A random DOCX custom property identifies the original export. Up to twelve
+comparison snapshots per path (Markdown text, exported text, paragraph and field metadata, image thumbnails and shared
+review records) are stored locally under the app's Library/Caches directory.
+Moving the source, clearing this cache or stripping custom properties may
+prevent comparison. Use Import Word Document to inspect a separate copy.
+Filter conflicts or deferred changes before making bulk decisions. Use Safe
+leaves conflicts, local edits, deletions and chapter moves for individual
+review. Preview the exact merged Markdown and check compatibility before
+saving. See [Merge workflow](DOCX_MERGE_WORKFLOW.md),
+[Return comparison](DOCX_MERGE.md) and [chapter order, heading levels, paragraph formatting and lists](DOCX_STRUCTURE_MERGE.md).
 
 Keep PNG and JPEG files inside the document's directory or a subfolder.
 Remote, missing and out-of-folder images get visible placeholders. Tables
@@ -462,3 +527,121 @@ to move by word, and **Shift** with a movement key to extend the selection.
 
 These builds use the platform's available text controls and artwork. AppKit
 window effects and the bundled WebKit Mermaid renderer are macOS features.
+
+### Intelligent Document Workbench (macOS)
+
+Open File → Intelligent Document Workbench or search for “AI” in Commands.
+Select a passage first to limit the scope. Offline mode extracts matching
+lines and applies a small Chinese/English rule set. Enable Local model to
+use a trusted server on 127.0.0.1 with a port and model ID. It must support
+/v1/chat/completions with JSON output. No weights or server are bundled.
+For example, with llama.cpp and a local model, run
+`llama-server -m /path/to/model.gguf --host 127.0.0.1 --port 8080 -a local -c 4096`.
+The selected local server controls its own logging and network behavior.
+
+Questions show evidence and a link back to the source. Rewrite and proofread
+create candidate changes. Save the document and disable read-only and tracking
+before sending suggestions to Review. Use Review to accept, reject, undo or
+redo. Pending entries persist in the review sidecar. See the
+[workbench design](INTELLIGENT_WORKBENCH.md) for scope and safeguards.
+
+The macOS package build requires Node.js 22.19+ and npm for the locked Pi
+Durable bundle. The installed app runs this module with VJSX, without Node.
+
+### AI Chat on macOS
+
+Open **File → AI Chat** or the **AI** sidebar tab. Offline queries inspect
+headings, passages, table values, formulas and review entries. For generation,
+open Model Settings and enable a trusted local service that accepts JSON
+responses at `http://127.0.0.1:<port>/v1/chat/completions`. No model weights
+are bundled. Ask about a quote, then use Rewrite with a line number such as
+`L96`. Select Review to stage suggestions and explicitly accept or reject
+each in the Review pane.
+
+Use **New chat** to start over and **History** to reopen another conversation
+for this document. Return sends, Shift + Return adds a line. The mode and
+model selectors live below the input. See [chat interaction](AGENT_CHAT_UI.md).
+
+Saved documents keep up to 30 turns per conversation in plaintext under
+`~/Library/Application Support/MarkDocX/Agent/`. Clear removes the current
+chat only. Untitled chats stay in memory. See [Agent design](AGENT_SIDEBAR.md).
+Run `python3 desktop/tests/agent_tools.py /path/to/MarkDocX.app` to test
+the bundled bridge without a model.
+
+### Purchase audit and model profiles
+
+Click the current model below the input to switch directly. Choose
+**Manage models → Add model** to configure an endpoint. Test connection
+queries only the model list. **Save & use** activates the selection.
+Magpie can forward questions and relevant excerpts to an external model. Removing a profile takes effect on Save. Only the selected
+profile is used. A streaming chat response is provisional until the complete
+JSON response and citation have been checked. Stopping discards the draft.
+
+In a completed model answer, click a Markdown task box to update the chat
+checklist. **Copy** includes the updated Markdown. **Regenerate** keeps the
+original answer and appends another. **Follow up** pins the chosen question
+above the composer and sends its answer as context for the next question.
+
+For the current document version, **Insert** adds a block after the selection
+or at the caret. **Replace** requires a selection. Check the destination and
+Markdown in the confirmation dialog before applying either operation. Each
+confirmed change takes one undo step. Read-only mode and change tracking
+disable direct writes. Use the review workflow for proposed corrections.
+
+### AI suggestions in Review (macOS)
+
+Save the document, turn off change tracking and open **File → AI Polish
+Document**. Review the prompt and model, then choose **Suggest**. The app
+sends eligible prose in batches. Stopping before completion discards the
+pending batches. For a smaller scope, select text and press **⌘K**, then
+choose **Review** to queue the current and remaining inline suggestions.
+
+These actions save pending replacements to the review sidecar. The **AI
+only** filter excludes manual revisions. Use **Locate** to inspect each
+passage or **Review in Batch** to select pending changes under the current
+filter. Accepting saves changes to disk. Rejecting preserves the original.
+Use **Undo Review** and **Redo Review** in the review pane for these actions.
+See [AI review design](AI_REVIEW.md) for the supported content and safeguards.
+
+Choose **… → 采购核查** (Purchase audit) to compare quote rows, totals and contract amounts
+offline. Use **停止** (Stop) and **继续** (Resume) to restart from the last
+completed step on the same document version. Review accepts or rejects each
+proposed text correction separately. Monetary discrepancies are findings
+for manual review. See [task design](AGENT_TASKS.md) for the supported scope.
+Test the packaged SSE bridge with
+`python3 desktop/tests/agent_stream.py /path/to/MarkDocX.app`.
+
+### Goal-based tasks
+
+Choose **任务** (Plan) in the mode menu and send a goal. For example,
+`核对报价、合计和合同，检查公式，校对重复字`. A configured local model can
+order the requested checks. The host validates the plan and fills dependencies.
+Offline or unsuitable model responses use a labeled local plan. The plan and
+each completed step are saved in chat history. Stop and use **继续任务**
+(Resume) on the same version. Source buttons navigate to individual lines.
+Only Review can apply suggested text corrections. The **采购核查**
+menu item still starts the original fixed purchase workflow.
+
+See [planning and recovery](AGENT_PLANNING.md). Run
+`python3 desktop/tests/agent_planning.py /path/to/MarkDocX.app` to exercise
+the packaged planner with a local test endpoint.
+
+The Magpie preset uses the loopback gateway on port 3425 with
+`opencode-zen-free/deepseek-v4.1-flash-free`. Magpie forwards model calls
+to OpenCode. Planning sends the goal and available tool names. Chat, rewrite
+and proofreading may transmit document excerpts. Disable model use for
+offline checks. No model weights or inference server are installed or started.
+
+### Adaptive checks
+
+Use **任务** with `核对报价并校对重复字`. A price discrepancy can trigger
+totals and formula checks. A totals mismatch can add a contract check.
+The local host limits the planner to related read-only checks and records each
+completed step before changing the plan. Only the discrepancy category and
+candidate IDs are sent to the model for reordering.
+
+When a source is missing, choose **改查表格**, **跳过** or **结束任务**.
+For missing contract totals, enter the amount and choose **答复**. User
+answers are recorded locally as supplementary information, never as document
+edits. Resume with **继续任务** after stopping. Pending questions survive
+reopening a saved document. See [adaptive planning](AGENT_DYNAMIC.md).
