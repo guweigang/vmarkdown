@@ -564,13 +564,25 @@ static void vmd_test_document_click(void *handle, double x, double y, NSEventMod
     NSView *content = window.contentView;
     NSPoint point = [content convertPoint:NSMakePoint(x, content.isFlipped ? y : NSMaxY(content.bounds) - y)
                                      toView:nil];
-    for (NSInteger up = 0; up < 2; up++) {
-        NSEvent *event = [NSEvent mouseEventWithType:up ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown
-            location:point modifierFlags:modifiers timestamp:NSProcessInfo.processInfo.systemUptime + up * 0.01
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    NSEvent *(^click)(BOOL) = ^(BOOL up) {
+        return [NSEvent mouseEventWithType:up ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown
+            location:point modifierFlags:modifiers timestamp:now + up * 0.01
             windowNumber:window.windowNumber context:nil eventNumber:up + 1
             clickCount:1 pressure:up ? 0.0 : 1.0];
-        [NSApp sendEvent:event];
-    }
+    };
+    // NSButton may synchronously track until mouse-up inside sendEvent:.
+    // Custom document views return immediately. Deliver exactly one release.
+    NSEvent *release = click(YES);
+    __block BOOL queued = NO;
+    NSTimer *tracking = [NSTimer timerWithTimeInterval:0.01 repeats:NO block:^(NSTimer *timer) {
+        queued = YES;
+        [NSApp postEvent:release atStart:YES];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:tracking forMode:NSEventTrackingRunLoopMode];
+    [NSApp sendEvent:click(NO)];
+    [tracking invalidate];
+    if (!queued) [NSApp sendEvent:release];
 }
 
 static void vmd_test_click_document_point(void *handle, double x, double y) {
