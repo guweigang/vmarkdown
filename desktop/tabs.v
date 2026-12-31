@@ -328,7 +328,8 @@ fn (mut window DesktopWindow) save_untitled(mut app Desktop) !bool {
 	destination := window.untitled_destination(path)!
 	window.checkpoint_drafts({window.active: destination}, true)
 	window.write_untitled(mut app, destination)!
-	window.restore_active()
+	// Save As changes the file identity but keeps the same native editor.
+	window.refresh_active(true, desktop_uses_appkit && app.mode == .source)
 	return true
 }
 
@@ -391,6 +392,10 @@ fn (mut window DesktopWindow) write_untitled(mut app Desktop, destination Untitl
 }
 
 fn (mut window DesktopWindow) restore_active(reveal_tab ...bool) {
+	window.refresh_active(reveal_tab[0] or { true }, false)
+}
+
+fn (mut window DesktopWindow) refresh_active(reveal_tab bool, keep_source bool) {
 	window.trim_background_documents()
 	// Pointer coordinates belong to the previous viewport, never to a document.
 	window.table_pointer = none
@@ -426,7 +431,7 @@ fn (mut window DesktopWindow) restore_active(reveal_tab ...bool) {
 	$if macos {
 		app.update_window_document()
 	}
-	app.source_highlight = none
+	if !keep_source { app.source_highlight = none }
 	// A layout notification from the outgoing view can precede selection restoration.
 	restore_editor_y, restore_preview_y := app.editor_y, app.preview_y
 	if app.editing_surface() && app.visual.selection.range() == none && app.search_highlight == none {
@@ -446,7 +451,7 @@ fn (mut window DesktopWindow) restore_active(reveal_tab ...bool) {
 	$if macos {app.restore_navigation()}
 	if app.mode == .source {
 		app.editor_y=restore_editor_y
-		app.restore_editor()
+		if !keep_source { app.restore_editor() }
 	} else {
 		app.preview_y=restore_preview_y
 		ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), restore_preview_y)
@@ -454,7 +459,7 @@ fn (mut window DesktopWindow) restore_active(reveal_tab ...bool) {
 			app.restore_visual_selection()
 		}
 	}
-	if reveal_tab[0] or { true } {
+	if reveal_tab {
 		$if macos {
 			window.queue_tab_reveal()
 		} $else {
