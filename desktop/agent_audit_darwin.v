@@ -181,7 +181,7 @@ fn (mut app Desktop) run_audit() ! {
 			'read_table'
 		}
 		rows:    rows
-		offline: true
+		direct: true
 		model:   'audit'
 		port:    8080
 	}

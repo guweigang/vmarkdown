@@ -1,15 +1,79 @@
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import { AssistantEntry, Harness, createRegistry, defineTool, defineExtension } from '@earendil-works/pi-durable'
-import { obj } from '@earendil-works/pi-schema'
+import { obj, int, str } from '@earendil-works/pi-schema'
 import { MemoryStorage } from '@earendil-works/pi-durable/storage/memory'
 
 const input = JSON.parse(process.argv[1])
 const { mode, port, rows: excerpts, prompt, model: id } = input
+// The selection pass sees the question and tool schemas, never document contents.
+// Only the host can grant the requested read against a still-current snapshot.
+async function selectTool() {
+  const scopes = {
+    list_headings: 'Find, list or count document headings and chapters. Not output formatting.',
+    read_reviews: 'Read comments and tracked changes only when explicitly requested',
+    read_table: 'Inspect table data, amounts or totals',
+    list_formulas: 'Inspect spreadsheet formulas',
+    read_passages: 'Answer from document passages, including summaries and explanations',
+  }
+  const tools = Object.entries(scopes).map(([name,description]) => ({
+    type:'function', function:{name,description,parameters:{type:'object',additionalProperties:false,
+      properties:name === 'list_headings' ? {
+        level:{type:'integer',minimum:0,maximum:6,description:'Exact Markdown level 1–6. Use 0 for any.'},
+        keyword:{type:'string',description:'Literal substring required in heading text. Empty unless explicitly requested.'},
+        operation:{type:'string',enum:['list','count','analyze']},
+      } : {query:{type:'string',description:'Literal search terms from the question'}},
+    }},
+  }))
+  try {
+    if (mode !== 0 || input.direct || !Number.isInteger(port) || port < 1024 || port > 65535)
+      throw Error('Invalid selector scope')
+    const body = JSON.stringify({model:id,temperature:0,max_tokens:300,stream:false,
+      chat_template_kwargs:{enable_thinking:false},tools,tool_choice:'required',
+      messages:[{role:'system',content:'Choose one read tool for the question. Use list for enumerations and count only when a number is requested. Never infer filters from the document topic.'},
+        {role:'user',content:JSON.stringify({previousQuestion:input.previous||undefined,question:prompt})}]})
+    const result = await postCompletion(body)
+    if (result.status === 429) return console.log(JSON.stringify({error:'quota'}))
+    if (!result.ok) throw Error('Tool request failed')
+    const response = await result.json()
+    const calls = response.choices[0].message.tool_calls
+    if (calls?.length !== 1) throw Error('Expected one call')
+    const {name,arguments:raw} = calls[0].function
+    if (!Object.hasOwn(scopes,name)) throw Error('Unsupported tool')
+    const args = JSON.parse(raw)
+    const fields = name === 'list_headings' ? ['level','keyword','operation'] : ['query']
+    if (!args || Array.isArray(args) || typeof args !== 'object' || Object.keys(args).some(k=>!fields.includes(k)))
+      throw Error('Unexpected arguments')
+    if (name === 'list_headings') {
+      const {level=0,keyword='',operation='list'} = args
+      if (!Number.isInteger(level) || level<0 || level>6 || typeof keyword!=='string' ||
+          keyword.length>120 || !['list','count','analyze'].includes(operation)) throw Error('Invalid heading query')
+      console.log(JSON.stringify({tool:name,level,keyword,operation}))
+    } else {
+      const query = args.query ?? ''
+      if (typeof query !== 'string' || query.length > 120) throw Error('Invalid query')
+      console.log(JSON.stringify({tool:name,query}))
+    }
+  } catch { console.log('{}') }
+}
+
+async function postCompletion(body) {
+  const headers = {'Content-Type':'application/json'}
+  if (port === 3425 && id === 'opencode-zen-free/deepseek-v4.1-flash-free' && globalThis.mdxGatewayToken)
+    headers.Authorization = 'Bearer ' + globalThis.mdxGatewayToken
+  return fetch('http://127.0.0.1:' + port + '/v1/chat/completions', {method:'POST', redirect:'error', headers, body})
+}
+
+if (input.select_tool === true) await selectTool()
+else await runAgent()
+
+async function runAgent() {
 // A requested line is a constraint, never a license to look beyond the excerpt.
 const outline = input.outline === true
-if (outline && (mode !== 0 || input.tool !== 'list_headings' || input.offline !== true))
+if (input.direct && !outline && (mode !== 0 || !['audit','task'].includes(id))) throw Error('Invalid document operation')
+if (outline && (mode !== 0 || input.tool !== 'list_headings' || input.direct !== true))
   throw Error('Invalid outline scope')
+const headingArgs = {level:input.level ?? 0, keyword:input.keyword ?? '', operation:input.operation || 'list'}
 const requested = mode===1 && prompt.match(/(?:第\s*(\d+)\s*行|\bL(\d+)\b)/i)
 const rows = requested ? excerpts.filter(r=>r.line===Number(requested[1] || requested[2])) : excerpts
 if (!Number.isInteger(port) || port < 1024 || port > 65535 || (!rows.length && !outline)) throw Error('Invalid input')
@@ -32,7 +96,7 @@ const instruction = instructions.replace('"line":1', '"line":'+(rows[0]?.line ??
 // Do not expose the snapshot as instructions or register mutation tools.
 const registry = createRegistry()
 const tool = input.tool
-const offline = input.offline === true
+const direct = input.direct === true
 if ((mode === 3) !== (tool === 'plan_task')) throw Error('Invalid planner scope')
 let called = false
 if (tool) {
@@ -40,20 +104,27 @@ if (tool) {
   registry.install(defineExtension({
     name:'document',
     tools:[defineTool({
-      name:tool, description:'Read the selected document objects', parameters:obj({}),
-      async execute() {
+      name:tool, description:'Read the selected document objects', parameters:outline
+        ? obj({level:int({minimum:0,maximum:6}),keyword:str({maxLength:120}),operation:str({pattern:'^(list|count)$'})})
+        : obj({}),
+      async execute(args) {
         if (called) throw Error('Duplicate tool call')
         called = true
         if (outline) {
           // Pi bounds tool messages. Refer to the host's immutable snapshot
           // by its ordered range instead of serializing every title twice.
-          let previous = 0
+          let previous = 0, first = 0, count = 0, lastMatch = 0
           for (const row of rows) {
             if (!Number.isInteger(row.line) || row.line <= previous || !/^#{1,6} /.test(row.text))
               throw Error('Invalid heading row')
             previous = row.line
+            const level = row.text.indexOf(' ')
+            if (args.level && level !== args.level) continue
+            if (!row.text.slice(level+1).toLowerCase().includes(args.keyword.toLowerCase())) continue
+            if (!count++) first = row.line
+            lastMatch = row.line
           }
-          const range = {outline_count:rows.length, first:rows[0]?.line ?? 0, last:previous}
+          const range = {outline_count:count, first, last:lastMatch}
           return {output:[{type:'text',text:JSON.stringify(range)}]}
         }
         return {output:[{type:'text',text:JSON.stringify(rows)}]}
@@ -73,15 +144,14 @@ const models = {
       const result = messages.find(m=>m.role==='toolResult')
       if (!result) {
         stream.push({type:'done',reason:'toolUse',message:{...base,usage:emptyUsage,
-          content:[{type:'toolCall',id:'read1',name:tool,arguments:{}}],stopReason:'toolUse'}})
+          content:[{type:'toolCall',id:'read1',name:tool,arguments:outline ? headingArgs : {}}],stopReason:'toolUse'}})
         return stream
       }
       const evidence = JSON.parse(result.content[0].text)
       if (outline) {
         // The host already owns these rows. Acknowledge the exact result
         // after Pi dispatches the read tool, without forwarding it to a model.
-        if (evidence.outline_count !== rows.length || evidence.first !== (rows[0]?.line ?? 0)
-          || evidence.last !== (rows.at(-1)?.line ?? 0)) throw Error('Incomplete outline')
+        if (!Number.isInteger(evidence.outline_count) || evidence.outline_count > rows.length) throw Error('Incomplete outline')
         const text = JSON.stringify(evidence)
         stream.push({type:'done',reason:'stop',message:{...base,usage:emptyUsage,
           content:[{type:'text',text}],stopReason:'stop'}})
@@ -89,15 +159,9 @@ const models = {
       }
       content = JSON.stringify({request:prompt,previous:mode===0 && input.history?.length ? input.history : undefined,evidence})
       if (mode === 3) {
-        const labels = { headings:/章节|标题|目录|大纲|outline|heading/i, table:/表格|table/i,
-          formulas:/公式|formula/i, reviews:/审阅|修订|批注|review|comment/i,
-          quotes:/单价|报价|明细|price|quote/i, totals:/金额|总额|合计|total/i,
-          contract:/付款|条款|合同|contract|payment/i, proof:/校对|错字|错别字|重复字|proofread|typo/i }
-        const names = evidence[0].text.split(' ')
-        const candidates = names.filter(name => labels[name]?.test(prompt))
-        content = JSON.stringify({目标:prompt,候选步骤:candidates.length ? candidates : names})
+        content = JSON.stringify({目标:prompt,候选步骤:evidence[0].text.split(' ')})
       }
-      if (offline) {
+      if (direct) {
         // Lead with the finding that the sidebar's single location button opens.
         // Incidental references to payment often precede the actual price clause.
         if (id === 'audit') {
@@ -140,10 +204,7 @@ const models = {
         if (raw && !done) throw Error('Incomplete stream')
         data = raw ? {choices:[{message:{content:raw}}]} : JSON.parse(response)
       } else {
-        const response = await fetch('http://127.0.0.1:' + port + '/v1/chat/completions', {
-          method:'POST', redirect:'error', headers:{'Content-Type':'application/json',
-            ...(port === 3425 && id === 'opencode-zen-free/deepseek-v4.1-flash-free' && globalThis.mdxGatewayToken ? {Authorization:'Bearer ' + globalThis.mdxGatewayToken} : {})}, body
-        })
+        const response = await postCompletion(body)
         if (!response.ok) throw Error('Model unavailable')
         data = await response.json()
       }
@@ -170,10 +231,10 @@ try {
   const parsed = JSON.parse(answer.model[0].content[0].text)
   // Keep the pipe output bounded. Only return fields the UI consumes.
   if (outline) {
-    if (parsed.outline_count !== rows.length) throw Error('Invalid outline count')
+    if (!Number.isInteger(parsed.outline_count) || parsed.outline_count > rows.length) throw Error('Invalid outline count')
     console.log(JSON.stringify({tool,outline_count:parsed.outline_count,line:parsed.first,last_line:parsed.last}))
   } else if (mode === 3) {
-    const steps = offline ? [] : parsed.steps
+    const steps = parsed.steps
     if (!Array.isArray(steps) || steps.length > 8 || !steps.every(id => typeof id === 'string' && rows[0].text.split(' ').includes(id)))
       throw Error('Invalid plan')
     console.log(JSON.stringify({tool,steps}))
@@ -195,7 +256,7 @@ try {
       (ref,cn,en)=>Number(cn||en)===line ? '' : ref)
     const supported = source && text !== prompt.trim() &&
       (facts.match(/[0-9]+(?:[.,][0-9]+)*/g) || []).every(n => source.text.includes(n))
-    const result = supported || offline ? {line, answer:text} :
+    const result = supported || direct ? {line, answer:text} :
       {line:rows[0].line,answer:rows[0].text,excerpt:true}
     console.log(JSON.stringify(tool ? {...result,tool} : supported ? result : {}))
   } else {
@@ -211,4 +272,5 @@ try {
   }
 } finally {
   await harness.close(context)
+}
 }

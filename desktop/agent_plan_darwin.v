@@ -13,29 +13,6 @@ const plan_names = {
 	'proof':    '重复字校对'
 }
 
-fn local_steps(goal string) []string {
-	q := goal.to_lower()
-	mut steps := []string{}
-	if q.contains_any_substr(['章节', '目录', '标题', '大纲', 'heading', 'outline']) {
-		steps << 'headings'
-	}
-	if q.contains_any_substr(['表格', 'table']) { steps << 'table' }
-	if q.contains_any_substr(['公式', 'formula']) { steps << 'formulas' }
-	if q.contains_any_substr(['审阅', '修订', '批注', 'review', 'comment']) {
-		steps << 'reviews'
-	}
-	if q.contains_any_substr(['报价', '单价', '明细', 'quote', 'price']) { steps << 'quotes' }
-	if q.contains_any_substr(['合计', '总额', '金额', 'total']) { steps << 'totals' }
-	if q.contains_any_substr(['合同', '付款', '条款', 'contract', 'payment']) {
-		steps << 'contract'
-	}
-	if q.contains_any_substr(['校对', '错字', '重复字', '错别字', 'proofread', 'typo']) {
-		steps << 'proof'
-	}
-	if steps.len == 0 && q.contains_any_substr(['采购', 'purchase']) { steps << 'contract' }
-	return steps
-}
-
 fn plan_steps(raw []string) ![]string {
 	if raw.len > 8 { return error('计划超出工具数量上限') }
 	mut steps := []string{}
@@ -63,23 +40,18 @@ fn current_plan(turns []AgentTurn, version string) ?AgentTurn {
 }
 
 fn (mut app Desktop) plan_goal(goal string) ! {
+	if !C.mdx_agent_enabled() { return error('请先选择可用的模型。 / Select a model first.') }
 	if goal.runes().len > 240 { return error('任务目标不能超过 240 字') }
-	req := AgentRequest{ mode: 3, tool: 'plan_task', prompt: goal, rows: [AgentRow{1, 'headings table formulas reviews quotes totals contract proof', 0}], model: unsafe { cstring_to_vstring(C.mdx_agent_model()) }, port: C.mdx_agent_port(), offline: !C.mdx_agent_enabled() }
+	req := AgentRequest{ mode: 3, tool: 'plan_task', prompt: goal, rows: [AgentRow{1, 'headings table formulas reviews quotes totals contract proof', 0}], model: unsafe { cstring_to_vstring(C.mdx_agent_model()) }, port: C.mdx_agent_port() }
 	app.start_agent(req, review_digest(app.source), 10, [])!
 }
 
 fn plan_turn(goal string, version string, proposed []string) !AgentTurn {
-	required := plan_steps(local_steps(goal))!
-	mut steps := plan_steps(proposed) or { []string{} }
-	// Do not add unrelated document queries when the user named specific checks.
-	if required.len > 0 && (steps.len != required.len || steps.any(it !in required)) { steps = [] }
-	if 'proof' in steps && 'proof' !in required { steps = [] }
-	model := steps.len > 0
-	if !model { steps = required.clone() }
+	steps := plan_steps(proposed)!
 	if steps.len == 0 {
 		return error('无法拆解，请明确要检查的项目，如报价、合同或公式')
 	}
-	return AgentTurn{ question: goal, tool: 'task:plan', version: version, plan: steps, model: model, answer: '执行计划 · ' + steps.map(plan_names[it]).join(' → ') }
+	return AgentTurn{ question: goal, tool: 'task:plan', version: version, plan: steps, model: true, answer: '执行计划 · ' + steps.map(plan_names[it]).join(' → ') }
 }
 
 fn (mut app Desktop) next_task(t AgentTurn) ! {
@@ -137,14 +109,14 @@ fn (mut app Desktop) next_task(t AgentTurn) ! {
 		flag := if item in ['quotes', 'totals', 'contract'] { row.score } else { 0 }
 		row = AgentRow{line, agent_clip(row.text, 220).replace('\n', ' '), flag}
 	}
-	req := AgentRequest{ tool: tool, rows: rows, prompt: '${t.done + 1}/${t.plan.len} · ' + plan_names[item], model: 'task', port: 8080, offline: true }
+	req := AgentRequest{ tool: tool, rows: rows, prompt: '${t.done + 1}/${t.plan.len} · ' + plan_names[item], model: 'task', port: 8080, direct: true }
 	app.start_agent(req, t.version, 11 + t.done, edits)!
 }
 
 fn task_result(turns []AgentTurn, job AgentJob, text string) !AgentTurn {
 	if job.step == 10 {
 		reply := json2.decode[AgentReply](text) or { AgentReply{} }
-		return plan_turn(job.request.prompt, job.version, if reply.tool == 'plan_task' && !job.request.offline {
+		return plan_turn(job.request.prompt, job.version, if reply.tool == 'plan_task' {
 			reply.steps
 		} else {
 			[]string{}

@@ -16,7 +16,12 @@ struct AgentRequest {
 	history []string
 	model   string
 	port    int
-	offline bool
+	select_tool bool @[omitempty]
+	operation string @[omitempty]
+	level int @[omitempty]
+	keyword string @[omitempty]
+	previous string @[omitempty]
+	direct bool @[omitempty]
 	stream  bool
 	outline bool @[omitempty]
 }
@@ -32,25 +37,28 @@ struct AgentReply {
 	last_line int
 }
 
-fn agent_route(prompt string, mode int) string {
-	if mode != 0 { return 'read_passages' }
-	if wants_document_outline(prompt) { return 'list_headings' }
-	q := prompt.to_lower()
-	if q.contains_any_substr(['公式', 'formula']) { return 'list_formulas' }
-	if q.contains_any_substr(['审阅', '修订', '批注', 'review', 'comment']) {
-		return 'read_reviews'
+struct DocumentCall {
+	error string
+	tool string
+	operation string
+	level int
+	keyword string
+	query string
+}
+
+fn (call DocumentCall) valid() bool {
+	if call.error != '' { return false }
+	if call.tool == 'list_headings' {
+		return call.operation in ['list', 'count', 'analyze'] && call.level >= 0 && call.level <= 6
+			&& call.keyword.runes().len <= 120 && !call.keyword.contains_any('\n\r')
 	}
-	// A formatting request such as “用三级小标题” does not request the outline.
-	subject := q.replace('小标题', '').replace('级标题', '').replace('markdown heading', '')
-	if subject.contains_any_substr(['章节', '大纲', '目录', '标题', 'heading', 'outline']) {
-		return 'list_headings'
-	}
-	if q.contains_any_substr(['表格', '金额', '单价', '合计', '数量', '报价', '多少钱',
-		'table', 'price', 'total', 'amount']) {
-		return 'read_table'
-	}
-	if q.contains_any_substr(['小标题', '级标题', 'heading']) { return 'list_headings' }
-	return 'read_passages'
+	return call.tool in ['read_passages', 'read_table', 'list_formulas', 'read_reviews']
+		&& call.query.runes().len <= 120 && call.operation == '' && call.level == 0 && call.keyword == ''
+}
+
+fn (call DocumentCall) matches(row AgentRow) bool {
+	return (call.level == 0 || row.text.all_before(' ').len == call.level)
+		&& (call.keyword == '' || row.text.all_after(' ').to_lower().contains(call.keyword.to_lower()))
 }
 
 fn agent_score(text string, query string) int {
@@ -77,7 +85,7 @@ fn agent_rows(source string, entries []ReviewEntry, tool string, prompt string, 
 		'list_headings' {
 			// Use the editor AST for both tool scopes. Only a complete outline
 			// bypasses the relevance budget, and it stays in the local runtime.
-			full := mode == 0 && wants_document_outline(prompt)
+			full := mode == 0 && prompt == ''
 			mut offset := 0
 			mut line := 1
 			for h in source_headings(source)! {
@@ -145,6 +153,11 @@ fn agent_rows(source string, entries []ReviewEntry, tool string, prompt string, 
 			}
 		}
 	}
+	return ranked_agent_rows(rows, mode, tool)
+}
+
+fn ranked_agent_rows(input []AgentRow, mode int, tool string) []AgentRow {
+	mut rows := input.clone()
 	rows.sort_with_compare(fn (a &AgentRow, b &AgentRow) int {
 		if a.score != b.score { return b.score - a.score }
 		return a.line - b.line
@@ -189,37 +202,27 @@ fn agent_reply(source string, request AgentRequest, reply AgentReply, version st
 			answer = '没有可定位的新建议 / No grounded edits'
 		}
 	}
-	return AgentTurn{ model_name: if request.offline { '' } else { request.model }, question: request.prompt, answer: answer, tool: request.tool, version: version, line: line, edits: edits, model: !request.offline }
-}
-
-fn wants_document_outline(prompt string) bool {
-	q := prompt.to_lower().trim_space().trim_right('。？?!！.').replace(' ', '')
-	if q in ['listheadings', 'listallheadings', 'showoutline', 'showdocumentoutline',
-		'tableofcontents', 'listchapters', 'listallchapters', 'showtheoutline', 'showallheadings',
-		'有哪些章节', '有哪些标题', '这篇文档有哪些章节', '文章有哪些章节', '全文有哪些章节',
-		'本文有哪些章节', '这篇文章有哪些章节', '文档有哪些章节'] {
-		return true
-	}
-	name := q.trim_string_left('请').trim_string_left('帮我').trim_string_left('查看')
-		.trim_string_left('显示').trim_string_left('列出').trim_string_left('这篇文章')
-		.trim_string_left('这份文档').trim_string_left('全文').trim_string_left('的')
-		.trim_string_left('全部').trim_string_left('所有')
-	return name in ['章节', '标题', '目录', '大纲', '章节目录', '章节大纲', '文档大纲', '文稿目录', '文档目录', '章节结构']
+	return AgentTurn{ model_name: if request.direct { '' } else { request.model }, question: request.prompt, answer: answer, tool: request.tool, version: version, line: line, edits: edits, model: !request.direct }
 }
 
 // Pi returns a receipt for the full result. Render the exact immutable rows
 // supplied to the tool instead of echoing long documents over the reply pipe.
 fn document_outline_turn(req AgentRequest, reply AgentReply, version string, zh bool) !AgentTurn {
-	headings := req.rows
-	if !req.outline || !req.offline || req.mode != 0 || req.tool != 'list_headings'
+	call := DocumentCall{ tool: req.tool, level: req.level, keyword: req.keyword, operation: req.operation }
+	headings := req.rows.filter(call.matches(it))
+	if !call.valid() || call.operation == 'analyze' || !req.outline || !req.direct || req.mode != 0 || req.tool != 'list_headings'
 		|| reply.tool != req.tool || reply.outline_count != headings.len
 		|| (headings.len > 0 && (reply.line != headings[0].line || reply.last_line != headings.last().line))
 		|| (headings.len == 0 && (reply.line != 0 || reply.last_line != 0)) {
 		return error('Incomplete heading tool result')
 	}
-	mut lines := [if zh { '### 章节大纲（共 ${headings.len} 项）' } else { '### Outline (${headings.len} headings)' }]
+	title := if req.level > 0 {
+		if zh { '${req.level} 级标题' } else { 'H${req.level} headings' }
+	} else if zh { '章节大纲' } else { 'Outline' }
+	mut lines := [if zh { '### ${title}（共 ${headings.len} 项）' } else { '### ${title} (${headings.len})' }]
 	mut levels := []int{}
 	for heading in headings {
+		if req.operation == 'count' { break }
 		level := heading.text.all_before(' ').len
 		for levels.len > 0 && levels.last() >= level {
 			levels.pop()
@@ -229,7 +232,7 @@ fn document_outline_turn(req AgentRequest, reply AgentReply, version string, zh 
 		levels << level
 	}
 	if headings.len == 0 {
-		lines << if zh { '当前文稿没有标题。' } else { 'No headings in this document.' }
+		lines << if zh { '未找到符合条件的标题。' } else { 'No headings matched.' }
 	}
 	return AgentTurn{
 		outline: true

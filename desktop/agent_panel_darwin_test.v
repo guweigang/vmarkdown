@@ -114,7 +114,8 @@ fn test_task_plan_scope_and_resume() ! {
 		assert false
 	}
 	assert plan_turn('核对合同', 'v', ['quotes', 'totals', 'contract'])!.model
-	assert plan_turn('查公式', 'v', ['proof'])!.plan == ['formulas']
+	if _ := plan_turn('查公式', 'v', []) { assert false }
+	assert plan_turn('非关键词问题', 'v', ['formulas'])!.plan == ['formulas']
 	mut turns := [plan_turn('查公式和审阅', 'v', ['reviews', 'formulas'])!]
 	assert turns[0].plan == ['reviews', 'formulas']
 	req := AgentRequest{ tool: 'read_reviews', rows: [AgentRow{5, '测试批注', 0}] }
@@ -142,7 +143,7 @@ fn test_task_plan_scope_and_resume() ! {
 fn test_dynamic_rules_and_checkpoints() ! {
 	src := '| 项目 | 数量 | 单价 | 金额 |\n| --- | --- | --- | --- |\n| 纸箱 | 10 | 125 | 1200 |\n| 胶带 | 5 | 20 | 100 |\n| 合计 | | | 1350 |'
 	v := review_digest(src)
-	plan := plan_turn('报价和校对', v, [])!
+	plan := plan_turn('报价和校对', v, ['quotes', 'proof'])!
 	report := audit_report(src)!
 	checkpoint := task_branch(plan, AgentTurn{ ...plan, tool: 'task:read_table', done: 1, issues: 1 }, report.prices)
 	assert checkpoint.options == ['totals', 'formulas']
@@ -198,7 +199,7 @@ fn test_dynamic_rules_and_checkpoints() ! {
 fn test_dynamic_evidence_is_not_an_instruction() ! {
 	report := audit_report('| 项目 | 数量 | 单价 | 金额 |\n| --- | --- | --- | --- |\n| 内容不一致 | 10 | 120 | 1200 |\n| 合计 | | | 1200 |')!
 	assert report.prices.first().score == 0
-	plan := plan_turn('核对报价', 'v', [])!
+	plan := plan_turn('核对报价', 'v', ['quotes'])!
 	row := report.prices.first()
 	request := AgentRequest{ tool: 'read_table', rows: [row] }
 	payload := json2.encode(AgentReply{ tool: 'read_table', answer: 'L${row.line}  ' + row.text })
@@ -241,10 +242,19 @@ fn test_chat_switch_restores_draft_and_isolates_context() ! {
 	assert pane.turns == [first]
 }
 
-fn test_response_typography_does_not_override_quote_tool() {
-	assert agent_route('复核纸箱报价。请用 Markdown 三级小标题和两列表格列出数量和单价', 0) == 'read_table'
-	assert agent_route('列出二级标题', 0) == 'list_headings'
-	assert agent_route('查看章节大纲', 0) == 'list_headings'
+fn test_model_selected_tool_scope() ! {
+	assert !DocumentCall{ tool: 'write_file' }.valid()
+	assert !DocumentCall{ tool: 'list_headings', level: 7, operation: 'list' }.valid()
+	assert !DocumentCall{ tool: 'read_table', level: 2 }.valid()
+	app := Desktop{ source: '# 一\n' + '## 二\n### 三\n'.repeat(35) + '## 末尾\n' }
+	base := AgentRequest{ prompt: '找出所有二级标题' }
+	req := app.document_request(base, DocumentCall{ tool: 'list_headings', level: 2, operation: 'list' })!
+	reply := AgentReply{ tool: req.tool, outline_count: 36, line: 2, last_line: 72 }
+	turn := document_outline_turn(req, reply, 'v', true)!
+	assert turn.answer.contains('36 项') && turn.answer.ends_with('- 末尾')
+	assert !turn.answer.contains('- 三') && turn.answer.count('- 二') == 35
+	count := document_outline_turn(AgentRequest{ ...req, operation: 'count' }, reply, 'v', true)!
+	assert !count.answer.contains('- 二') && count.answer.contains('36 项')
 }
 
 fn test_answer_tasks_and_markdown_patch() ! {
@@ -366,17 +376,13 @@ fn test_polish_extracts_prose_in_source_order_only() ! {
 }
 
 fn test_complete_local_document_outline() ! {
-	assert wants_document_outline('查看章节大纲')
-	assert wants_document_outline('List headings')
-	assert wants_document_outline('请列出所有章节。')
-	assert !wants_document_outline('请分析第二章的章节结构')
 	source := '开头\n\n## 概念\n### Context Engineering\n#### 细节\n~~~\n# 伪标题\n~~~\n' +
 		'## 采购报告与合同条款一致性核查\n'.repeat(160) + '结语\n----\n'
 	prompt := '查看章节大纲'
-	tool := agent_route(prompt, 0)
-	rows := agent_rows(source, [], tool, prompt, 0)!
+	tool := 'list_headings'
+	rows := agent_rows(source, [], tool, '', 0)!
 	assert rows.len == 164 && rows.last().text == '## 结语'
-	req := AgentRequest{ tool: tool, prompt: prompt, rows: rows, offline: true, outline: true }
+	req := AgentRequest{ tool: tool, prompt: prompt, rows: rows, direct: true, outline: true, operation: 'list' }
 	reply := AgentReply{ tool: tool, outline_count: rows.len, line: rows[0].line, last_line: rows.last().line }
 	if _ := document_outline_turn(req, AgentReply{ ...reply, outline_count: 6 }, 'v', true) {
 		assert false

@@ -37,3 +37,47 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Planner) as server:
             assert proc.returncode and not proc.stdout.strip()
     server.shutdown()
 print("Planner request scope and write rejection passed")
+
+# The model must see all read capabilities and no document data. Changing
+# only its tool call must change dispatch, even for an identical prompt.
+class Selector(BaseHTTPRequestHandler):
+    def do_POST(self):
+        req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        requests.append(req)
+        if tool == "quota":
+            self.send_response(429)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        choice = {"function": {"name": tool, "arguments": json.dumps(args)}, "type": "function", "id": "qa"}
+        self.wfile.write(json.dumps({"choices": [{"message": {"tool_calls": [choice]}}]}).encode())
+
+
+with ThreadingHTTPServer(("127.0.0.1", 0), Selector) as server:
+    Thread(target=server.serve_forever, daemon=True).start()
+    for tool, args in [
+        ("list_headings", {"level": 2, "operation": "list"}),
+        ("list_headings", {"level": 3, "operation": "count", "keyword": "Harness"}),
+        ("read_table", {"query": "纸箱"}),
+        ("list_headings", {"level": 7}),
+        ("write_file", {}),
+        ("quota", {}),
+    ]:
+        req = dict(mode=0, select_tool=True, prompt="找出所有二级标题", port=server.server_port,
+                   model="qa", history=["SECRET"], rows=[dict(line=1, text="SECRET")])
+        result = json.loads(subprocess.check_output([helper], input=json.dumps(req), text=True, timeout=10))
+        body = requests[-1]
+        assert "SECRET" not in json.dumps(body)
+        assert body["tool_choice"] == "required"
+        assert {t["function"]["name"] for t in body["tools"]} == {
+            "list_headings", "read_table", "list_formulas", "read_reviews", "read_passages"}
+        if tool == "quota":
+            assert result == {"error": "quota"}, result
+        elif tool == "write_file" or args.get("level") == 7:
+            assert not result
+        else:
+            assert result["tool"] == tool and args.items() <= result.items(), result
+    server.shutdown()
+print("Model-selected document tools and argument validation passed.")

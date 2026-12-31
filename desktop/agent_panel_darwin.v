@@ -150,6 +150,20 @@ fn agent_finish(mut app Desktop, job AgentJob, text string) ! {
 	if agent_key(app.path, app.id) != job.key || review_digest(app.source) != job.version || app.visual.pending_lines > 0 {
 		return error(agent_text('文档已变更，结果已丢弃', 'Document changed. Result discarded.'))
 	}
+	if job.request.select_tool {
+		call := json2.decode[DocumentCall](text) or { DocumentCall{} }
+		if call.error == 'quota' {
+			return error(agent_text('模型调用已限流或额度已用尽，请稍后重试或选择其他模型。', 'Model rate limit or quota reached. Retry later or select another model.'))
+		}
+		if !call.valid() {
+			return error(agent_text('模型未返回可用的工具调用。请检查模型配额和工具调用支持。', 'No valid tool call. Check model quota and tool support.'))
+		}
+		req := app.document_request(job.request, call)!
+		draft := app.agent.draft
+		app.start_agent(req, job.version, 0, [])!
+		app.agent.draft = draft
+		return
+	}
 	if job.step >= 10 {
 		result := task_result(app.agent.turns, job, text)!
 		app.store_step(result)!
@@ -157,6 +171,9 @@ fn agent_finish(mut app Desktop, job AgentJob, text string) ! {
 		return
 	}
 	reply := json2.decode[AgentReply](text) or { return error(agent_text('未收到完整回答，请重试或检查模型配置', 'Request failed. Check model settings.')) }
+	if job.step == 0 && reply.excerpt {
+		return error(agent_text('回答无法从文稿中核实，请重新提问。', 'Could not verify the answer against the document.'))
+	}
 	mut turn := if job.request.outline {
 		document_outline_turn(job.request, reply, job.version, (unsafe { desktop }).preferences.chinese())!
 	} else {
@@ -189,9 +206,8 @@ fn (mut app Desktop) request_answer(prompt string, mode int, retry int) ! {
 	if prompt == '' || prompt.runes().len > 240 {
 		return error(agent_text('请输入 1–240 字', 'Enter 1–240 characters'))
 	}
-	offline := !C.mdx_agent_enabled()
-	if offline && mode != 0 {
-		return error(agent_text('请在模型配置中心选择可用模型，或使用工作台的离线规则。', 'Enable a model or use Workbench offline rules.'))
+	if !C.mdx_agent_enabled() {
+		return error(agent_text('请先选择可用的模型。', 'Select a model first.'))
 	}
 	version := review_digest(app.source)
 	mut history := []string{}
@@ -208,48 +224,44 @@ fn (mut app Desktop) request_answer(prompt string, mode int, retry int) ! {
 			history = app.agent.context(version)
 		}
 	}
-	mut tool := agent_route(prompt, mode)
-	mut query := prompt
-	if retry >= 0 {
-		tool = app.agent.turns[retry].tool
-	} else if mode == 0 && app.agent.follow > 0 && tool == 'read_passages' {
-		tool = app.agent.turns[app.agent.follow - 1].tool
-	} else if mode == 0 && tool == 'read_passages' && history.len > 0 && prompt.contains_any_substr([
-		'呢',
-		'刚才',
-		'上面',
-		'继续',
-		'它',
-		'that',
-		'what about',
-	]) {
-		for i := app.agent.turns.len - 1; i >= 0; i-- {
-			previous := app.agent.turns[i]
-			if previous.version == version && previous.edits.len == 0 && !previous.tool.starts_with('task:') && !previous.tool.starts_with('audit:') && previous.tool != 'read_reviews' {
-				tool = previous.tool
-				break
-			}
-		}
+	base := AgentRequest{
+		mode: mode
+		prompt: prompt
+		history: history
+		model: unsafe { cstring_to_vstring(C.mdx_agent_model()) }
+		port: C.mdx_agent_port()
 	}
-	mut rows := agent_rows(app.source, app.review.entries, tool, query, mode)!
-	if rows.len == 0 && tool == 'read_passages' && mode == 0 {
-		query = if history.len > 0 { history.last().all_before(' → ') } else { '' }
-		if query != '' { rows = agent_rows(app.source, app.review.entries, tool, query, mode)! }
-	}
-	outline := mode == 0 && tool == 'list_headings' && wants_document_outline(prompt)
-	if rows.len == 0 && !outline {
-		return error(agent_text('没有匹配的文档对象，请换一个问题。', 'No matching objects. Try a different question.'))
-	}
-	req := if outline {
-		AgentRequest{ tool: tool, prompt: prompt, rows: rows, model: 'outline', port: 8080, offline: true, outline: true }
+	req := if mode == 0 {
+		AgentRequest{ ...base, select_tool: true, previous: if history.len > 0 { history.last().all_before(' → ') } else { '' } }
 	} else {
-		AgentRequest{ mode: mode, tool: tool, prompt: prompt, rows: rows, history: history,
-			model: unsafe { cstring_to_vstring(C.mdx_agent_model()) }, port: C.mdx_agent_port(),
-			offline: offline, stream: !offline && mode == 0 }
+		app.document_request(base, DocumentCall{ tool: 'read_passages' })!
 	}
 	draft := app.agent.draft
 	app.start_agent(req, version, 0, [])!
 	if retry >= 0 { app.agent.draft = draft } else { app.agent.follow = 0 }
+}
+
+// Resolve the model's single read capability only after checking the document
+// version. Enumeration is exact, while synthesis uses ranked evidence.
+fn (app &Desktop) document_request(base AgentRequest, call DocumentCall) !AgentRequest {
+	if !call.valid() { return error('Invalid document query') }
+	outline := call.tool == 'list_headings' && call.operation in ['list', 'count']
+	query := if call.tool == 'list_headings' { '' } else if call.query != '' { call.query } else { base.prompt }
+	mut rows := agent_rows(app.source, app.review.entries, call.tool, query, base.mode)!
+	if call.tool == 'list_headings' && !outline {
+		rows = rows.filter(call.matches(it))
+		rows = ranked_agent_rows(rows.map(AgentRow{ ...it, score: agent_score(it.text, base.prompt) }), 0, call.tool)
+	}
+	if rows.len == 0 && call.tool == 'read_passages' && base.mode == 0 {
+		if call.query != '' { rows = agent_rows(app.source, app.review.entries, call.tool, base.prompt, 0)! }
+		if rows.len == 0 && base.previous != '' { rows = agent_rows(app.source, app.review.entries, call.tool, base.previous, 0)! }
+	}
+	if rows.len == 0 && !outline {
+		return error(agent_text('没有匹配的文档对象，请换一个问题。', 'No matching objects. Try a different question.'))
+	}
+	return AgentRequest{ ...base, select_tool: false, tool: call.tool, rows: rows,
+		outline: outline, direct: outline, stream: !outline && base.mode == 0,
+		level: call.level, keyword: call.keyword, operation: call.operation }
 }
 
 fn (mut app Desktop) start_agent(req AgentRequest, version string, step int, edits []WorkEdit) ! {
