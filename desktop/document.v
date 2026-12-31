@@ -346,6 +346,7 @@ mut:
 	editor_y                f64
 	editor_mount_y          f64
 	source_editor_view      ?SourceEditorView
+	source_geometry         ?SourceGeometry
 	source_highlight        ?SourceHighlight
 	search_highlight        ?ui.TextViewRange
 	editor_selection        ui.TextSelection

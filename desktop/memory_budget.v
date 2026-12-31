@@ -76,6 +76,7 @@ fn read_desktop_document(path string) !vmarkdown.MarkdownFile {
 // A suspended tab retains its editable text, undo history and semantic caret.
 fn (mut app Desktop) trim_document_views(drop_preview bool) {
 	app.source_editor_view = none
+	if drop_preview || app.mode != .source { app.source_geometry = none }
 	app.source_highlight = none
 	app.reader_layout = none
 	app.blank_reader_layout = none

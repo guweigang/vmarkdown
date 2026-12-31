@@ -16,6 +16,17 @@ struct SourceHighlight {
 	dark bool
 }
 
+// Keep the compact line geometry when the heavyweight element tree is
+// released on tab switches. Restoring a near-EOF selection against an
+// estimated height would irreversibly clamp its scroll offset.
+struct SourceGeometry {
+	text string
+	width f64
+	font_size f64
+	height f64
+	rows []f64
+}
+
 struct SourceEditorView {
 	measured bool
 	config  ui.CodeEditorConfig
@@ -294,6 +305,17 @@ fn (mut app Desktop) source_view(frame ui.Rect) !ui.Element {
 
 fn (mut app Desktop) build_source_editor(config ui.CodeEditorConfig, exact bool) !ui.Element {
 	editor := ui.code_editor(config)!
+	$if macos {
+		if geometry := app.source_geometry {
+			if geometry.width == config.frame.width && geometry.text == config.text
+				&& geometry.font_size == config.font_size {
+				fitted := source_measured_element(editor, geometry.height, geometry.rows)
+				app.source_editor_view = SourceEditorView{ config: config, exact: exact, element: fitted, measured: true }
+				return fitted
+			}
+			app.source_geometry = none
+		}
+	}
 	app.source_editor_view = SourceEditorView{ config: config, exact: exact, element: editor }
 	return editor
 }

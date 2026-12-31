@@ -21,6 +21,13 @@ fn fit_current_source(_ voidptr) {
 	mut rows := []f64{len: cached.config.text.count('\n') + 1}
 	height := C.vmd_measure_source_text(editor, rows.data, rows.len)
 	if height <= 0 { return }
+	app.source_geometry = SourceGeometry{
+		text: cached.config.text
+		width: cached.config.frame.width
+		font_size: cached.config.font_size
+		height: height
+		rows: rows
+	}
 	app.source_editor_view = SourceEditorView{
 		...cached
 		measured: true

@@ -116,7 +116,7 @@ $if desktop_ui_test ? {
 		after_native_test(fn [id, path, draft, view] () {
 			window := unsafe { desktop }
 			app := window.current()
-			assert app.id == id && read_only_save_view(app) == view
+			assert app.id == id && read_only_save_view(app) == view, 'Restoring ${id}: expected ${view}, got ${read_only_save_view(app)}'
 			C.vmd_test_press_command(ui.native_window_handle(), c's', 1)
 			assert app.status == .saved && !app.dirty()
 			assert read_only_save_view(app) == view
