@@ -179,6 +179,9 @@ fn (mut window DesktopWindow) tick_table_block_scroll(scroll VisualDragScroll, d
 	app.update_table_block_drop(frame, point, drag.copy)
 	app.refresh_visual_at_scroll()
 	window.drag_scroll.timer = ui.after(0.035, tick_drag_scroll)
+	$if desktop_ui_test ? {
+		sample_completed_drag_scroll()
+	}
 }
 
 fn (mut window DesktopWindow) commit_block_drop(mut app Desktop, grid Grid, position int, drop TableBlockDrop) ! {

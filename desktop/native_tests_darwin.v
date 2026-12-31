@@ -204,7 +204,7 @@ $if desktop_ui_test ? {
 			after_native_test(fn () {
 				mut app := (unsafe { desktop }).current()
 				app.switch_mode(.source)
-				after_native_test(fn () { check_source_tail(0, 0) })
+				after_native_test(fn () { check_source_tail(0, 0, 30) })
 			})
 			return
 		}
@@ -514,7 +514,7 @@ $if desktop_ui_test ? {
 		run_welcome_open_test()
 	}
 
-	fn check_source_tail(step int, previous f64) {
+	fn check_source_tail(step int, previous f64, remaining int) {
 		app := (unsafe { desktop }).current()
 		id := ui.code_editor_scroll_id(app.editor_id())
 		field := native_text_view(app.editor_text_id()) or { panic('Missing Markdown source') }
@@ -528,7 +528,13 @@ $if desktop_ui_test ? {
 		assert ui.text(app.editor_text_id()) == app.source && !app.dirty()
 		doc := macos.msg_rect(macos.msg_id(scroll, 'documentView'), 'frame')
 		cached := app.source_editor_view or { panic('No source view cache') }
-		eprintln('source-tail step=${step}, measured=${cached.measured}, focus=${cached.config.focused}, width=${visible.width}, visible=${visible.y + visible.height}, doc=${doc.height}, last=${last.y}+${last.height}')
+		// Wait for the initial text metrics and the UI diff that applies them.
+		// Once scrolling starts, check every frame without retries.
+		if step == 0 && (!cached.measured || doc.height < last.y + last.height + 8) {
+			assert remaining > 0, 'Initial source layout never settled: ${doc.height}, end ${last.y + last.height}'
+			after_native_test(fn [remaining] () { check_source_tail(0, 0, remaining - 1) })
+			return
+		}
 		if step > 1 {
 			assert cached.measured
 			assert y > 5000 && math.abs(y - previous) < 1, 'Source bounced at step ${step} from ${previous} to ${y}'
@@ -540,7 +546,7 @@ $if desktop_ui_test ? {
 		}
 		if step < 7 { ui.scroll_to_offset(id, 1000000) }
 		if step > 0 && step < 10 { ui.refresh() }
-		after_native_test(fn [step, y] () { check_source_tail(step + 1, y) })
+		after_native_test(fn [step, y] () { check_source_tail(step + 1, y, 0) })
 	}
 
 	fn check_native_about() {

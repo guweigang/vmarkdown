@@ -172,7 +172,9 @@ $if desktop_ui_test ? {
 	}
 
 	fn wait_quote_block_scroll(baseline string, row int, offset f64, copy bool, tries int) {
-		sample_native_drag(fn [baseline, row, offset, copy, tries] () {
+		// Observe each completed drag step. Wall-clock polling can miss a whole page.
+		mut observer := unsafe { long_drag_observer }
+		observer.callback = fn [baseline, row, offset, copy, tries] () {
 			mut app := (unsafe { desktop }).current()
 			frame := app.content_frame(ui.bounds())
 			mut target_row := row
@@ -212,7 +214,7 @@ $if desktop_ui_test ? {
 			} else {
 				verify_quote_move(baseline, target_row, true, 45)
 			}
-		})
+		}
 	}
 
 	fn verify_quote_move(baseline string, row int, paged bool, tries int) {
