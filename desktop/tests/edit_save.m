@@ -683,7 +683,9 @@ static void vmd_test_drag_document_text(void *handle, double x1, double y1, doub
             windowNumber:window.windowNumber context:nil eventNumber:i+1 clickCount:1 pressure:i==8?0:1]];
     }
     // Send the entire gesture through the window's event dispatch and monitors.
-    for (NSEvent *event in events) [NSApp postEvent:event atStart:NO];
+    // Do not let pending focus/resize events move the document between
+    // computing the glyph positions and dispatching this gesture.
+    for (NSEvent *event in events.reverseObjectEnumerator) [NSApp postEvent:event atStart:YES];
     VMDPendingGesture = YES;
 }
 
