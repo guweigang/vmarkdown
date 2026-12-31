@@ -207,7 +207,9 @@ for paged in 0 1; do
 done
 drag_fixture="$scratch/documents/Edit Drag Selection.md"
 cp desktop/tests/edit-drag-selection.md "$drag_fixture"
-VMD_TEST_CASE=edit-drag-selection run_native_test 75 "$drag_fixture"
+# All 132 gestures share one process. Hosted Macs can take over 75 s
+# even while the last paged gestures are still advancing normally.
+VMD_TEST_CASE=edit-drag-selection run_native_test 180 "$drag_fixture"
 long_drag_fixture="$scratch/documents/Long Drag Selection.md"
 for ((section = 0; section < 240; section++)); do
   if ((section > 0 && section % 12 == 0)); then
