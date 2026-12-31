@@ -140,15 +140,22 @@ $if desktop_ui_test ? {
 		after_native_test(fn [draft, folder] () {
 			mut app := (unsafe { desktop }).current()
 			position_read_only_draft(mut app)
+			// Finish the native selection change before scrolling away from it.
+			// Otherwise the deferred caret reveal can run inside the Save As test.
+			if app.mode == .source {
+				ui.text_area_set_selection(app.editor_text_id(), 0, 2)
+			}
 			after_native_test(fn [draft, folder] () {
 				window := unsafe { desktop }
 				mut app := window.current()
 				if app.mode == .source {
-					ui.text_area_set_selection(app.editor_text_id(), 0, 2)
 					ui.scroll_to_offset(ui.code_editor_scroll_id(app.editor_id()), 80)
 				}
 				view := read_only_save_view(app)
 				assert view.scroll > 0
+				if app.mode == .source {
+					assert view.scroll == 80 && view.selection.anchor == 0 && view.selection.caret == 2
+				}
 				path := os.join_path(folder, '另存只读草稿.md')
 				assert C.vmd_test_save_untitled_shortcut(ui.native_window_handle(), unsafe { nil })
 				assert app.path == ''

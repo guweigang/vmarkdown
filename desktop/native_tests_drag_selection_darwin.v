@@ -77,16 +77,18 @@ $if desktop_ui_test ? {
 		b := visual_run_x_at(last, end, visual_text_style(last, colors))
 		mut first_y := y + first.frame.y + first.frame.height / 2
 		mut last_y := y + last.frame.y + last.frame.height / 2
-		if first_y < frame.y || last_y > frame.y + frame.height {
+		if first_y < frame.y + 32 || last_y > frame.y + frame.height - 32 {
 			// A pending caret reveal may have scrolled after the width change.
 			// Reposition before mouse-down and derive points from the actual offset.
 			scroll := ui.text_view_scroll_id(preview_id)
-			ui.scroll_to_offset(scroll, (first.frame.y + last.frame.y - frame.height) / 2)
+			centered := (first.frame.y + last.frame.y - frame.height) / 2
+			ui.scroll_to_offset(scroll, if centered > 0 { centered } else { 0.0 })
 			offset := ui.scroll_offset(scroll)
 			first_y = frame.y + first.frame.y + first.frame.height / 2 - offset
 			last_y = frame.y + last.frame.y + last.frame.height / 2 - offset
 		}
 		assert first_y >= frame.y && last_y <= frame.y + frame.height, 'Drag endpoints ${first_y}, ${last_y} outside ${frame}'
+		eprintln('Drag endpoints ${x + a},${first_y} to ${x + b},${last_y} offset=${ui.scroll_offset(ui.text_view_scroll_id(preview_id))}')
 		handle := ui.native_window_handle()
 		// Keep AppKit's queued gesture and WindowServer's pointer on the same
 		// window. A pointer left over the system menu can steal the mouse-up.
@@ -108,7 +110,7 @@ $if desktop_ui_test ? {
 	fn assert_rendered_drag(app &Desktop, start int, end int, label string) {
 		range := app.rendered_selection() or { panic('${label}: missing mouse selection') }
 		actual := app.preview.doc.text[range.start..range.end]
-		assert range.start == start && range.end == end, '${label}: selected "${actual}" (wanted "${app.preview.doc.text[start..end]}")'
+		assert range.start == start && range.end == end, '${label}: scroll=${ui.scroll_offset(ui.text_view_scroll_id(preview_id))} selected "${actual}" (wanted "${app.preview.doc.text[start..end]}")'
 	}
 
 	struct EditDragCase {
@@ -176,8 +178,11 @@ $if desktop_ui_test ? {
 		last_y := last.frame.y + last.frame.height / 2
 		scroll := ui.text_view_scroll_id(preview_id)
 		offset := ui.scroll_offset(scroll)
-		if first_y < offset + 8 || last_y > offset + frame.height - 8 {
-			target := if first_y > 30 { first_y - 30 } else { 0.0 }
+		// Normal selections should not start the edge-autoscroll timer.
+		// Auto-scroll itself is exercised by the long drag suite.
+		if first_y < offset + 48 || last_y > offset + frame.height - 48 {
+			centered := (first_y + last_y - frame.height) / 2
+			target := if centered > 0 { centered } else { 0.0 }
 			app.preview_y = target
 			app.reader_scroll = none
 			ui.refresh()
@@ -198,7 +203,7 @@ $if desktop_ui_test ? {
 		mut app := (unsafe { desktop }).current()
 		frame := app.content_frame(ui.bounds())
 		layout := app.reader_display_layout(frame)
-		println(label)
+		println('${label} frame=${frame.width}x${frame.height} offset=${ui.scroll_offset(ui.text_view_scroll_id(preview_id))}')
 		drag_rendered_range(app, frame, layout, start, end, reverse)
 		verify_edit_drag_selection(stage, group, label, start, end, 0)
 	}
