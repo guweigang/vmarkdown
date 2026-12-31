@@ -280,6 +280,8 @@ fn (mut app Desktop) source_view(frame ui.Rect) !ui.Element {
 	}
 	$if macos {
 		app.schedule_source_highlight(config.theme.dark)
+		// Run after the UI diff and token fonts, including width-only changes.
+		C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, fit_current_source)
 		app.queue_native_mode_focus()
 	}
 	return window_source_gutter(editor, app.editor_mount_y, frame.height)

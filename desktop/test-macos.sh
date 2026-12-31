@@ -32,6 +32,8 @@ clang -fobjc-arc -framework Foundation desktop/tests/upgrade.m -o "$scratch/upgr
 "$scratch/upgrade"
 clang -fblocks -framework Cocoa -framework QuartzCore -framework Security -framework UniformTypeIdentifiers -framework WebKit -framework ImageIO desktop/tests/account_profile.m -o "$scratch/account-profile"
 "$scratch/account-profile" assets/markdocx.png
+clang -fobjc-arc -framework Cocoa desktop/tests/source_layout.m -o "$scratch/source-layout"
+"$scratch/source-layout"
 clang -fblocks -framework Cocoa desktop/tests/workbench_panel.m -o "$scratch/workbench-panel"
 "$scratch/workbench-panel"
 

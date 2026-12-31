@@ -4,9 +4,20 @@ import macos
 import ui
 
 #include <dispatch/dispatch.h>
+#include "@VMODROOT/desktop/source_layout_darwin.h"
 
 fn C.dispatch_get_main_queue() voidptr
 fn C.dispatch_async_f(voidptr, voidptr, fn (voidptr))
+fn C.vmd_fit_source_text(macos.Id)
+
+fn fit_current_source(_ voidptr) {
+	window := unsafe { desktop }
+	app := window.current()
+	if app.mode != .source || window.about_open || window.settings_open { return }
+	if editor := native_text_view(app.editor_text_id()) {
+		C.vmd_fit_source_text(editor)
+	}
+}
 
 fn (mut app Desktop) schedule_source_highlight(dark bool) {
 	next := SourceHighlight{ text: app.source, dark: dark }
