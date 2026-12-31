@@ -6,8 +6,16 @@ static void vmd_test_schedule_web_import_input(void *handle, const char *raw) {
     NSString *url = [NSString stringWithUTF8String:raw];
     VMDTestLongURLWasScrollable = false;
     VMDTestURLWasClicked = false;
-    NSTimer *timer = [NSTimer timerWithTimeInterval:0.5 repeats:NO block:^(NSTimer *unused) {
+    // Do not type until the test app has regained activation. Leave the
+    // sheet's first responder untouched so a real focus regression fails.
+    __block NSInteger attempts = 0;
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) {
         NSWindow *window = parent.attachedSheet;
+        if (window && !NSApp.isActive && ++attempts < 6) {
+            [NSApp activateIgnoringOtherApps:YES];
+            return;
+        }
+        [timer invalidate];
         NSResponder *responder = window.firstResponder;
         if (!window.isKeyWindow || ![responder isKindOfClass:[NSTextView class]]) {
             NSLog(@"URL dialog did not initially focus the text view (responder class %@, active %d, key %@).", [responder class], NSApp.isActive, NSApp.keyWindow);

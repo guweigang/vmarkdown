@@ -245,8 +245,10 @@ function Publish({ row, draft, account, done }) {
           </p>
           {!!draft?.missing && (
             <p role="alert">
-              {t('未包含的图片数量 · ', 'Missing images · ')}
-              {draft.missing}
+              {t(
+                `有 ${draft.missing} 张图片未包含在分享中，请检查原图路径。`,
+                `${draft.missing} ${draft.missing === 1 ? 'image is' : 'images are'} missing from this share. Check the original file paths.`,
+              )}
             </p>
           )}
           <Action run={publish}>
