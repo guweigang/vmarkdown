@@ -397,3 +397,54 @@ fn test_complete_local_document_outline() ! {
 	empty := document_outline_turn(AgentRequest{ ...req, rows: [] }, AgentReply{ tool: tool, outline_count: 0 }, 'v', false)!
 	assert empty.line == 0 && empty.answer.contains('No headings')
 }
+
+fn test_document_inventory_and_section_boundaries() ! {
+	src := '## 背景\n\n![价格](price.png) ![](empty.png)\n\n<img src="test.jpg?token=secret" alt="示例">\n\n~~~md\n![fake](x)\n~~~\n\n## 结论\n\n[详情](https://example.org/doc)\n\n![价格](price.png)\n'
+	app := Desktop{ source: src }
+	base := AgentRequest{ prompt: '列出所有图片' }
+	call := DocumentCall{ tool: 'list_objects', kind: 'image', operation: 'list' }
+	req := app.document_request(base, call)!
+	assert req.rows.map(it.line) == [3, 3, 5, 15], req.rows.str()
+	assert req.rows[1].text.contains('empty.png')
+	assert req.rows[2].text.contains('test.jpg') && !req.rows[2].text.contains('secret')
+	assert app.document_request(base, DocumentCall{ ...call, section: '背景' })!.rows.len == 3
+	assert document_objects(src, 'link')!.len == 1
+	assert document_objects(src, 'code_block')!.len == 1
+	assert !DocumentCall{ ...call, kind: 'write_file' }.valid()
+	assert document_objects('没有图片', 'image')!.len == 0
+	lines := section_evidence(src, DocumentCall{ section: '背景', compare: '结论' })!
+	assert lines.any(it.line == 1) && lines.any(it.line == 11)
+	if _, _ := section_lines(src + '\n## 结论\n', '结论') { assert false }
+}
+
+// Explicit opt-in only. Never load the user's open document or stored conversation.
+fn test_live_document_skill_switching() ! {
+	helper := os.getenv('MARKDOCX_TEST_AGENT_HELPER')
+	if helper == '' { return }
+	app := Desktop{ source: '## 背景\n\n![包装](a.png) ![](b.png)\n\n## 结论\n\n~~~js\nx()\n~~~\n\n| 产品 | 金额 |\n| --- | --- |\n| 茶 | 12 |\n' }
+	mut history := []string{}
+	for i, prompt in ['找出所有二级标题', '列出所有图片', '有几段代码？', '有哪些表格？', '列出全部脚注'] {
+		base := AgentRequest{ prompt: prompt, model: os.getenv('MARKDOCX_TEST_AGENT_MODEL'), port: 3425, select_tool: true, history: history.clone() }
+		select_result := os.exec(['/bin/sh', '-c', 'printf %s "\$1" | "\$2"', 'agent-test', json2.encode(base), helper])
+		assert select_result.exit_code == 0, select_result.output
+		call := json2.decode[DocumentCall](select_result.output)!
+		assert call.kind == ['', 'image', 'code_block', 'table', 'footnote'][i], call.str()
+		if i == 0 { assert call.tool == 'list_headings' && call.level == 2 }
+		req := app.document_request(base, call)!
+		executed := os.exec(['/bin/sh', '-c', 'printf %s "\$1" | "\$2"', 'agent-test', json2.encode(req), helper])
+		assert executed.exit_code == 0, executed.output
+		reply := json2.decode[AgentReply](executed.output)!
+		assert reply.outline_count == [2, 2, 1, 1, 0][i], reply.str()
+		turn := document_outline_turn(req, reply, 'v', true)!
+		assert turn.line == [1, 3, 8, 11, 0][i], turn.str()
+		if i == 1 { assert turn.answer.contains('b.png') && !turn.answer.contains('背景') }
+		history << prompt + ' → ' + turn.answer
+	}
+}
+
+fn test_inventory_status_filter() ! {
+	app := Desktop{ source: '- [ ] 检查库存\n- [x] 发货\n' }
+	req := app.document_request(AgentRequest{}, DocumentCall{ tool: 'list_objects', kind: 'task', operation: 'list', state: 'open' })!
+	assert req.rows.len == 1 && req.rows.first().text.contains('检查库存'), req.rows.str()
+	assert !DocumentCall{ tool: 'list_objects', kind: 'image', operation: 'list', state: 'open' }.valid()
+}

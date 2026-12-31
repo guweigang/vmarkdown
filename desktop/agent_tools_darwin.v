@@ -16,6 +16,7 @@ struct AgentRequest {
 	history []string
 	model   string
 	port    int
+	kind string @[omitempty]
 	select_tool bool @[omitempty]
 	operation string @[omitempty]
 	level int @[omitempty]
@@ -38,6 +39,10 @@ struct AgentReply {
 }
 
 struct DocumentCall {
+	state string
+	kind string
+	section string
+	compare string
 	error string
 	tool string
 	operation string
@@ -47,16 +52,32 @@ struct DocumentCall {
 }
 
 fn (call DocumentCall) valid() bool {
-	if call.error != '' { return false }
+	if call.error != '' || call.section.runes().len > 120 || call.compare.runes().len > 120
+		|| call.keyword.runes().len > 120 || call.keyword.contains_any('\r\n') { return false }
+	match call.tool {
+		'list_objects' { return call.kind in object_labels && (call.state in ['', 'all'] || (call.kind == 'task' && call.state in ['open', 'done'])) && call.operation in ['list', 'count'] }
+		'find_text' { return call.keyword.trim_space() != '' && call.operation in ['list', 'count'] }
+		'read_section' { return call.compare == '' || (call.section != '' && call.section != call.compare) }
+		'check_consistency' { return true }
+		'suggest_edits' { return call.operation in ['rewrite', 'proofread'] }
+		else {}
+	}
+	if call.tool in ['list_formulas', 'read_reviews'] {
+		return call.query.runes().len <= 120 && call.operation in ['', 'analyze', 'count', 'list']
+			&& (if call.tool == 'read_reviews' { call.kind in ['', 'all', 'comment', 'replacement'] && call.state in ['', 'all', 'pending', 'accepted', 'rejected'] } else { call.kind == '' && call.state == '' })
+	}
 	if call.tool == 'list_headings' {
 		return call.operation in ['list', 'count', 'analyze'] && call.level >= 0 && call.level <= 6
 			&& call.keyword.runes().len <= 120 && !call.keyword.contains_any('\n\r')
 	}
-	return call.tool in ['read_passages', 'read_table', 'list_formulas', 'read_reviews']
+	return call.tool in ['read_passages', 'read_table']
 		&& call.query.runes().len <= 120 && call.operation == '' && call.level == 0 && call.keyword == ''
 }
 
 fn (call DocumentCall) matches(row AgentRow) bool {
+	if call.tool != 'list_headings' {
+		return call.keyword == '' || row.text.to_lower().contains(call.keyword.to_lower())
+	}
 	return (call.level == 0 || row.text.all_before(' ').len == call.level)
 		&& (call.keyword == '' || row.text.all_after(' ').to_lower().contains(call.keyword.to_lower()))
 }
@@ -80,6 +101,10 @@ fn agent_score(text string, query string) int {
 }
 
 fn agent_rows(source string, entries []ReviewEntry, tool string, prompt string, mode int) ![]AgentRow {
+	return collect_agent_rows(source, entries, tool, prompt, mode, false)!
+}
+
+fn collect_agent_rows(source string, entries []ReviewEntry, tool string, prompt string, mode int, exhaustive bool) ![]AgentRow {
 	mut rows := []AgentRow{}
 	match tool {
 		'list_headings' {
@@ -120,7 +145,9 @@ fn agent_rows(source string, entries []ReviewEntry, tool string, prompt string, 
 							''
 						}
 					}
-					if values.len > 0 {
+					if exhaustive && tool == 'list_formulas' {
+						for value in values { rows << AgentRow{line, 'T${i + 1} · ' + value, 0} }
+					} else if values.len > 0 {
 						rows << AgentRow{line, 'T${i + 1} · ' + values.join(' | '), score}
 					}
 				}
@@ -152,6 +179,10 @@ fn agent_rows(source string, entries []ReviewEntry, tool string, prompt string, 
 				rows << AgentRow{row.line, row.text, score}
 			}
 		}
+	}
+	if exhaustive {
+		rows.sort(a.line < b.line)
+		return rows
 	}
 	return ranked_agent_rows(rows, mode, tool)
 }
@@ -208,13 +239,35 @@ fn agent_reply(source string, request AgentRequest, reply AgentReply, version st
 // Pi returns a receipt for the full result. Render the exact immutable rows
 // supplied to the tool instead of echoing long documents over the reply pipe.
 fn document_outline_turn(req AgentRequest, reply AgentReply, version string, zh bool) !AgentTurn {
-	call := DocumentCall{ tool: req.tool, level: req.level, keyword: req.keyword, operation: req.operation }
+	call := DocumentCall{ tool: req.tool, kind: req.kind, level: req.level, keyword: req.keyword, operation: req.operation }
 	headings := req.rows.filter(call.matches(it))
-	if !call.valid() || call.operation == 'analyze' || !req.outline || !req.direct || req.mode != 0 || req.tool != 'list_headings'
+	if !call.valid() || call.operation == 'analyze' || !req.outline || !req.direct || req.mode != 0 || req.tool !in ['list_headings', 'list_objects', 'find_text', 'check_consistency', 'read_reviews', 'list_formulas']
 		|| reply.tool != req.tool || reply.outline_count != headings.len
 		|| (headings.len > 0 && (reply.line != headings[0].line || reply.last_line != headings.last().line))
 		|| (headings.len == 0 && (reply.line != 0 || reply.last_line != 0)) {
 		return error('Incomplete heading tool result')
+	}
+	if req.tool != 'list_headings' {
+		title := match req.tool {
+			'read_reviews' { if zh { '可定位审阅记录' } else { 'Anchored reviews' } }
+			'list_formulas' { if zh { '单元格公式' } else { 'Cell formulas' } }
+			'find_text' { if zh { '匹配行' } else { 'Matching lines' } }
+			'check_consistency' { if zh { '金额与条款核查' } else { 'Amount and contract checks' } }
+			else { if zh { object_labels[req.kind] } else { req.kind.replace('_', ' ').capitalize() } }
+		}
+		mut items := ['### ${title} (${headings.len})']
+		mut refs := []int{}
+		for row in headings {
+			if req.operation == 'count' { break }
+			if refs.len < 10 && row.line !in refs { refs << row.line }
+			label := row.text.replace('[', '\\[').replace(']', '\\]')
+			items << '- L${row.line} · ' + label
+		}
+		if headings.len == 0 {
+			items << if zh { '未找到匹配的文稿对象。' } else { 'No matching objects.' }
+		}
+		return AgentTurn{ question: req.prompt, tool: req.tool, outline: true, version: version,
+			line: reply.line, refs: refs, answer: items.join('\n') }
 	}
 	title := if req.level > 0 {
 		if zh { '${req.level} 级标题' } else { 'H${req.level} headings' }

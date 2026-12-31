@@ -61,6 +61,10 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Selector) as server:
         ("list_headings", {"level": 2, "operation": "list"}),
         ("list_headings", {"level": 3, "operation": "count", "keyword": "Harness"}),
         ("read_table", {"query": "纸箱"}),
+        ("list_objects", {"kind": "image", "operation": "list"}),
+        ("read_section", {"section": "背景", "compare": "结论"}),
+        ("find_text", {"keyword": "许可", "operation": "count"}),
+        ("unsupported", {}),
         ("list_headings", {"level": 7}),
         ("write_file", {}),
         ("quota", {}),
@@ -70,11 +74,14 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Selector) as server:
         result = json.loads(subprocess.check_output([helper], input=json.dumps(req), text=True, timeout=10))
         body = requests[-1]
         assert "SECRET" not in json.dumps(body)
-        assert body["tool_choice"] == "required"
+        assert body["tool_choice"] == "auto"
         assert {t["function"]["name"] for t in body["tools"]} == {
-            "list_headings", "read_table", "list_formulas", "read_reviews", "read_passages"}
+            "list_headings", "read_table", "list_formulas", "read_reviews", "read_passages",
+            "list_objects", "find_text", "read_section", "suggest_edits", "unsupported", "check_consistency"}
         if tool == "quota":
             assert result == {"error": "quota"}, result
+        elif tool == "unsupported":
+            assert result == {"error": "unsupported"}
         elif tool == "write_file" or args.get("level") == 7:
             assert not result
         else:

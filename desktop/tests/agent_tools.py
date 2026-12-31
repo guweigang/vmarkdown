@@ -55,3 +55,11 @@ for level, keyword, expected in [(2, "", (33, 2, 98)), (0, "Harness", (33, 2, 98
     reply = json.loads(subprocess.check_output([helper], input=json.dumps(query), text=True, timeout=10))
     assert (reply["outline_count"], reply["line"], reply["last_line"]) == expected, reply
 print("Exact H2, keyword and empty result passed.")
+
+for tool, kind in [("list_objects", "image"), ("find_text", ""), ("list_formulas", ""),
+                   ("read_reviews", "comment"), ("check_consistency", "")]:
+    rows = [dict(line=i // 2 + 1, text=f"记录 {i}") for i in range(24)]
+    query = {**payload, "tool": tool, "kind": kind, "rows": rows, "operation": "list"}
+    reply = json.loads(subprocess.check_output([helper], input=json.dumps(query), text=True, timeout=10))
+    assert reply == dict(tool=tool, outline_count=24, line=1, last_line=12), reply
+print("Exhaustive inventories, multiple objects per line and source order passed.")

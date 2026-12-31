@@ -317,7 +317,7 @@ static const CGFloat mdxAnswerFooter=29+34+17;
         if(!step)y=[self bubble:turn[@"question"] y:y width:w];
         if(!step){
             mdxIcon(feed,@"sparkles",MDXRect(14,y,19,19),14,MDXBlue);
-            NSString *caption=[turn[@"outline"]boolValue]?(zh?@"已调用 · list_headings":@"Called · list_headings"):(zh?@"文档助手":@"Assistant");
+            NSString *caption=[turn[@"outline"]boolValue]?[(zh?@"已调用 · ":@"Called · ") stringByAppendingString:tool]:(zh?@"文档助手":@"Assistant");
             mdxLabel(feed,caption,MDXRect(39,y+1,w-85,19),12,NSFontWeightSemibold,MDXText);
 
             y+=28;

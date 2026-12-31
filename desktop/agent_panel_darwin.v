@@ -152,6 +152,9 @@ fn agent_finish(mut app Desktop, job AgentJob, text string) ! {
 	}
 	if job.request.select_tool {
 		call := json2.decode[DocumentCall](text) or { DocumentCall{} }
+		if call.error == 'unsupported' {
+			return error(agent_text('现有工具无法完成这项请求，请说明要查看的文稿内容。', 'No matching document tool. Please clarify your request.'))
+		}
 		if call.error == 'quota' {
 			return error(agent_text('模型调用已限流或额度已用尽，请稍后重试或选择其他模型。', 'Model rate limit or quota reached. Retry later or select another model.'))
 		}
@@ -232,7 +235,7 @@ fn (mut app Desktop) request_answer(prompt string, mode int, retry int) ! {
 		port: C.mdx_agent_port()
 	}
 	req := if mode == 0 {
-		AgentRequest{ ...base, select_tool: true, previous: if history.len > 0 { history.last().all_before(' → ') } else { '' } }
+		AgentRequest{ ...base, select_tool: true, previous: if app.agent.follow > 0 && history.len > 0 { history.last().all_before(' → ') } else { '' } }
 	} else {
 		app.document_request(base, DocumentCall{ tool: 'read_passages' })!
 	}
@@ -245,10 +248,52 @@ fn (mut app Desktop) request_answer(prompt string, mode int, retry int) ! {
 // version. Enumeration is exact, while synthesis uses ranked evidence.
 fn (app &Desktop) document_request(base AgentRequest, call DocumentCall) !AgentRequest {
 	if !call.valid() { return error('Invalid document query') }
-	outline := call.tool == 'list_headings' && call.operation in ['list', 'count']
+	if call.tool == 'read_section' {
+		return AgentRequest{ ...base, select_tool: false, tool: call.tool, stream: true,
+			rows: section_evidence(app.source, call)!, history: [] }
+	}
+	if call.tool == 'suggest_edits' {
+		if app.read_only { return error(tr(.read_only_mode)) }
+		mode := if call.operation == 'rewrite' { 1 } else { 2 }
+		rows := agent_rows(app.source, [], 'read_passages', base.prompt, mode)!
+		if rows.len == 0 { return error('没有可编辑的段落 / No editable paragraphs') }
+		return AgentRequest{ ...base, mode: mode, select_tool: false, tool: call.tool, rows: rows, history: [] }
+	}
+	outline := call.tool in ['find_text', 'list_objects', 'check_consistency']
+		|| (call.tool in ['list_headings', 'list_formulas', 'read_reviews'] && call.operation in ['list', 'count'])
 	query := if call.tool == 'list_headings' { '' } else if call.query != '' { call.query } else { base.prompt }
-	mut rows := agent_rows(app.source, app.review.entries, call.tool, query, base.mode)!
-	if call.tool == 'list_headings' && !outline {
+	mut rows := []AgentRow{}
+	match call.tool {
+		'list_objects' {
+			rows = document_objects(app.source, call.kind)!
+			if call.state == 'open' { rows = rows.filter(it.text.starts_with('☐')) }
+			if call.state == 'done' { rows = rows.filter(it.text.starts_with('☑')) }
+		}
+		'read_reviews', 'list_formulas' {
+			entries := app.review.entries.filter((call.kind in ['', 'all'] || it.kind.str() == call.kind)
+				&& (call.state in ['', 'all'] || it.state.str() == call.state))
+			rows = collect_agent_rows(app.source, entries, call.tool, query, base.mode, true)!
+		}
+		'find_text' {
+			for row in work_lines(app.source, ui.TextViewRange{}) {
+				if row.text.to_lower().contains(call.keyword.to_lower()) { rows << AgentRow{row.line, row.text, 0} }
+			}
+		}
+		'check_consistency' {
+			report := audit_report(app.source)!
+			rows << report.prices
+			rows << report.totals
+			rows << report.terms
+			rows = rows.filter(it.line > 0)
+			rows.sort(a.line < b.line)
+		}
+		else { rows = agent_rows(app.source, app.review.entries, call.tool, query, base.mode)! }
+	}
+	if call.section != '' {
+		first, last := section_lines(app.source, call.section)!
+		rows = rows.filter(it.line >= first && it.line <= last)
+	}
+	if call.tool in ['list_headings', 'read_reviews', 'list_formulas'] && !outline {
 		rows = rows.filter(call.matches(it))
 		rows = ranked_agent_rows(rows.map(AgentRow{ ...it, score: agent_score(it.text, base.prompt) }), 0, call.tool)
 	}
@@ -261,7 +306,7 @@ fn (app &Desktop) document_request(base AgentRequest, call DocumentCall) !AgentR
 	}
 	return AgentRequest{ ...base, select_tool: false, tool: call.tool, rows: rows,
 		outline: outline, direct: outline, stream: !outline && base.mode == 0,
-		level: call.level, keyword: call.keyword, operation: call.operation }
+		kind: call.kind, level: call.level, keyword: call.keyword, operation: call.operation }
 }
 
 fn (mut app Desktop) start_agent(req AgentRequest, version string, step int, edits []WorkEdit) ! {
