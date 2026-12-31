@@ -199,6 +199,14 @@ $if desktop_ui_test ? {
 			after_native_test(start_native_memory_test)
 			return
 		}
+		if os.getenv('VMD_TEST_CASE') == 'source-tail' {
+			after_native_test(fn () {
+				mut app := (unsafe { desktop }).current()
+				app.switch_mode(.source)
+				after_native_test(fn () { check_source_tail(0, 0) })
+			})
+			return
+		}
 		if os.getenv('VMD_TEST_CASE') == 'about' {
 			after_native_test(check_native_about)
 			return
@@ -503,6 +511,29 @@ $if desktop_ui_test ? {
 			return
 		}
 		run_welcome_open_test()
+	}
+
+	fn check_source_tail(step int, previous f64) {
+		app := (unsafe { desktop }).current()
+		id := ui.code_editor_scroll_id(app.editor_id())
+		field := native_text_view(app.editor_text_id()) or { panic('Missing Markdown source') }
+		scroll := macos.msg_id(field, 'enclosingScrollView')
+		visible := macos.msg_rect(scroll, 'documentVisibleRect')
+		manager := macos.msg_id(field, 'layoutManager')
+		last := macos.msg_rect(manager, 'extraLineFragmentRect')
+		y := ui.scroll_offset(id)
+		assert ui.text(app.editor_text_id()) == app.source && !app.dirty()
+		if step > 1 {
+			assert y > 5000 && math.abs(y - previous) < 1, 'Source bounced at step ${step} from ${previous} to ${y}'
+			assert last.height > 0 && visible.y + visible.height >= last.y + last.height + 8
+		}
+		if step == 12 {
+			println('PASS: Native source reaches the trailing line and remains stationary across gutter refreshes.')
+			exit(0)
+		}
+		if step < 7 { ui.scroll_to_offset(id, 1000000) }
+		if step > 0 && step < 10 { ui.refresh() }
+		after_native_test(fn [step, y] () { check_source_tail(step + 1, y) })
 	}
 
 	fn check_native_about() {

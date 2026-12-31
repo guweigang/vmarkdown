@@ -8,15 +8,46 @@ import ui
 
 fn C.dispatch_get_main_queue() voidptr
 fn C.dispatch_async_f(voidptr, voidptr, fn (voidptr))
-fn C.vmd_fit_source_text(macos.Id)
+fn C.vmd_measure_source_text(macos.Id, &f64, int) f64
 
 fn fit_current_source(_ voidptr) {
-	window := unsafe { desktop }
-	app := window.current()
+	mut window := unsafe { desktop }
+	mut app := window.current()
 	if app.mode != .source || window.about_open || window.settings_open { return }
-	if editor := native_text_view(app.editor_text_id()) {
-		C.vmd_fit_source_text(editor)
+	cached := app.source_editor_view or { return }
+	if cached.measured { return }
+	editor := native_text_view(app.editor_text_id()) or { return }
+	if ui.text(app.editor_text_id()) != cached.config.text { return }
+	mut rows := []f64{len: cached.config.text.count('\n') + 1}
+	height := C.vmd_measure_source_text(editor, rows.data, rows.len)
+	if height <= 0 { return }
+	app.source_editor_view = SourceEditorView{
+		...cached
+		measured: true
+		element: source_measured_element(cached.element, height, rows)
 	}
+	ui.request_refresh()
+}
+
+// Persist TextKit geometry before virtualizing the gutter. Scrolling through
+// the last lines must never remount a shorter, estimated document.
+fn source_measured_element(el ui.Element, height f64, rows []f64) ui.Element {
+	if el.key == 'gutter' {
+		mut children := el.children.clone()
+		for i, child in children {
+			if !child.id.contains(':component:line:') { continue }
+			index := child.id.all_after_last(':').int()
+			if index < 0 || index >= rows.len { continue }
+			children[i] = ui.Element{ ...child, frame: ui.Rect{ ...child.frame, y: rows[index] } }
+		}
+		return ui.Element{ ...el, frame: ui.Rect{ ...el.frame, height: height }, children: children }
+	}
+	if el.key == 'text' {
+		return ui.Element{ ...el, frame: ui.Rect{ ...el.frame, height: height - el.frame.y } }
+	}
+	if el.children.len == 0 { return el }
+	frame := if el.key == 'body' { ui.Rect{ ...el.frame, height: height } } else { el.frame }
+	return ui.Element{ ...el, frame: frame, children: el.children.map(source_measured_element(it, height, rows)) }
 }
 
 fn (mut app Desktop) schedule_source_highlight(dark bool) {

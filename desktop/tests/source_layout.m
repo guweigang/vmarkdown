@@ -42,7 +42,15 @@ int main(void) {
                 [doc setFrameSize:NSMakeSize(w,300)];
                 [body setFrameSize:NSMakeSize(w-58,300)];
                 [editor setFrameSize:NSMakeSize(w-58,292)];
-                vmd_fit_source_text(editor);
+                double rows[371];
+                int count = tail.length ? 371 : 370;
+                CGFloat height = vmd_measure_source_text(editor, rows, count);
+                assert(height > 300 && NSHeight(doc.frame) == 300);
+                [body setFrameSize:NSMakeSize(w-58,height)];
+                [editor setFrameSize:NSMakeSize(w-58,height-8)];
+                [gutter setFrameSize:NSMakeSize(58,height)];
+                [doc setFrameSize:NSMakeSize(w,height+16)];
+                [number setFrameOrigin:NSMakePoint(0,rows[369])];
                 NSLayoutManager *manager = editor.layoutManager;
                 NSRect line = [manager lineFragmentRectForGlyphAtIndex:[manager glyphIndexForCharacterAtIndex:start] effectiveRange:NULL];
                 assert(fabs(NSMinY(number.frame)-NSMinY(line)-8-editor.textContainerOrigin.y)<0.01);
@@ -50,9 +58,13 @@ int main(void) {
                     [manager lineFragmentRectForGlyphAtIndex:manager.numberOfGlyphs-1 effectiveRange:NULL];
                 CGFloat bottom = NSMaxY(last)+8+editor.textContainerOrigin.y;
                 assert(bottom > 300 && NSHeight(doc.frame) >= bottom+11);
-                assert(NSHeight(body.frame) == NSHeight(doc.frame) && NSHeight(gutter.frame) == NSHeight(doc.frame));
+                assert(NSHeight(body.frame) == height && NSHeight(gutter.frame) == height);
                 [scroll.contentView scrollToPoint:NSMakePoint(0,NSHeight(doc.frame)-300)];
                 assert(NSMaxY(scroll.documentVisibleRect) >= bottom);
+                for (int i=0;i<8;i++) {
+                    assert(vmd_measure_source_text(editor, rows, count) == height);
+                    assert(NSMaxY(scroll.documentVisibleRect) >= bottom);
+                }
                 assert([editor.string isEqual:[source stringByAppendingString:tail]]);
                 assert(NSEqualRanges(editor.selectedRange,NSMakeRange(start,3)));
             }
