@@ -135,8 +135,8 @@ $if desktop_ui_test ? {
 				after_native_test(fn [test] () { verify_release_at_edge(test) })
 				return
 			}
-			C.vmd_test_document_drag_event(handle, 1, x, y)
-			after_native_test(fn [test] () { settle_long_drag(test) })
+			C.vmd_test_document_drag_event(handle, 3, x, y)
+			after_native_test(fn [test] () { settle_long_drag(test, 10) })
 		}
 	}
 
@@ -159,7 +159,16 @@ $if desktop_ui_test ? {
 		})
 	}
 
-	fn settle_long_drag(test LongDragTest) {
+	fn settle_long_drag(test LongDragTest, remaining int) {
+		// NSTimers can fire in the tracking run loop before AppKit handles
+		// the posted drag. Wait for actual departure before sampling offsets.
+		window := unsafe { desktop }
+		assert window.current().visual.selection.pressed
+		if window.drag_scroll.timer != 0 {
+			assert remaining > 0, 'Edge scroll did not stop after moving back into the document'
+			after_native_test(fn [test, remaining] () { settle_long_drag(test, remaining - 1) })
+			return
+		}
 		scroll := ui.text_view_scroll_id(preview_id)
 		offset := ui.scroll_offset(scroll)
 		after_native_test(fn [test, scroll, offset] () {
@@ -170,6 +179,7 @@ $if desktop_ui_test ? {
 			// The final edge tick can land between queuing the departure
 			// event and dispatching it. Aim from the now stationary viewport.
 			x, y := long_drag_point(app, frame, layout, test.end)
+			assert y > frame.y + drag_scroll_edge && y < frame.y + frame.height - drag_scroll_edge, 'Drag target outside stationary viewport: y=${y}, frame=${frame}, offset=${offset}'
 			handle := ui.native_window_handle()
 			C.vmd_test_document_drag_event(handle, 1, x, y)
 			C.vmd_test_document_drag_event(handle, 2, x, y)

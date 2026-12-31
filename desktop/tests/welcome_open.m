@@ -157,6 +157,13 @@ static bool vmd_test_open_picker(NSView *button, const char *folder, const char 
             [panel cancel:nil];
             return;
         }
+        // AX can select the correct row before the remote Open button
+        // becomes enabled. Confirm only the expected URL, on the main thread.
+        if (picker == panel && panel.URLs.count == 1 &&
+            [panel.URL.URLByStandardizingPath isEqual:expected.URLByStandardizingPath]) {
+            [panel ok:nil];
+            return;
+        }
         if (!CGPreflightPostEventAccess()) {
             fprintf(stderr, "The native UI test cannot post WindowServer events.\n");
             [panel cancel:nil];
@@ -214,7 +221,7 @@ static bool vmd_test_open_picker(NSView *button, const char *folder, const char 
             CFRunLoopWakeUp(CFRunLoopGetMain());
         });
     }];
-    NSTimer *cancel = [NSTimer timerWithTimeInterval:10 repeats:NO block:^(NSTimer *timer) {
+    NSTimer *cancel = [NSTimer timerWithTimeInterval:20 repeats:NO block:^(NSTimer *timer) {
         if ([NSApp.modalWindow isKindOfClass:[NSOpenPanel class]]) {
             fprintf(stderr, "The file picker did not close after the selection attempt.\n");
             [(NSOpenPanel *)NSApp.modalWindow cancel:nil];

@@ -700,6 +700,10 @@ static void vmd_test_document_size(void *handle, double width, double height) {
 }
 
 static void vmd_test_document_drag_event(void *handle, int phase, double x, double y) {
+    // A lone departure from the edge has no preceding down/drag pair left
+    // in the queue. Deliver it before unrelated display and activation events.
+    BOOL departure = phase == 3;
+    if (departure) phase = 1;
     NSWindow *window = handle;
     NSView *content = window.contentView;
     NSPoint point = [content convertPoint:NSMakePoint(x, content.isFlipped ? y : NSMaxY(content.bounds) - y) toView:nil];
@@ -710,7 +714,7 @@ static void vmd_test_document_drag_event(void *handle, int phase, double x, doub
         context:nil eventNumber:phase + 1 clickCount:1 pressure:phase == 2 ? 0 : 1];
     // NSTextView may enter a nested tracking loop during mouseDown. Queue
     // the initial pair together so the drag is available to that loop.
-    [NSApp postEvent:event atStart:NO];
+    [NSApp postEvent:event atStart:departure];
     // Tracking mode only dequeues drag and release events. Wait for the
     // application-defined completion marker only after mouse-up.
     if (phase == 2) VMDPendingGesture = YES;
