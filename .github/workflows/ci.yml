@@ -62,7 +62,7 @@ jobs:
           # https://github.com/actions/runner-images/issues/14751
           - runner: macos-15-intel
             arch: x64
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4

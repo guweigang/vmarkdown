@@ -56,9 +56,9 @@
     status.stringValue=zh?@"正在获取模型列表…":@"Checking models…";status.textColor=MDXMuted;
     NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%@/v1/models",p[@"port"]]];
     NSMutableURLRequest *r=[NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:8];
-    NSString *token = NSProcessInfo.processInfo.environment[@"MARKDOCX_MAGPIE_TOKEN"];
-    if(mdxGateway(p) && token.length && [token rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location==NSNotFound)
-        [r setValue:[@"Bearer " stringByAppendingString:token] forHTTPHeaderField:@"Authorization"];
+    NSString *gatewayToken = NSProcessInfo.processInfo.environment[@"MARKDOCX_MAGPIE_TOKEN"];
+    if(mdxGateway(p) && gatewayToken.length && [gatewayToken rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location==NSNotFound)
+        [r setValue:[@"Bearer " stringByAppendingString:gatewayToken] forHTTPHeaderField:@"Authorization"];
     [[session dataTaskWithRequest:r completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
         NSInteger code=[(NSHTTPURLResponse*)response statusCode];
         id root=(data.length&&data.length<8388608)?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
