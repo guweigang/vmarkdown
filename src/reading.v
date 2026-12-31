@@ -241,7 +241,7 @@ fn (mut b ReadingBuilder) walk(nodes []BlockNode, context string) ! {
 		if b.toc || b.opaque != '' { continue }
 		match n {
 			HeadingNode {
-				kind := if n.level > 2 { 'h3' } else { 'h${n.level}' }
+				kind := 'h${n.level}'
 				b.inlines(n.children, kind)!
 				b.finish(kind, -1, -1)
 			}

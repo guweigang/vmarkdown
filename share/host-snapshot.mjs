@@ -27,7 +27,7 @@ export async function hostSnapshot(bytes, picture) {
       if (!image) missing++
       block = image ? ['img', image] : ['p', '〔图片未包含〕']
     } else {
-      if (!['h1','h2','h3','p','blockquote','pre'].includes(kind) ||
+      if (!['h1','h2','h3','h4','h5','h6','p','blockquote','pre'].includes(kind) ||
           typeof text !== 'string' || text.length > 30000) throw Error('分享段落类型或长度超出限制。')
       block = [kind, text]
     }

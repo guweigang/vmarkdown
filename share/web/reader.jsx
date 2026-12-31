@@ -66,7 +66,7 @@ export const Paper = React.memo(function Paper({ doc, expires, review }) {
             </div>
           )
         if (type === 'img') return <img alt="" key={i} src={text} />
-        if (!['p', 'pre', 'h1', 'h2', 'h3', 'blockquote'].includes(type))
+        if (!['p', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote'].includes(type))
           return null
         return React.createElement(
           type,
@@ -206,6 +206,45 @@ function useDiscussion(ref, code, review) {
     })
   }, [code, review])
 }
+// Keep the original block indexes for text anchors, even with duplicate headings.
+function Outline({ blocks, jump }) {
+  const roots = []
+  const parents = []
+  blocks.forEach(([type, title], index) => {
+    if (!/^h[1-6]$/.test(type)) return
+    const level = Number(type[1])
+    while (parents.length && parents[parents.length - 1].level >= level)
+      parents.pop()
+    const item = { index, level, title, children: [] }
+    const siblings = parents.length ? parents[parents.length - 1].children : roots
+    siblings.push(item)
+    parents.push(item)
+  })
+  function list(items) {
+    return (
+      <ul>
+        {items.map(({ index, title, children }) => (
+          <li key={index}>
+            <Button
+              variant="ghost"
+              className="h-auto w-full justify-start whitespace-normal px-2 py-1.5 text-left focus-visible:ring-inset"
+              onClick={() => jump(index)}
+            >
+              <span className="min-w-0 [overflow-wrap:anywhere]">{title}</span>
+            </Button>
+            {children.length > 0 && list(children)}
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  return (
+    <nav aria-label="文稿目录" className="doc-outline">
+      {roots.length ? list(roots) : <p className="px-2 text-sm">暂无标题</p>}
+    </nav>
+  )
+}
+
 function Reader({ doc, expires, review, code }) {
   const ref = useRef(),
     [outline, toggle] = useState(false),
@@ -331,18 +370,7 @@ function Reader({ doc, expires, review, code }) {
       <main className="layout">
         <aside hidden={!outline}>
           <b>文稿目录</b>
-          {doc.blocks.map(([type, title], i) =>
-            type.startsWith('h') ? (
-              <Button
-                variant="ghost"
-                className="h-auto w-full justify-start whitespace-normal text-left break-all"
-                key={i}
-                onClick={() => jump(i)}
-              >
-                {title}
-              </Button>
-            ) : null,
-          )}
+          {outline && <Outline blocks={doc.blocks} jump={jump} />}
         </aside>
         <Paper {...{ doc, expires, review }} />
       </main>

@@ -25,4 +25,10 @@ await invalid({assets:{}})
 await invalid({blocks:[{kind:'html', text:'unsafe'}]})
 await invalid({blocks:[{kind:'p', text:'x'.repeat(30001)}]})
 await invalid({blocks:[{kind:'table', rows:[Array(51).fill('x')]}]})
-console.log('PASS native share protocol, resource deduplication, privacy and limits')
+const headings = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']
+const outline = await hostSnapshot({
+  version: 1, missing: 0, blocks: headings.map(kind => ({kind, text: '同名标题'})),
+})
+assert.deepEqual(outline.doc.blocks.map(([kind]) => kind), headings)
+await invalid({blocks:[{kind:'h7', text:'invalid'}]})
+console.log('PASS native share protocol, heading levels, resource deduplication, privacy and limits')

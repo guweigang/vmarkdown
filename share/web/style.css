@@ -187,7 +187,10 @@ article blockquote {
 }
 article h1,
 article h2,
-article h3 {
+article h3,
+article h4,
+article h5,
+article h6 {
   font-weight: 650;
   line-height: 1.4;
   scroll-margin-top: 78px;
@@ -200,7 +203,10 @@ article h2 {
   font-size: 1.38em;
   margin: 1.8em 0 1em;
 }
-article h3 {
+article h3,
+article h4,
+article h5,
+article h6 {
   font-size: 1.16em;
   margin: 1em 0;
 }
@@ -253,7 +259,7 @@ aside,
   overflow: auto;
 }
 aside {
-  width: 186px;
+  width: clamp(202px, 19vw, 268px);
   font-size: 14px;
 }
 aside b {
@@ -598,6 +604,21 @@ article blockquote {
 article blockquote,
 article footer {
   line-height: 1.7;
+}
+.doc-outline {
+  padding: 0 4px;
+}
+.doc-outline ul ul {
+  border-inline-start: 1px solid var(--color-border);
+  margin-inline-start: 7px;
+  padding-inline-start: 6px;
+}
+.doc-outline > ul > li + li {
+  margin-top: 6px;
+}
+.doc-outline > ul > li > button {
+  color: var(--color-foreground);
+  font-weight: 650;
 }
 aside button {
   color: var(--color-muted-foreground);
