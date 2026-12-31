@@ -166,7 +166,7 @@ static bool vmd_test_record_step(int tag) {
         if (![b isKindOfClass:NSButton.class]) continue;
         NSString *action = tag == -1 ? @"complete:" : tag == -2 ? @"remove:" : tag == -3 ? @"editSteps:" : @"addStep:";
         if (b.action == NSSelectorFromString(action) && (tag < 0 || tag == b.tag)) {
-            if (!b.enabled) { NSLog(@"Disabled recorder action %@",action); return false; }
+            if (!b.enabled) return false;
             return [b sendAction:b.action to:b.target];
         }
     }
@@ -216,10 +216,16 @@ static void vmd_test_steps(int mode, const char *path) {
             if (done.enabled) { NSLog(@"Empty branch accepted"); [NSApp stopModalWithCode:NSModalResponseCancel]; return; }
             append(0);
             append(10);
-            [panel makeFirstResponder:nil];
-            NSMenuItem *item = [[[NSMenuItem alloc] initWithTitle:@"客户" action:@selector(insertVariable:) keyEquivalent:@""] autorelease];
-            item.representedObject = vmd_test_view(view,@"steps-first-insert");
-            [NSApp sendAction:item.action to:panel from:item];
+            // Use the editor's real menu, including its explicit target and field.
+            NSButton *insert = (NSButton *)vmd_test_view(view,@"steps-first-insert");
+            NSMenu *menu = [(id)panel variableMenuForButton:insert];
+            NSMenuItem *item = [menu itemWithTitle:@"客户"];
+            if (!insert || !item || !item.target || item.representedObject != insert) {
+                NSLog(@"Missing prefix button or variable menu item");
+                [NSApp stopModalWithCode:NSModalResponseCancel];
+                return;
+            }
+            [item.target performSelector:item.action withObject:item];
             [panel makeFirstResponder:nil];
             [list selectRowIndexes:[NSIndexSet indexSetWithIndex:4] byExtendingSelection:NO];
             append(2);

@@ -123,13 +123,17 @@ static NSString *const VMDStepPasteboard = @"app.markdocx.macro-step";
     b.accessibilityLabel = b.toolTip;
     return b;
 }
-- (void)chooseVariable:(NSButton *)sender {
+- (NSMenu *)variableMenuForButton:(NSButton *)sender {
     NSMenu *menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
     for (NSString *name in [self variableNames]) {
         NSMenuItem *item = [menu addItemWithTitle:name action:@selector(insertVariable:) keyEquivalent:@""];
         item.target = self;
         item.representedObject = sender;
     }
+    return menu;
+}
+- (void)chooseVariable:(NSButton *)sender {
+    NSMenu *menu = [self variableMenuForButton:sender];
     if (!menu.numberOfItems) {
         notice.stringValue = zh ? @"先从动作列表添加「运行时输入」或「固定变量」" : @"Add a variable or prompt from the actions list first";
         return;
@@ -139,9 +143,17 @@ static NSString *const VMDStepPasteboard = @"app.markdocx.macro-step";
 - (void)insertVariable:(NSMenuItem *)item {
     NSTextField *target = item.representedObject == insertFirst ? first : item.representedObject == insertSecond ? second : operand;
     NSString *value = [NSString stringWithFormat:@"{{%@}}",item.title];
-    NSText *editor = target.currentEditor;
-    NSRange range = editor ? editor.selectedRange : NSMakeRange(target.stringValue.length,0);
-    target.stringValue = [target.stringValue stringByReplacingCharactersInRange:range withString:value];
+    NSTextView *editor = (NSTextView *)target.currentEditor;
+    NSString *text = editor ? editor.string : target.stringValue;
+    NSRange range = editor ? editor.selectedRange : NSMakeRange(text.length,0);
+    if (range.location == NSNotFound || NSMaxRange(range) > text.length) range = NSMakeRange(text.length,0);
+    if (editor) {
+        if (![editor shouldChangeTextInRange:range replacementString:value]) return;
+        [editor replaceCharactersInRange:range withString:value];
+        [editor didChangeText];
+    } else {
+        target.stringValue = [text stringByReplacingCharactersInRange:range withString:value];
+    }
     [self changed:target];
     [self makeFirstResponder:target];
     [target.currentEditor setSelectedRange:NSMakeRange(range.location+value.length,0)];
