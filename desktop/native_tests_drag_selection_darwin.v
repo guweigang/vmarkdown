@@ -75,9 +75,18 @@ $if desktop_ui_test ? {
 		y := frame.y - ui.scroll_offset(ui.text_view_scroll_id(preview_id))
 		a := visual_run_x_at(first, start, visual_text_style(first, colors))
 		b := visual_run_x_at(last, end, visual_text_style(last, colors))
-		first_y := y + first.frame.y + first.frame.height / 2
-		last_y := y + last.frame.y + last.frame.height / 2
-		assert first_y >= frame.y && last_y <= frame.y + frame.height, 'Both drag endpoints must be visible'
+		mut first_y := y + first.frame.y + first.frame.height / 2
+		mut last_y := y + last.frame.y + last.frame.height / 2
+		if first_y < frame.y || last_y > frame.y + frame.height {
+			// A pending caret reveal may have scrolled after the width change.
+			// Reposition before mouse-down and derive points from the actual offset.
+			scroll := ui.text_view_scroll_id(preview_id)
+			ui.scroll_to_offset(scroll, (first.frame.y + last.frame.y - frame.height) / 2)
+			offset := ui.scroll_offset(scroll)
+			first_y = frame.y + first.frame.y + first.frame.height / 2 - offset
+			last_y = frame.y + last.frame.y + last.frame.height / 2 - offset
+		}
+		assert first_y >= frame.y && last_y <= frame.y + frame.height, 'Drag endpoints ${first_y}, ${last_y} outside ${frame}'
 		handle := ui.native_window_handle()
 		// Keep AppKit's queued gesture and WindowServer's pointer on the same
 		// window. A pointer left over the system menu can steal the mouse-up.
@@ -168,10 +177,11 @@ $if desktop_ui_test ? {
 		scroll := ui.text_view_scroll_id(preview_id)
 		offset := ui.scroll_offset(scroll)
 		if first_y < offset + 8 || last_y > offset + frame.height - 8 {
-			app.preview_y = if first_y > 30 { first_y - 30 } else { 0.0 }
+			target := if first_y > 30 { first_y - 30 } else { 0.0 }
+			app.preview_y = target
 			app.reader_scroll = none
 			ui.refresh()
-			ui.scroll_to_offset(scroll, app.preview_y)
+			ui.scroll_to_offset(scroll, target)
 		}
 		after_native_test(fn [stage, group, label, reverse, start, end] () {
 			run_edit_drag_selection(stage, group, label, reverse, start, end)

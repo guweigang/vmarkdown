@@ -706,8 +706,9 @@ static void vmd_test_document_drag_event(void *handle, int phase, double x, doub
     NSEvent *event = [NSEvent mouseEventWithType:type location:point modifierFlags:0
         timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
         context:nil eventNumber:phase + 1 clickCount:1 pressure:phase == 2 ? 0 : 1];
-    [NSApp postEvent:event atStart:NO];
-    VMDPendingGesture = YES;
+    // A live drag has no queued mouse-up yet. Dispatch each event through
+    // AppKit now so a display update cannot overtake the down/drag pair.
+    [NSApp sendEvent:event];
 }
 
 static void vmd_test_axis_drag_event(void *handle, int phase, double x, double y) {
@@ -1525,16 +1526,22 @@ static bool vmd_test_studio_symbol(const char *needle, int offset, bool click) {
         NSRange glyphs = [layout glyphRangeForCharacterRange:NSMakeRange(point.location,1) actualCharacterRange:NULL];
         NSRect rect = [layout boundingRectForGlyphRange:glyphs inTextContainer:editor.textContainer];
         rect = NSOffsetRect(rect,editor.textContainerOrigin.x,editor.textContainerOrigin.y);
-        NSScrollView *scroll = editor.enclosingScrollView;
-        NSClipView *clip = scroll.contentView;
-        if (clip.documentView == editor) {
+        [editor.window.contentView layoutSubtreeIfNeeded];
+        [editor scrollRectToVisible:NSInsetRect(rect,-4,-8)];
+        // The horizontal code body is nested in the outer vertical scroll.
+        // Reveal the glyph in both coordinate systems before hit-testing.
+        for (NSScrollView *scroll = editor.enclosingScrollView; scroll;
+             scroll = scroll.superview.enclosingScrollView) {
+            NSClipView *clip = scroll.contentView;
             NSRect visible = clip.bounds;
-            visible.origin.y = NSMidY(rect) - NSHeight(visible)/2;
+            NSRect target = [editor convertRect:rect toView:scroll.documentView];
+            if (NSHeight(scroll.documentView.frame) > NSHeight(visible))
+                visible.origin.y = NSMidY(target) - NSHeight(visible)/2;
+            if (NSWidth(scroll.documentView.frame) > NSWidth(visible))
+                visible.origin.x = NSMidX(target) - NSWidth(visible)/2;
             [clip scrollToPoint:[clip constrainBoundsRect:visible].origin];
             [scroll reflectScrolledClipView:clip];
         }
-        [editor scrollRectToVisible:NSInsetRect(rect,-4,-8)];
-        [editor.window.contentView layoutSubtreeIfNeeded];
         p = [editor convertPoint:NSMakePoint(NSMidX(rect),NSMidY(rect)) toView:nil];
     } else {
         NSRect rect = [editor firstRectForCharacterRange:NSMakeRange(point.location,1) actualRange:NULL];
