@@ -8,15 +8,24 @@ const desktop = &DesktopWindow{}
 const app_name = 'MarkDocX'
 const preview_id = 'document'
 
+fn desktop_file_extensions() []string {
+	mut extensions:=vmarkdown.markdown_file_extensions.clone()
+	extensions << 'mdocx'
+	return extensions
+}
+
 fn main() {
+	defer { if os.is_dir(native_cache_root) { os.rmdir_all(native_cache_root) or {} } }
 	$if windows && desktop_native_document ? {
 		enable_windows_native_document()
 	}
 	mut window := unsafe { desktop }
+	$if macos { C.mdx_upgrade_preferences() }
 	window.preferences = load_desktop_preferences()
 	window.review_author = window.preferences.review_author
 	window.recent_files = load_recent_files()
 	$if macos {
+		C.mdx_watch_native_files(open_native_event)
 		window.local_plugins = desktop_plugin_files()
 		ui.on_drop(handle_document_drop)
 		window.load_draft_recovery()
@@ -41,6 +50,8 @@ fn main() {
 		mut window := unsafe { desktop }
 		$if macos {
 			configure_document_window()
+			C.mdx_review_watch(online_current, online_receive, online_ack)
+			C.mdx_start_account(refresh_account_header, account_manage_links)
 			resume_word_cleanup()
 			observe_tab_context_clicks()
 			observe_native_selection()
@@ -87,12 +98,20 @@ fn main() {
 			return
 		}
 		mut app := window.current()
+		if id == thumbnail_id {
+			next:=ui.scroll_offset(thumbnail_id)
+			refresh:=int(next/thumbnail_step)!=int(app.thumbnail_offset/thumbnail_step)
+			app.thumbnail_offset=next
+			if refresh {ui.request_refresh()}
+			return
+		}
 		if id == outline_scroll_id {
 			app.track_outline_scroll()
 			return
 		}
 		if id == ui.text_view_scroll_id(preview_id) && app.mode != .source {
 			app.track_preview_scroll()
+			$if macos {app.sync_thumbnails()}
 			if app.mode == .edit && (app.table_regions.len > 0 || app.table_insertions.len > 0) {
 				if app.table_menu != none {
 					app.table_menu = none
@@ -158,11 +177,90 @@ fn on_action(action string) {
 	mut window := unsafe { desktop }
 	if !window.current().permits_document_action(action) { return }
 	$if macos {
+		if action == 'close' && C.mdx_close_key_share() { return }
+		if action.starts_with('chrome:') {
+			if !visual_has_marked_text() { window.toolbar_action(action) }
+			return
+		}
 		// Saving would copy the live field into Markdown, including marked Pinyin.
-		if (action in ['new-tab', 'save', 'close', 'toggle-sidebar', 'show-outline', 'review:show',
+		if (action in ['new-tab', 'save', 'close', 'toggle-sidebar', 'show-outline', 'review:show', 'agent:show',
 			'review:track', 'toggle-directory', 'workspace-search', 'workspace-search-open']
 			|| action.starts_with(sidebar_tabs_id + ':component:') || action.starts_with(tabs_id + ':component:')
 			|| action.starts_with('appearance:') || action.starts_with('language:')) && visual_has_marked_text() {
+			return
+		}
+		if action == 'online-share' {
+			window.share_current() or { ui.alert('MarkDocX Share', err.msg()) }
+			return
+		}
+		if action == 'online-manage' {
+			C.mdx_open_share(unsafe { nil }, 0, ''.str, online_receive, window.preferences.chinese())
+			return
+		}
+		if action == 'native-backup' {
+			window.backup_project() or {ui.alert('MarkDocX',err.msg())}
+			return
+		}
+		if action.starts_with('version-diff:') {
+			window.inspect_version(action) or { ui.alert('MarkDocX', err.msg()) }
+			return
+		}
+		if action == 'native-history' {
+			window.native_history() or { ui.alert('MarkDocX',err.msg()) }
+			return
+		}
+		if action == 'native-compare' {
+			window.compare_native() or { ui.alert('MarkDocX',err.msg()) }
+			return
+		}
+		if action in ['dismiss-format','disable-format'] {
+            mut doc:=window.current()
+            doc.format_hint_hidden=true
+            if action=='disable-format' { C.mdx_hide_hint() }
+            ui.refresh()
+            return
+        }
+        if action=='markdown-export' {
+            window.export_markdown() or {ui.alert('MarkDocX',err.msg())}
+            return
+        }
+        if action in ['native-save','native-share'] {
+			window.save_native_copy(action == 'native-share') or { ui.alert('MarkDocX',err.msg()) }
+			mut active := window.current()
+			if active.sidebar_tab == .versions && active.sidebar_visible { active.refresh_versions() ui.refresh() }
+			return
+		}
+		if action == 'proof-center' {
+			window.proof_center() or { ui.alert('专业审校中心',err.msg()) }
+			return
+		}
+		if action == 'ai-check' {
+			window.start_smart_check() or { ui.alert('MarkDocX AI',err.msg()) }
+			return
+		}
+		if action == 'ai-polish' {
+			window.start_polish() or { ui.alert('MarkDocX AI',err.msg()) }
+			return
+		}
+		if action == 'ai-inline' {
+			mut target := window.current()
+			begin_inline_edit(mut target) or { ui.alert('MarkDocX AI', err.msg()) }
+			return
+		}
+		if action.starts_with('agent:') {
+			window.agent_action(action) or { ui.alert('MarkDocX AI', err.msg()) }
+			return
+		}
+		if action == 'workbench' {
+			window.workbench() or { ui.alert('MarkDocX', err.msg()) }
+			return
+		}
+		if action == 'compare-word' {
+			window.compare_word() or { ui.alert('Word',err.msg()) }
+			return
+		}
+		if action == 'import-word' {
+			window.import_word() or { ui.alert('Word', err.msg()) }
 			return
 		}
 		if action.starts_with('inspector:') {
@@ -307,6 +405,7 @@ fn on_action(action string) {
 			return
 		}
 		'toggle-directory' {
+			$if macos { if app.navigation!=.none {window.navigate(.none)} }
 			window.toggle_directory()
 			return
 		}
@@ -336,7 +435,7 @@ fn on_action(action string) {
 				filters:   [
 					ui.FileDialogFilter{
 						name:       'Markdown'
-						extensions: vmarkdown.markdown_file_extensions
+						extensions: desktop_file_extensions()
 					},
 				]
 			)
@@ -435,7 +534,7 @@ fn on_action(action string) {
 		}
 		'show-outline' {
 			if app.id != '' {
-				app.select_sidebar_tab(.outline)
+				$if macos {window.navigate(.outline)} $else {app.select_sidebar_tab(.outline)}
 			}
 			return
 		}

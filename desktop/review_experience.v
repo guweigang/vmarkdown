@@ -23,7 +23,12 @@ fn (entry ReviewEntry) completed() bool {
 	return entry.resolved_by != '' || entry.state in [.accepted, .rejected]
 }
 
+fn (entry ReviewEntry) ai_suggestion() bool {
+	return entry.kind == .replacement && entry.author == 'MarkDocX AI' && (entry.id.starts_with('ai-review-') || entry.id.starts_with('assistant-'))
+}
+
 fn (pane &ReviewPane) matches(entry ReviewEntry) bool {
+	if pane.ai_only && !entry.ai_suggestion() { return false }
 	return (pane.author_filter == '' || pane.author_filter == entry.author) && match pane.filter {
 		.all { true }
 		.open { !entry.completed() }
@@ -32,6 +37,7 @@ fn (pane &ReviewPane) matches(entry ReviewEntry) bool {
 }
 
 fn (mut pane ReviewPane) clear_filters() {
+	pane.ai_only = false
 	pane.author_filter = ''
 	pane.filter = .all
 }
@@ -192,7 +198,7 @@ fn review_icon_pair_x(width f64) f64 {
 
 fn (app &Desktop) review_tools(rows []ReviewRow, w f64, y f64, theme ui.ComponentTheme, zh bool) []ui.Element {
 	count := rows.filter(!it.entry.completed()).len
-	selected := app.review.filter != .all || app.review.author_filter != ''
+	selected := app.review.ai_only || app.review.filter != .all || app.review.author_filter != ''
 	status := match app.review.filter {
 		.all {
 			if zh { '筛选' } else { 'Filter' }
@@ -204,7 +210,11 @@ fn (app &Desktop) review_tools(rows []ReviewRow, w f64, y f64, theme ui.Componen
 			if zh { '已完成' } else { 'Done' }
 		}
 	}
-	filter := if app.review.author_filter != '' {
+	filter := if app.review.ai_only && app.review.filter == .all {
+		if zh { 'AI 建议' } else { 'AI only' }
+	} else if app.review.ai_only {
+		'AI · ' + status
+	} else if app.review.author_filter != '' {
 		app.review.author_filter + ' · ' + status
 	} else {
 		status

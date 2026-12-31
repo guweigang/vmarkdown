@@ -46,6 +46,10 @@ fn retained_history_start(weights []int) int {
 }
 
 fn read_desktop_document(path string) !vmarkdown.MarkdownFile {
+	if native_path(path) {
+		_,book := native_read(path)!
+		return vmarkdown.decode_markdown_bytes(book.text.bytes(),'utf-8')
+	}
 	size := os.file_size(path)
 	if size > desktop_document_bytes {
 		return error(tr(.document_size_limit))

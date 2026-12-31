@@ -64,7 +64,7 @@ fn doc_prefix(kind string, number string) string {
 }
 
 fn doc_ast(source string) !vmarkdown.Document {
-	return vmarkdown.parse_with_limits(source, vmarkdown.ParseOptions{ ...desktop_parse_options, no_html_blocks: false, no_html_spans: false }, desktop_preview_limits)!
+	return MarkdownHost{}.structure(source)!
 }
 
 fn doc_index(source string, ast vmarkdown.Document) !DocIndex {

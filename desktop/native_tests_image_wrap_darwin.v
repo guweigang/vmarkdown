@@ -84,6 +84,8 @@ $if desktop_ui_test ? {
 		ui.refresh()
 		inset := reader_inset(frame.width)
 		start := rail_view_point(app, ui.rect(inset + image.frame.x + 3, image.frame.y + 3, 25, 25))
+		C.vmd_test_hover_document_point(handle, start.x, start.y)
+		ui.refresh()
 		hit := unsafe { cstring_to_vstring(C.vmd_test_document_hit(handle, start.x, start.y)) }
 		assert hit.starts_with(image_move_prefix), 'Image drag must start on the visible handle, hit ${hit}'
 		focus_losses := C.vmd_test_focus_losses(handle)

@@ -18,11 +18,27 @@ fn outline_visible_rows(count int, height f64, offset f64) (int, int) {
 	return first, end
 }
 
+struct VersionEvent {
+	kind     string
+	round_id string
+	who      string
+	digest   string
+	source   string
+	stamp    i64
+	summary  string
+}
+
 enum SidebarTab {
 	outline
 	review
 	styles
 	properties
+	agent
+	versions
+}
+
+fn (tab SidebarTab) workspace_panel() bool {
+	return tab in [.review, .agent, .versions]
 }
 
 fn (tab SidebarTab) scroll_id() string {
@@ -31,6 +47,8 @@ fn (tab SidebarTab) scroll_id() string {
 		.review { review_scroll_id }
 		.styles { 'style-scroll' }
 		.properties { 'property-scroll' }
+		.agent { 'agent-scroll' }
+		.versions { 'versions-scroll' }
 	}
 }
 
@@ -84,11 +102,13 @@ fn (app &Desktop) sidebar_config(width f64, theme ui.ComponentTheme) ui.TabBarCo
 		items << ui.TabBarItem{ id: 'styles', icon: 'paintbrush', label: style_tab_title(), accessibility_label: style_tab_title() }
 		title := property_title()
 		items << ui.TabBarItem{ id: 'properties', icon: 'slider.horizontal.3', label: title, accessibility_label: title }
+		items << ui.TabBarItem{ id: 'agent', icon: 'star', label: 'AI', accessibility_label: 'AI', tooltip: 'AI' }
 		return fit_sidebar_tabs(ui.TabBarConfig{ ...config, items: items, min_tab_width: 26 }, [
 			'list.bullet',
 			'bubble.left',
 			'paintbrush',
 			'slider.horizontal.3',
+			'star',
 		])
 	}
 	return fit_sidebar_tabs(config, ['list.bullet', 'bubble.left'])
@@ -100,7 +120,7 @@ fn fit_sidebar_tabs(config ui.TabBarConfig, icons []string) ui.TabBarConfig {
 		return config
 	}
 	// Prefer short text labels to icon-only tabs when four translated names fit.
-	if config.items.len == 4 {
+	if config.items.len >= 4 {
 		labels := config.items.map(ui.TabBarItem{ ...it, icon: '', tooltip: it.accessibility_label })
 		text_only := ui.TabBarConfig{ ...config, size: .small, items: labels }
 		if fit := ui.tab_bar_layout(text_only) {
@@ -116,7 +136,14 @@ fn fit_sidebar_tabs(config ui.TabBarConfig, icons []string) ui.TabBarConfig {
 			tooltip: item.accessibility_label
 		}
 	}
-	if compact.len == 4 && config.frame.width < 176 {
+	// Icon-only pills derive their width from their height. Five medium
+	// pills need 201pt including spacing. Keep the header height stable.
+	if compact.len == 5 && config.frame.width < 201 {
+		height := if config.frame.width < 156 { 22.0 } else { 24.0 }
+		return ui.TabBarConfig{ ...config, items: compact, size: .small,
+			frame: ui.rect(6, (44 - height) / 2, config.frame.width + 8, height) }
+	}
+	if compact.len >= 4 && config.frame.width < 176 {
 		return ui.TabBarConfig{ ...config, items: compact, size: .small,
 			frame: ui.rect(6, 9, config.frame.width + 8, 26) }
 	}
@@ -125,7 +152,7 @@ fn fit_sidebar_tabs(config ui.TabBarConfig, icons []string) ui.TabBarConfig {
 
 fn (app &Desktop) sidebar(x f64, width f64, height f64, theme ui.ComponentTheme) ui.Element {
 	config := app.sidebar_config(width, theme)
-	y := config.frame.y + config.frame.height + 9
+	y := $if macos { nav_header } $else { config.frame.y + config.frame.height + 9 }
 	divider_width := 1.0
 	content_width := math.max(0, width - divider_width)
 	content_height := math.max(0, height - y)
@@ -133,6 +160,14 @@ fn (app &Desktop) sidebar(x f64, width f64, height f64, theme ui.ComponentTheme)
 		.outline { app.outline_content(content_width, content_height, theme) }
 		.review { app.review_content(content_width, content_height, theme) }
 		.styles { app.style_sidebar(content_width, content_height, theme) }
+		.versions {
+			$if macos { app.version_sidebar(content_width, content_height, theme) }
+			$else { app.outline_content(content_width, content_height, theme) }
+		}
+		.agent {
+			$if macos { app.agent_sidebar(content_width, content_height, theme) }
+			$else { app.outline_content(content_width, content_height, theme) }
+		}
 		.properties {
 			$if macos { app.property_sidebar(content_width, content_height, theme) }
 			$else { app.outline_content(content_width, content_height, theme) }
@@ -143,15 +178,35 @@ fn (app &Desktop) sidebar(x f64, width f64, height f64, theme ui.ComponentTheme)
 			ui.BoxStyle{ transparent: true }, [content]),
 	]
 	$if macos {
-		// The primary tabs sit above the selected pane, as in Studio.
-		children << ui.view('sidebar-tab-header', ui.rect(divider_width, 0, content_width, y - 4),
-			ui.BoxStyle{ bg: theme.background, border_bottom: 1, border_color: theme.border }, [])
+		zh := (unsafe { desktop }).preferences.chinese()
+		title := match app.sidebar_tab {
+			.outline { tr(.outline) }
+			.review { tr(.review_title) }
+			.versions { 'Versions' }
+			.styles { style_tab_title() }
+			.agent { if zh { 'AI 对话' } else { 'AI Chat' } }
+			.properties { app.properties(zh).title }
+		}
+		if app.sidebar_tab.workspace_panel() {
+			children << app.workspace_header(content_width, y, theme, zh)
+		} else {
+			mut header := [
+				ui.label('sidebar-heading', title, ui.rect(34, 0, content_width - 68, y),
+					ui.TextStyle{ size: 13, bold: true, align: .center, color: theme.foreground }),
+				toolbar_icon_at('chrome:close', tr(.hide_sidebar), 'xmark',
+					ui.rect(content_width - 33, (y - 28) / 2, 28, 28), 13, false, theme),
+			]
+			if app.sidebar_tab == .styles {
+				header << toolbar_icon_at('inspector:back', if zh { '返回格式' } else { 'Back to Format' },
+					'chevron.left', ui.rect(5, (y - 28) / 2, 28, 28), 14, false, theme)
+			}
+			children << ui.view('sidebar-tab-header', ui.rect(divider_width, 0, content_width, y),
+				ui.BoxStyle{ bg: theme.muted, border_bottom: 1, border_color: theme.border }, header)
+		}
+	} $else {
+		if tabs := ui.tab_bar(config) { children << tabs }
 	}
-	if tabs := ui.tab_bar(config) {
-		// The tab bar owns its selected pill. No full-size native blur sibling.
-		children << tabs
-	}
-	return ui.Element{...ui.view('right-sidebar', ui.rect(x, header_height, width, height),
+	return ui.Element{...ui.view('right-sidebar', ui.rect(x, document_top(), width, height),
 		ui.BoxStyle{ bg: theme.muted, border_left: 1, border_color: theme.border }, children),key:'document-sidebar'}
 }
 
@@ -180,6 +235,12 @@ fn (app &Desktop) restore_sidebar_scroll() {
 }
 
 fn (mut app Desktop) select_sidebar_tab(tab SidebarTab) {
+	bounds := ui.bounds()
+	before := app.content_frame(bounds).width
+	if tab == .agent { app.load_agent() }
+	$if macos {
+		if tab == .versions { app.refresh_versions() }
+	}
 	if app.sidebar_tab != tab {
 		app.capture_sidebar_scroll()
 		app.sidebar_tab = tab
@@ -187,7 +248,7 @@ fn (mut app Desktop) select_sidebar_tab(tab SidebarTab) {
 	if !app.sidebar_visible {
 		app.toggle_sidebar()
 	} else {
-		ui.refresh()
+		app.reflow_document(before, app.content_frame(bounds).width)
 		app.restore_sidebar_scroll()
 		$if macos { (unsafe { desktop }).install_menus() }
 	}
@@ -208,7 +269,9 @@ fn (mut window DesktopWindow) handle_sidebar_action(action string) bool {
 	width := bounds.width - workspace_left(bounds.width) - app.content_frame(bounds).width
 	step := ui.tab_bar_update(app.sidebar_config(width, desktop_theme()), action) or { return true }
 	if step.selected {
-		if step.state.selected == 'review' {
+		if step.state.selected == 'agent' {
+			app.select_sidebar_tab(.agent)
+		} else if step.state.selected == 'review' {
 			window.show_review_tab(mut app)
 		} else if step.state.selected == 'properties' {
 			app.select_sidebar_tab(.properties)

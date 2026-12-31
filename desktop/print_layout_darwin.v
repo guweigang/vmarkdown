@@ -4,9 +4,12 @@ import math
 import ui
 
 #flag darwin -framework PDFKit
+#flag darwin -lz
 #flag darwin -framework CoreText
 #include "@VMODROOT/desktop/print_panel_darwin.h"
 
+fn C.vmd_family_index(&char) int
+fn C.vmd_families() &char
 fn C.vmd_paper_begin(voidptr, int, int, f64)
 fn C.vmd_writer_option(voidptr, int) &char
 fn C.vmd_print_fields(voidptr, &char, &char, &char)
@@ -30,7 +33,7 @@ fn paper_modify(raw voidptr, start int, length int, value &char, command int) in
 fn draw_paper(snapshot voidptr, writer voidptr, width f64, height f64) bool {
 	session := unsafe { &PaperSession(snapshot) }
 	paper := session.paper
-	accent:=if book:=rendered_book(paper.doc.source) {int(book.accent(false))}else{0x18589b}
+	accent:=if book:=rendered_book(paper.doc.source) {if book.neutral {0x18589b}else{int(book.accent(false))}}else{0x18589b}
 	offsets := paper_offsets(paper.doc.text)
 	model := paper.doc.text.replace(paper.marker, '\x0c')
 	C.vmd_page_model(writer, model.str, offsets[session.rendered_at(session.draft.caret)], session.pad.str)
@@ -107,11 +110,12 @@ fn draw_paper(snapshot voidptr, writer voidptr, width f64, height f64) bool {
 			match item.kind {
 				.text {
 					line := layout.lines[item.line] or { continue }
-					mut flags := int(item.bold) + 2 * int(item.mono) + 4 * int(item.italic) + 8 * int(item.underline) + 16 * int(item.strike)
+					family := C.vmd_family_index(item.family.str)
+					mut flags := (if family > 0 && !item.mono {family*256}else{0}) + int(item.bold) + 2 * int(item.mono) + 4 * int(item.italic) + 8 * int(item.underline) + 16 * int(item.strike)
 					if !item.underline && paper.underline.any(it.start < item.rendered_end && it.end > item.rendered_start) {
 						flags += 8
 					}
-					color := if item.role == .link {
+					color := if item.ink != 0 && !item.mono {int(item.ink)} else if item.role == .link {
 						accent
 					} else if item.role == .muted {
 						0x546277
@@ -235,6 +239,7 @@ fn (mut window DesktopWindow) page_action(action string) ! {
 	}
 	if !isnil(saved) {
 		app.paper_options = unsafe { cstring_to_vstring(saved) }
+		app.store_native_layout()!
 		if app.paged && app.mode != .source {
 			app.set_sheet_view(true)
 		} else if app.paged {

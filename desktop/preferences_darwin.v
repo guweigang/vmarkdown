@@ -5,6 +5,10 @@ import macos
 import os
 import ui
 
+#include "@VMODROOT/desktop/upgrade_darwin.h"
+
+fn C.mdx_upgrade_preferences()
+
 const recent_files_defaults_key = 'DesktopRecentFiles'
 
 fn load_recent_files() []string {

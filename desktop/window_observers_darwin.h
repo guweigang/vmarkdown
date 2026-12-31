@@ -1,5 +1,6 @@
 #pragma once
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 
 @interface VMDWindowObservers : NSObject {
@@ -7,6 +8,20 @@
     NSMutableArray *eventMonitors;
     NSMutableArray *notifications;
     BOOL selectionHover;
+    NSTimer *titlebarTimer;
+    CGFloat titlebarInset;
+    NSRect windowedFrame;
+    BOOL exitingFullScreen;
+    BOOL animatingFullScreen;
+    BOOL backgroundEntry;
+    void (*refreshAfterTransition)(void);
+    CGFloat initialViewportWidth;
+    CALayer *pageLayer;
+    CADisplayLink *transitionLink;
+    NSTimer *transitionDeadline;
+    NSWindow *transitionWindow; // Non-owning. The window owns its observers.
+    NSRect transitionStart, transitionTarget;
+    CFTimeInterval transitionTime, transitionDuration;
 }
 - (void)stop;
 @end
@@ -21,7 +36,72 @@
     return self;
 }
 
+- (void)cancelFrameUpdates {
+    [transitionDeadline invalidate];
+    transitionDeadline = nil;
+    [transitionLink invalidate];
+    transitionLink = nil;
+    transitionWindow = nil;
+}
+
+- (void)showTransitionProgress:(double)t {
+    NSWindow *window = transitionWindow;
+    NSRect a = transitionStart, b = transitionTarget;
+    CGFloat scale = window.backingScaleFactor;
+    // Round the four edges together instead of accumulating size deltas.
+    double remaining = (1 - t) * (1 - t) * (1 + 2 * t);
+    CGFloat (^edge)(CGFloat, CGFloat) = ^CGFloat(CGFloat start, CGFloat end) {
+        return round((start - end) * remaining * scale) / scale + end;
+    };
+    CGFloat x = edge(NSMinX(a), NSMinX(b)), y = edge(NSMinY(a), NSMinY(b));
+    CGFloat right = edge(NSMaxX(a), NSMaxX(b)), top = edge(NSMaxY(a), NSMaxY(b));
+    // Commit the exact target while the lightweight viewport is still mounted.
+    // Don't leave a tiny outstanding move behind the final document reflow.
+    BOOL done = MAX(MAX(fabs(x - NSMinX(b)), fabs(y - NSMinY(b))),
+                    MAX(fabs(right - NSMaxX(b)), fabs(top - NSMaxY(b)))) <= 2;
+    NSRect frame = done ? b : NSMakeRect(x, y, right - x, top - y);
+    if (done) [self cancelFrameUpdates];
+    if (NSEqualRects(window.frame, frame)) return;
+    // When shrinking, let AppKit size and display the backing store in its
+    // own resize transaction. Pre-drawing the narrower header exposes a gap.
+    if (frame.size.width < window.frame.size.width) {
+        [window setFrame:frame display:YES];
+        return;
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [window setFrame:frame display:NO];
+    [window.contentView layoutSubtreeIfNeeded];
+    [window displayIfNeeded];
+    [CATransaction commit];
+}
+
+- (void)advanceTransition:(CADisplayLink *)link {
+    if (link != transitionLink) return;
+    double t = (link.targetTimestamp - transitionTime) / transitionDuration;
+    [self showTransitionProgress:MIN(1.0, MAX(0.0, t))];
+}
+
+- (void)finishTransition {
+    [self cancelFrameUpdates];
+    animatingFullScreen = NO;
+    backgroundEntry = NO;
+    exitingFullScreen = NO;
+    initialViewportWidth = 0;
+    if (pageLayer) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        pageLayer.sublayerTransform = CATransform3DIdentity;
+        [CATransaction commit];
+        [pageLayer release];
+        pageLayer = nil;
+    }
+}
+
 - (void)stop {
+    [self finishTransition];
+    [titlebarTimer invalidate];
+    titlebarTimer = nil;
     for (id monitor in eventMonitors) {
         [NSEvent removeMonitor:monitor];
     }

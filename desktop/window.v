@@ -3,8 +3,22 @@ module main
 import math
 import ui
 
-const header_height = 54.0
-const footer_height = 52.0
+const header_height = $if macos {52.0} $else {54.0}
+const tab_row_height = 40.0
+
+fn (window &DesktopWindow) header_extent() f64 {
+	$if macos {
+		if window.documents.len > 1 { return header_height + tab_row_height }
+	}
+	return header_height
+}
+
+fn document_top() f64 {
+	extent := (unsafe { desktop }).header_extent()
+	$if macos { return extent + C.vmd_document_toolbar_inset(ui.native_window_handle()) }
+	return extent
+}
+const footer_height = $if macos {38.0} $else {52.0}
 const reader_padding = 26.0
 const toolbar_control_size = 38.0
 const toolbar_symbol_size = 23.0
@@ -37,21 +51,52 @@ fn (window &DesktopWindow) directory_width(width f64) f64 {
 
 fn (window &DesktopWindow) directory_available_width(width f64) f64 {
 	app := window.current()
-	reserve := if app.id != '' && app.sidebar_visible { outline_min_width } else { 0.0 }
-	return width - reserve
+	if app.id == '' || !app.sidebar_visible { return width }
+	$if macos {
+		// Budget for the actual inspector, including a custom workspace width.
+		minimum, _ := app.sidebar_width_limits(width)
+		reserve := if app.sidebar_tab.workspace_panel() {
+			width - app.document_width(width)
+		} else { minimum }
+		return width - reserve
+	}
+	return width - outline_min_width
 }
 
 fn (window &DesktopWindow) workspace_width(width f64) f64 {
-	return width - window.directory_width(width)
+	return width - window.left_width(width)
+}
+
+// The macOS status bar belongs to the window. Neither sidebar nor its
+// resize target should extend under the switches. Welcome has no footer.
+fn (app &Desktop) panel_height(height f64) f64 {
+	mut available := height - document_top()
+	$if macos {
+		if app.id != '' { available -= footer_height }
+	}
+	return math.max(0.0, available)
 }
 
 fn workspace_left(width f64) f64 {
 	window := unsafe { desktop }
-	return window.directory_width(width)
+	return window.left_width(width)
 }
 
 fn (app &Desktop) document_width(width f64) f64 {
-	return if app.sidebar_visible { width - app.outline_resize.outline_width(width) } else { width }
+	if !app.sidebar_visible { return width }
+	$if macos {
+		if app.sidebar_tab.workspace_panel() {
+			target := if app.outline_resize.preferred > 0 {
+				app.outline_resize.preferred
+			} else {
+				360.0
+			}
+			lo, hi := app.sidebar_width_limits(width)
+			return width - math.clamp(target,lo,hi)
+		}
+	}
+	low,high:=app.sidebar_width_limits(width)
+	return width - math.clamp(app.outline_resize.outline_width(width),low,high)
 }
 
 fn reader_inset(width f64) f64 {
@@ -215,6 +260,10 @@ fn (mut app Desktop) toggle_sidebar() {
 	bounds := ui.bounds()
 	before := app.content_frame(bounds).width
 	app.sidebar_visible = !app.sidebar_visible
+	$if macos {
+		app.compact_inspector = false
+		app.compact_override = (bounds.width < 690 || (app.navigation != .none && bounds.width < 850)) && app.sidebar_visible
+	}
 	$if macos { (unsafe { desktop }).install_menus() }
 	app.outline_resize.phase = .idle
 	app.reflow_document(before, app.content_frame(bounds).width)
@@ -269,10 +318,22 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 			ui.label('', diagnostic(.editor_failed, err.msg()), frame, ui.TextStyle{ color: theme.foreground })
 		}
 	}
+	old_height:=app.sheets.height
+	old_columns:=app.sheets.columns
+	app.nav_view_height=frame.height
 	lay := app.reader_display_layout(frame)
+	$if macos {
+		if app.paged && old_height>0 && old_columns==app.sheets.columns && old_height!=app.sheets.height && app.preview_y>0 {
+			app.preview_y=sheet_resize_offset(app.preview_y,old_height,app.sheets.height,lay.height,frame.height)
+			if !app.resize_page_pending {
+				app.resize_page_pending=true
+				C.dispatch_async_f(C.dispatch_get_main_queue(),voidptr(app),restore_resized_page)
+			}
+		}
+	}
 	inset := reader_inset(frame.width)
 	base_colors:=ui.text_view_colors(theme)
-	accent:=if book:=rendered_book(app.preview.doc.source) {book.accent(desktop_is_dark())}else{base_colors.link}
+	accent:=if book:=rendered_book(app.preview.doc.source) {if book.neutral {base_colors.link}else{book.accent(desktop_is_dark())}}else{base_colors.link}
 	colors := ui.TextViewColors{
 		...base_colors
 		link:accent
@@ -418,12 +479,41 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 			theme.background, lay.height, app.preview_mount_y, selection_hit_id, layers, native)
 	}
 	$if macos {
+		app.image_hover_frames.clear()
+		app.image_hover = -1
 		if app.editing_surface() && !app.review.tracking {
 			for item in visible.items {
 				if item.kind == .image && item.container < 0 && item.link < 0 && item.path != '' {
+					r := item.frame
+					app.image_hover_frames << ui.rect(inset + r.x, r.y, r.width, r.height)
+				}
+			}
+			app.image_hover = app.hovered_picture(frame, (unsafe { desktop }).table_pointer)
+			mut photo := -1
+			for item in visible.items {
+				if item.kind == .image && item.container < 0 && item.link < 0 && item.path != '' {
+					if !(app.sidebar_visible && app.sidebar_tab==.properties && app.inspect_document) {
+						r:=item.frame
+						hit:=ui.button('inspector:select:'+image_control_id(item),'',ui.rect(inset+r.x,r.y,r.width,r.height),ui.BoxStyle{transparent:true},ui.TextStyle{})
+						layers<<ui.Element{...hit,accessibility_label:if item.alt!='' {item.alt}else{property_title()}}
+					}
+					photo++
+					if drag := app.image_move {
+						if drag.action != image_move_prefix + image_control_id(item) { continue }
+					} else if photo != app.image_hover || app.visual.selection.pressed {
+						continue
+					}
+					// Body clicks already open Format. Offer an explicit switch only when
+					// another workspace is pinned. Reserve the lower corner for resizing.
+					if item.frame.width >= 64 && item.frame.height >= 30 && item.frame.height < 46 {
+						if item.line < 0 { layers << image_move_handle(item, inset, theme) }
+						continue
+					}
+					if item.frame.width < 34 || item.frame.height < 46 { continue }
 					layers << image_control(item, inset, theme)
-					move_handle := item.line < 0 && item.frame.width >= 64 && item.frame.height >= 30
-					if item.frame.width >= 68 && (!move_handle || item.frame.width >= 98) {
+					move_handle := item.line < 0 && item.frame.width >= 64
+					pinned := app.sidebar_visible && (app.sidebar_tab != .properties || app.inspect_document)
+					if pinned && item.frame.width >= 68 && (!move_handle || item.frame.width >= 98) {
 						layers << inspect_image_button(item, inset, theme)
 					}
 					if move_handle {
@@ -440,7 +530,9 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 		layers << app.table_block_handles(lay, inset, frame.height, theme)
 		layers << app.table_fill_handle(lay, inset, frame.height, theme)
 		if app.editing_surface() && !app.review.tracking {
-			layers << app.resize_controls(visible, inset)
+			if app.rendered_selection() == none && !app.visual.selection.pressed {
+				layers << app.resize_controls(visible, inset, true)
+			}
 			app.table_insertions = app.table_insertion_targets(lay, inset, frame.height)
 			layers << app.table_insertion_elements(visible, inset, app.table_insertion_viewport(frame), theme)
 			layers << app.table_axis_drop_preview(lay, inset, frame.height, theme)
@@ -576,9 +668,11 @@ fn toolbar_icon_at(id string, label string, symbol string, frame ui.Rect, glyph 
 		return windows_chrome_button(id, label, symbol, frame, active, theme)
 	}
 	size := frame.width
+	// The share symbol carries more visual weight below its arrow.
 	inset := (size - glyph) / 2
+	icon_y := if id == 'chrome:share' { inset - 1 } else { inset }
 	icon := ui.Element{
-		...ui.image('', 'symbol:${symbol}', ui.rect(inset, inset, glyph, glyph))
+		...ui.image('', 'symbol:${symbol}', ui.rect(inset, icon_y, glyph, glyph))
 		text_style: ui.TextStyle{ color: theme.foreground }
 	}
 	button := ui.button(id, '', ui.rect(0, 0, size, size), ui.BoxStyle{ transparent: true },
@@ -657,23 +751,8 @@ fn footer_switch_label_width(label string) f64 {
 fn (app &Desktop) footer_modes(x f64, available f64, theme ui.ComponentTheme) ui.Element {
 	read_label := tr(.read_only_mode)
 	review_label := tr(.review_tracking_label)
-	page_label := tr(.sheet_short)
-	page_width := $if macos {
-		math.ceil(ui.measure_text_width(page_label, ui.TextStyle{ size: footer_mode_label_size, bold: true })) + 16
-	} $else {
-		0.0
-	}
 	mut next_x := footer_mode_gap
-	mut buttons := []ui.Element{cap: 3}
-	if page_width > 0 {
-		active := app.paged && app.mode != .source
-		page := ui.button('paper:toggle', page_label, footer_mode_frame(next_x, page_width),
-			ui.BoxStyle{ bg: theme.foreground, opacity: 0.12, transparent: !active, radius: footer_mode_height / 2 },
-			ui.TextStyle{ size: footer_mode_label_size, bold: active, align: .center,
-				color: if active { theme.foreground } else { theme.muted_foreground } })
-		buttons << ui.with_tooltip(page, page_label + '  ⌘4')
-		next_x += page_width + footer_mode_gap
-	}
+	mut buttons := []ui.Element{cap:2}
 	label_space := available - next_x - 2 * (footer_switch_width + footer_mode_gap)
 	full_labels := footer_switch_label_width(read_label) + footer_switch_label_width(review_label) <= label_space
 	read_caption := if full_labels { read_label } else { tr(.read_only_short) }
@@ -712,13 +791,20 @@ fn (app &Desktop) footer_status() string {
 }
 
 fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.Element {
+	$if macos {return app.compact_status(x,y,width,theme)}
 	window := unsafe { desktop }
 	pane := &window.search
 	root := window.directory.root
 	status := app.footer_status()
 	has_return := app.returns.len > 0 && app.mode != .source
 	back_width := if width >= 520 { 91.0 } else { 29.0 }
-	actions_x := width - 142
+	// Two open sidebars can leave much less than reader_min_width.
+	// Prefer the mode switches and the affordance to close the inspector.
+	room := width - if has_return { back_width + 8 } else { 0.0 }
+	action_width := $if macos {
+		if room < 278 { 40.0 } else if room < 318 { 92.0 } else { 132.0 }
+	} $else { 132.0 }
+	actions_x := width - action_width - 10
 	can_save := app.can_save()
 	right_start := if has_return { actions_x - back_width - 8 } else { actions_x }
 	status_min_width := 78.0
@@ -727,7 +813,7 @@ fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.El
 	mut controls := [
 		footer_glass('editor-controls', modes.frame.x, modes.frame.width, theme),
 		modes,
-		toolbar_glass('document-actions', actions_x, 132, footer_height),
+		toolbar_glass('document-actions', actions_x, action_width, footer_height),
 		ui.Element{
 			...ui.button('save', tr(.save), ui.rect(actions_x + 2, (footer_height - toolbar_control_size) / 2,
 				50, toolbar_control_size), ui.BoxStyle{ transparent: true }, ui.TextStyle{
@@ -740,6 +826,8 @@ fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.El
 		copy_button(width - 89, theme),
 		app.sidebar_toggle(width - 49, theme),
 	]
+	if action_width < 132 { controls = controls.filter(it.id != 'copy') }
+	if action_width < 92 { controls = controls.filter(it.id != 'save') }
 	$if windows {
 		controls = controls.filter(!it.id.starts_with('toolbar-glass-'))
 		controls = controls.map(if it.id == 'save' {
@@ -791,14 +879,31 @@ fn (app &Desktop) footer(x f64, y f64, width f64, theme ui.ComponentTheme) ui.El
 		ui.BoxStyle{ bg: surface, border_top: 1, border_color: theme.border }, controls),key:'document-footer'}
 }
 
+// Both the outline and inspector follow the active block, including keyboard navigation.
+fn (app &Desktop) current_heading_index(headings []OutlineHeading) int {
+	if app.mode != .edit { return app.selected }
+	block := app.preview.visual_blocks[app.visual.active] or { return app.selected }
+	mut lo, mut hi := 0, headings.len
+	for lo < hi {
+		mid := (lo + hi) / 2
+		if headings[mid].range.start <= block.range.start {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo - 1
+}
+
 fn (app &Desktop) outline_content(width f64, height f64, theme ui.ComponentTheme) ui.Element {
 	headings := app.headings()
+	selected_heading := $if macos { app.current_heading_index(headings) } $else { app.selected }
 	first, end := outline_visible_rows(headings.len, height, app.sidebar_offsets[int(SidebarTab.outline)])
 	mut rows := []ui.Element{cap: end - first + 1}
 	for i in first .. end {
 		heading := headings[i]
 		indent := math.min(f64(heading.level - 1) * 11, width / 3)
-		chosen := i == app.selected
+		chosen := i == selected_heading
 		row_width := width - 24
 		color := if chosen {
 			theme.primary
@@ -812,16 +917,17 @@ fn (app &Desktop) outline_content(width f64, height f64, theme ui.ComponentTheme
 				27), indent, chosen, color, theme)
 			continue
 		}
-		grip := $if macos {if app.mode==.edit && !app.review.tracking {22.0}else{0.0}} $else {0.0}
+		grip := $if macos {if app.editing_surface() && !app.review.tracking {22.0}else{0.0}} $else {0.0}
 		row_button := ui.button('heading:${i}', '', ui.rect(0, 0, row_width-grip, 27),
 			ui.BoxStyle{ transparent: true }, ui.TextStyle{})
 		rows << ui.view('', ui.rect(12, f64(i) * outline_row_height, row_width, 27),
-			ui.BoxStyle{ radius: 5, bg: if chosen { theme.border } else { theme.muted } }, [
+			ui.BoxStyle{ radius: 7, bg: if chosen { $if macos { sidebar_selection_color(desktop_is_dark()) } $else { theme.border } } else { theme.muted } }, [
 				ui.label('', heading.label, ui.rect(9 + indent, 3, row_width - indent - 18 - grip, 21),
 					ui.TextStyle{ size: 13, color: color, bold: heading.level <= 2, align: .left }),
 				ui.Element{
 					...row_button
 					accessibility_label: heading.label
+					tooltip:heading.label
 				},
 			])
 		$if macos {
@@ -895,6 +1001,9 @@ fn build_document_window() ui.Element {
 	mut window_model := unsafe { desktop }
 	mut app := window_model.current()
 	$if macos {
+		if !app.sidebar_visible || app.sidebar_tab != .agent || window_model.settings_open || window_model.about_open || app.id == '' {
+			C.mdx_chat_unmount(ui.native_window_handle())
+		}
 		window_model.edit_chrome = EditChromeChanges{}
 		C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, update_toolbar_glass)
 		update_window_edited(app.id != '' && app.dirty())
@@ -911,17 +1020,21 @@ fn build_document_window() ui.Element {
 		return ui.view('desktop', window, ui.BoxStyle{ bg: theme.background }, [window_model.about_view(window, theme)])
 	}
 	$if macos {
+		if app.fit_format_sidebar(window.width) {
+			C.dispatch_async_f(C.dispatch_get_main_queue(), unsafe { nil }, refresh_sidebar_menu)
+		}
+		if app.navigation==.pages && (!app.paged || app.mode==.source) {app.navigation=.outline}
 		if window_model.tab_view_width != window.width {
 			window_model.tab_view_width = window.width
 			window_model.queue_tab_reveal()
 		}
 	}
-	left := window_model.directory_width(window.width)
+	left := window_model.left_width(window.width)
 	workspace := window_model.workspace_width(window.width)
 	mut elements := [window_model.tab_header(window.width, theme)]
-	if left > 0 {
-		elements << window_model.directory.panel(left, math.max(0, window.height - header_height), theme)
-		if handle := sidebar_resize_handle(directory_resize_id, left - 1, left, window, .trailing,
+	if left > 0 && app.navigation == .none {
+		elements << window_model.directory.panel(left, app.panel_height(window.height), theme)
+		if handle := sidebar_resize_handle(directory_resize_id, left - 1, left, app.panel_height(window.height), .trailing,
 			window_model.directory.resize.phase, tr(.resize_directory), theme) {
 			elements << handle
 		}
@@ -947,7 +1060,7 @@ fn build_document_window() ui.Element {
 		return ui.view('desktop', window, ui.BoxStyle{ bg: theme.background }, elements)
 	}
 	width := app.document_width(workspace)
-	footer_y := math.max(header_height + 72.0, window.height - footer_height)
+	footer_y := math.max(document_top() + 72.0, window.height - footer_height)
 	content := app.content_frame(window)
 	$if windows && desktop_native_document ? {
 		if view := windows_native_document_view(window_model, app, content, theme) {
@@ -968,11 +1081,18 @@ fn build_document_window() ui.Element {
 				plugin_error_bar_height), theme)
 		}
 	}
-	elements << app.footer(left, footer_y, width, theme)
+	if left>0 && app.navigation!=.none {
+		elements << app.navigation_panel(left,app.panel_height(window.height),theme)
+	}
+	$if macos {
+		elements << app.footer(0, footer_y, window.width, theme)
+	} $else {
+		elements << app.footer(left, footer_y, width, theme)
+	}
 	if app.sidebar_visible {
 		divider := left + width
-		elements << app.sidebar(divider, window.width - divider, window.height - header_height, theme)
-		if handle := sidebar_resize_handle(outline_resize_id, divider, window.width - divider, window,
+		elements << app.sidebar(divider, window.width - divider, app.panel_height(window.height), theme)
+		if handle := sidebar_resize_handle(outline_resize_id, divider, window.width - divider, app.panel_height(window.height),
 			.leading, app.outline_resize.phase, tr(.resize_sidebar), theme) {
 			elements << handle
 		}
@@ -1001,7 +1121,7 @@ fn (app &Desktop) content_frame(window ui.Rect) ui.Rect {
 	} $else {
 		0.0
 	}
-	top:=header_height+if app.ruler_visible() {ruler_height}else{0.0}
+	top:=document_top()+if app.ruler_visible() {ruler_height}else{0.0}
 	return ui.rect(left, top, app.document_width(window.width - left),
 		math.max(72.0, window.height - footer_height - error_height - top))
 }

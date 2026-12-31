@@ -120,3 +120,16 @@ fn test_reopen_professional_layout() ! {
 	assert reopened.sheets.sections[1].design == section
 	assert !reopened.dirty()
 }
+
+fn test_panel_preserves_other_paragraph_properties() ! {
+	a:=ParagraphDesign{family:'Avenir Next',size:18}
+	b:=ParagraphDesign{family:'Songti SC',first:12,placement:'right'}
+	mut app:=Desktop{source:a.comment()+'\n\n采购金额\n\n'+b.comment()+'\n\n验收条款',mode:.edit}
+	app.update_preview()!
+	app.visual.selection=VisualSelection{anchor:0,end:app.preview.doc.text.len}
+	next,_:=app.format_change(ParagraphDesign{...a,ink:0x1664c0},'panel:ink','') or {panic('ink')}
+	notes:=format_notes(next)
+	assert notes.len==2
+	assert notes[0].design==ParagraphDesign{...a,ink:0x1664c0}
+	assert notes[1].design==ParagraphDesign{...b,ink:0x1664c0}
+}

@@ -27,7 +27,13 @@ trap 'rm -rf "$scratch"' EXIT
 source desktop/ui-module.sh
 prepare_ui_module "$ui_dir" "$scratch/modules"
 module_path="$scratch/modules|@vlib|@vmodules"
-"$compiler" -cc clang -path "$module_path" test desktop
+MDX_NATIVE_FIXTURE="$scratch/format" "$compiler" -cc clang -path "$module_path" test desktop
+clang -fobjc-arc -framework Foundation desktop/tests/upgrade.m -o "$scratch/upgrade"
+"$scratch/upgrade"
+clang -fblocks -framework Cocoa -framework QuartzCore -framework Security -framework UniformTypeIdentifiers -framework WebKit -framework ImageIO desktop/tests/account_profile.m -o "$scratch/account-profile"
+"$scratch/account-profile" assets/markdocx.png
+clang -fblocks -framework Cocoa desktop/tests/workbench_panel.m -o "$scratch/workbench-panel"
+"$scratch/workbench-panel"
 
 mkdir -p "$scratch/DesktopUITest.app/Contents/MacOS" "$scratch/documents"
 app="$scratch/DesktopUITest.app"
@@ -101,6 +107,27 @@ run_native_test() {
   return "$result"
 }
 
+VMD_TEST_CASE=format-conversion run_native_test 60 "$scratch/format/采购报告.md"
+cat > "$scratch/format/采购评估.md" <<'REPORT'
+# 采购评估报告
+
+建议按本季度的实际用量集中采购，分两批送达一号仓库。
+
+## 报价明细
+
+| 采购项目 | 数量 | 单价（元） | 小计（元） |
+| --- | ---: | ---: | ---: |
+| 茶叶礼盒 | 10 | 85.00 | 850.00 |
+| 咖啡豆 | 6 | 70.00 | 420.00 |
+REPORT
+for pair in chinese:light:0 english:dark:1; do
+  IFS=: read -r lang theme paged <<<"$pair"
+  VMD_TEST_FORMAT_PAGED="$paged" VMD_TEST_CASE=editor-polish run_native_test 45 -DesktopLanguage "$lang" -DesktopAppearance "$theme" "$scratch/format/样例.mdocx" "$scratch/format/采购评估.md"
+done
+bash desktop/stage-share.sh "$app"
+node share/host-snapshot-test.mjs "$scratch/format/异地 交付/host.json"
+clang -fobjc-arc -fblocks -framework Cocoa -framework WebKit desktop/tests/share_snapshot.m -o "$scratch/share-preview"
+"$scratch/share-preview" "$app/Contents/Resources/share" "$scratch/format/异地 交付/mixed.json"
 VMD_TEST_CASE=edit-save run_native_test 60 "$mixed_fixture"
 about_fixture="$scratch/documents/About Check.md"
 printf 'Original\n' > "$about_fixture"
@@ -155,6 +182,13 @@ for viewport in 620:0 620:50 620:125 620:200 1100:100 1100:150; do
 done
 for paged in 0 1; do
   VMD_TEST_PLUGINS="$scratch/table-range-plugins-$paged" VMD_TEST_TABLE_RANGE_PAGED="$paged" VMD_TEST_CASE=table-range run_native_test 65 "$quote_fixture"
+done
+# Small headers must leave the amount in the first data row draggable.
+# At high zoom the same drag also exercises horizontal scrolling.
+for viewport in 550:50 620:200; do
+  VMD_TEST_PLUGINS="$scratch/table-range-plugins-$viewport" VMD_TEST_TABLE_RANGE_PAGED=1 \
+    VMD_TEST_RANGE_WIDTH="${viewport%:*}" VMD_TEST_RANGE_ZOOM="${viewport#*:}" VMD_TEST_RANGE_AMOUNT=1 \
+    VMD_TEST_CASE=table-range run_native_test 65 "$quote_fixture"
 done
 for paged in 0 1; do
   VMD_TEST_TABLE_CONTEXT_PAGED="$paged" VMD_TEST_CASE=table-context run_native_test 65 "$quote_fixture"

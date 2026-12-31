@@ -26,6 +26,7 @@ mut:
 	simple        bool
 	filter        ReviewFilter
 	author_filter string
+	ai_only       bool
 	expanded      string
 	section       ReviewSection
 	selected_id   string
@@ -86,6 +87,10 @@ fn (app &Desktop) review_selection(kind ReviewKind) !ui.TextViewRange {
 fn (window &DesktopWindow) author_name() string {
 	if window.review_author != '' {
 		return window.review_author
+	}
+	$if macos {
+		account := account_display_name()
+		if account != '' { return account }
 	}
 	name := os.getenv('USER')
 	return if name == '' { tr(.review_anonymous) } else { name }
@@ -233,6 +238,7 @@ fn (mut window DesktopWindow) review_action(action string) bool {
 
 fn (mut app Desktop) select_review_section(section ReviewSection) {
 	if app.review.section != section {
+		app.review.ai_only = false
 		app.review.section = section
 		app.review.hovered_card = ''
 		app.sidebar_offsets[int(SidebarTab.review)] = 0
@@ -265,7 +271,7 @@ fn (mut window DesktopWindow) perform_review_action(mut app Desktop, action stri
 	}
 	if action == 'review:reload' {
 		if !app.dirty() {
-			original := vmarkdown.read_markdown_file(app.path)!
+			original := read_desktop_document(app.path)!
 			if original.text != app.original.text {
 				accepted = original
 			}
@@ -277,7 +283,13 @@ fn (mut window DesktopWindow) perform_review_action(mut app Desktop, action stri
 		}
 		entry := app.review.entries[review_index(app.review.entries, id)!]
 		author := if action.starts_with('review:resolve:') { window.author_name() } else { '' }
-		resolve_thread(store, app.path, entry, author)!
+		$if macos {
+            if id.starts_with('online-') {
+                online_send(id,'','',if action.starts_with('review:reopen:') { 2 } else { 1 })!
+                return
+            }
+        }
+        resolve_thread(store, app.path, entry, author)!
 		app.review.expanded = ''
 		if app.review.selected_id == id {
 			app.review.target = none
@@ -298,10 +310,10 @@ fn (mut window DesktopWindow) perform_review_action(mut app Desktop, action stri
 		if app.dirty() {
 			return error(tr(.review_save_first))
 		}
-		original := vmarkdown.read_markdown_file(app.path)!
+		original := read_desktop_document(app.path)!
 		accept_review(store, app.path, original, action.all_after('review:accept:')) or {
 			// The document may have been written even if updating the store failed.
-			if written := vmarkdown.read_markdown_file(app.path) {
+			if written := read_desktop_document(app.path) {
 				if written.text != app.original.text {
 					window.load_review_entries(mut app) or {}
 					app.update_review_document(written) or {}
@@ -310,7 +322,7 @@ fn (mut window DesktopWindow) perform_review_action(mut app Desktop, action stri
 			}
 			return err
 		}
-		accepted = vmarkdown.read_markdown_file(app.path)!
+		accepted = read_desktop_document(app.path)!
 	} else if action.starts_with('review:locate:') {
 		id := action.all_after('review:locate:')
 		if app.dirty() && !app.read_only {
@@ -400,7 +412,7 @@ fn (window &DesktopWindow) load_review_entries(mut app Desktop) ! {
 		snapshot = window.review_store.load(app.path)!
 	}
 	if snapshot.entries.any(it.state == .applying) {
-		snapshot = recover_review(window.review_store, app.path, vmarkdown.read_markdown_file(app.path)!.text)!
+		snapshot = recover_review(window.review_store, app.path, read_desktop_document(app.path)!.text)!
 	}
 	app.review.entries = snapshot.entries
 	app.review.loaded = true
@@ -576,7 +588,7 @@ fn review_card_actions(entry ReviewEntry, can_accept bool, width f64, y f64, the
 		actions << review_tool('review:' + cmd + ':' + entry.id, caption, title,
 			ui.rect((width - button_width) / 2, y, button_width, 26), theme, true)
 	}
-	if entry.state != .applying {
+	if entry.state != .applying && !entry.id.starts_with('online-') {
 		reject := entry.kind == .replacement && entry.state == .pending
 		action := if reject { 'reject' } else { 'delete' }
 		label := tr(if reject { .review_reject } else { .review_delete })
@@ -602,8 +614,38 @@ fn review_card_actions(entry ReviewEntry, can_accept bool, width f64, y f64, the
 	return actions
 }
 
+// A CJK sentence can be a single word to the space-based wrapper. Fit
+// oversized runs to the card instead of letting AppKit ellipsize the edit.
+fn review_card_lines(text string, style ui.TextStyle, width f64) []string {
+	mut result := []string{}
+	limit := math.max(1, width - 4)
+	for line in ui.wrap_text_to_width(text, style, limit) {
+		if ui.measure_text_width(line, style) <= limit {
+			result << line
+			continue
+		}
+		runes := line.runes()
+		mut start := 0
+		for start < runes.len {
+			mut lo := start + 1
+			mut hi := runes.len
+			for lo < hi {
+				mid := (lo + hi + 1) / 2
+				if ui.measure_text_width(runes[start..mid].string(), style) <= limit {
+					lo = mid
+				} else {
+					hi = mid - 1
+				}
+			}
+			result << runes[start..lo].string()
+			start = lo
+		}
+	}
+	return result
+}
+
 fn review_card_text(text string, x f64, y f64, width f64, style ui.TextStyle) ui.Element {
-	lines := ui.wrap_text_to_width(text, style, math.max(1, width))
+	lines := review_card_lines(text, style, width)
 	line_height := $if windows { 22.0 } $else { 17.0 }
 	mut rows := []ui.Element{cap: lines.len}
 	for i, line in lines {
@@ -615,7 +657,7 @@ fn review_card_text(text string, x f64, y f64, width f64, style ui.TextStyle) ui
 		rows)
 }
 
-fn review_card_diff(before string, after string, frame ui.Rect, theme ui.ComponentTheme, dark bool) ui.Element {
+fn review_card_diff(before string, after string, frame ui.Rect, theme ui.ComponentTheme, dark bool, wrap ...bool) ui.Element {
 	mut children := []ui.Element{}
 	mut y := 4.0
 	line_height := $if windows { 22.0 } $else { 18.0 }
@@ -631,6 +673,12 @@ fn review_card_diff(before string, after string, frame ui.Rect, theme ui.Compone
 		}
 		children << ui.label('', if removed { '−' } else { '+' }, ui.rect(6, y, 16, line_height),
 			ui.TextStyle{ size: 12, bold: true, color: color, align: .center })
+		if wrap.len > 0 && wrap[0] {
+			text := review_card_text(passage, 24, y, frame.width - 31, ui.TextStyle{ size: 12, color: color })
+			children << text
+			y += text.frame.height + 3
+			continue
+		}
 		children << ui.with_tooltip(ui.label('', passage, ui.rect(24, y, frame.width - 31, line_height),
 			ui.TextStyle{
 				size:  12
@@ -705,7 +753,13 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 		selected := entry.id == app.review.selected_id
 		locate_width := if can_locate { 49.0 } else { 0.0 }
 		name_width := math.max(0, row_width - 43 - locate_width)
-		metadata := if state == '' { title } else { '${title} · ${state}' }
+		metadata := if entry.ai_suggestion() && entry.message.contains(' · ') {
+			entry.message.all_before(' · ') + if state == '' { '' } else { ' · ' + state }
+		} else if state == '' {
+			title
+		} else {
+			'${title} · ${state}'
+		}
 		name_x := $if windows { 40.0 } $else { 32.0 }
 		name_height := $if windows { 20.0 } $else { 17.0 }
 		metadata_y := $if windows { 28.0 } $else { 24.0 }
@@ -733,9 +787,19 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 		reply_height := $if windows { 20.0 } $else { 16.0 }
 		if entry.kind == .replacement {
 			before, after := review_replacement_caption(entry)
-			diff := review_card_diff(before, after, ui.rect(12, content_y, content_width, 0), theme, dark)
+			diff := review_card_diff(before, after, ui.rect(12, content_y, content_width, 0), theme, dark, entry.ai_suggestion())
 			children << diff
 			content_y += diff.frame.height
+			if entry.ai_suggestion() && entry.message != '' {
+				reason := if entry.message.contains(' · ') {
+					entry.message.all_after(' · ')
+				} else {
+					entry.message
+				}
+				explanation := review_card_text(reason, 12, content_y + 4, content_width, ui.TextStyle{ size: 11, color: theme.muted_foreground })
+				children << explanation
+				content_y += explanation.frame.height + 6
+			}
 		} else {
 			children << ui.view('', ui.rect(13, content_y + 2, 2, 13),
 				ui.BoxStyle{ bg: review_accent(entry.kind, dark), opacity: 0.55, radius: 1 }, [])
@@ -760,12 +824,14 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 			children << body
 			children << ui.view('', ui.rect(13, content_y + 2, 1, body.frame.height + 11),
 				ui.BoxStyle{ bg: theme.border }, [])
-			children << ui.with_tooltip(ui.Element{
-				...ui.button('review:delete-reply:${entry.id}:${reply.id}', '×',
-					ui.rect(row_width - 28, content_y - 1, 20, 18), ui.BoxStyle{ transparent: true },
-					ui.TextStyle{ size: 12, color: theme.muted_foreground })
-				accessibility_label: tr(.review_delete_reply)
-			}, tr(.review_delete_reply))
+			if !entry.id.starts_with('online-') || reply.id.len != 64 {
+				children << ui.with_tooltip(ui.Element{
+					...ui.button('review:delete-reply:${entry.id}:${reply.id}', '×',
+						ui.rect(row_width - 28, content_y - 1, 20, 18), ui.BoxStyle{ transparent: true },
+						ui.TextStyle{ size: 12, color: theme.muted_foreground })
+					accessibility_label: tr(.review_delete_reply)
+				}, tr(.review_delete_reply))
+			}
 			content_y += reply_height + body.frame.height
 		}
 		$if macos {
@@ -869,7 +935,7 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 		y += card_height + 10
 	}
 	if rows.len == 0 {
-		if app.review.filter != .all || app.review.author_filter != '' {
+		if app.review.ai_only || app.review.filter != .all || app.review.author_filter != '' {
 			rows << review_tool('review:reset-filter', tr(.review_reset_filter), tr(.review_reset_filter), ui.rect(8, 40, width - 16, 26), theme, true)
 		}
 		empty := match app.review.section {

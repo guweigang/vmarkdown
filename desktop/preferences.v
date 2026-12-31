@@ -82,7 +82,7 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 					enabled: window.can_show_file_in_tree(window.current())
 				},
 				ui.MenuItem{ id: 'toggle-sidebar', checked: pane_visible, title: tr(.toggle_sidebar), enabled: has_document },
-				ui.MenuItem{ id: 'show-outline', checked: pane_visible && app.sidebar_tab == .outline, title: tr(.show_outline), enabled: has_document },
+				ui.MenuItem{ id: 'show-outline', checked: if desktop_uses_appkit {app.navigation==.outline && app.navigation_width(ui.bounds().width)>0}else{pane_visible && app.sidebar_tab == .outline}, title: tr(.show_outline), enabled: has_document },
 				ui.MenuItem{ id: 'back', title: tr(.back_to_reference), shortcut: primary + '[', enabled: has_document },
 				ui.MenuItem{ separator: true },
 				ui.MenuItem{ id: 'tab-next', title: tr(.next_tab), shortcut: 'ctrl+tab', enabled: has_multiple_tabs },
@@ -126,21 +126,50 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 		},
 	]
 	$if macos {
-		menus[1].items.insert(3, ui.MenuItem{ id: 'object:edit', title: tr(.local_objects), shortcut: 'cmd+alt+e', enabled: has_document && !window.current().review.tracking })
-		menus[1].items.insert(4, ui.MenuItem{ id: 'paper:break', title: tr(.insert_page_break), shortcut: 'cmd+return', enabled: has_document })
-		menus[1].items.insert(5, ui.MenuItem{ id: 'paper:toggle', checked: window.current().paged && window.current().mode != .source, title: tr(.paged_preview), shortcut: 'cmd+4', enabled: has_document })
-		menus[1].items.insert(6,window.paper_view_menu())
-		menus[1].items.insert(9,window.professional_menu())
-		menus[1].items.insert(9,ui.MenuItem{id:'grid:edit',title:if window.preferences.chinese(){'表格属性与数据…'}else{'Table & Data…'},shortcut:grid_shortcut,enabled:has_document && window.current().mode==.edit && !window.current().review.tracking})
-		menus[1].items.insert(10, ui.MenuItem{ id: 'grid:diagnostics', title: tr(.formula_diagnostics), enabled: app.active_grid_failure() != none })
-		menus[1].items.insert(9, ui.MenuItem{ id: 'inspector:show', title: property_title(), shortcut: inspector_shortcut, checked: pane_visible && app.sidebar_tab == .properties, enabled: has_document })
-		menus[1].items.insert(0,ui.MenuItem{id:'commands',title:command_title(prefs.chinese()),shortcut:command_shortcut})
-		menus[0].items.insert(menus[0].items.len, ui.MenuItem{ separator: true })
-		menus[0].items.insert(menus[0].items.len, ui.MenuItem{ id: 'paper:docx', title: if prefs.chinese() { '导出 Word 文档…' } else { 'Export Word Document…' }, enabled: has_document })
-		menus[0].items.insert(menus[0].items.len, ui.MenuItem{ id: 'paper:show', title: tr(.page_layout), shortcut: 'cmd+p', enabled: has_document })
-		menus[0].items.insert(2, window.web_import_menu_items())
-		menus[0].items.insert(1,ui.MenuItem{id:'grid:import',title:if window.preferences.chinese(){'导入电子表格…'}else{'Import Spreadsheet…'},enabled:true})
-		menus[0].items.insert(1,ui.MenuItem{id:'style:templates',title:if window.preferences.chinese(){'从模板新建…'}else{'New from Template…'},enabled:true})
+		menus[1] = ui.Menu{title:tr(.view), items:window.view_items(menus[1].items)}
+		// Keep the common file commands together, regardless of document type.
+		zh := prefs.chinese()
+		divider := ui.MenuItem{ separator: true }
+		mut file := menus[0].items.clone()
+		file.insert(1, ui.MenuItem{id:'style:templates',title:if window.preferences.chinese(){'从模板新建…'}else{'New from Template…'},enabled:true})
+		file.insert(5, divider)
+		if native_path(app.path) {file.insert(7,app.delivery_item('markdown-export', zh))}
+		file.insert(7, app.delivery_item('native-save', zh))
+		file << divider
+		mut imports := [
+			ui.MenuItem{id:'import-word',title:if prefs.chinese(){'导入 Word 文档…'}else{'Import Word Document…'},enabled:true},
+			ui.MenuItem{id:'grid:import',title:if window.preferences.chinese(){'导入电子表格…'}else{'Import Spreadsheet…'},enabled:true}
+		]
+		imports << window.web_import_menu_items()
+		file << ui.MenuItem{title:if zh {'导入'}else{'Import'},items:imports}
+		file << app.delivery_item('paper:docx', zh)
+		mut review_items := app.link_items(zh)
+		review_items << divider
+		if has_document && native_path(app.path) {
+			review_items << [
+				app.delivery_item('native-share', zh),
+			ui.MenuItem{ id: 'native-compare', title: if prefs.chinese() { '比较回传稿…' } else { 'Compare Returned MarkDocX Document…' }, enabled: !app.read_only && !app.review.tracking },
+			ui.MenuItem{ id:'native-history',title:if prefs.chinese(){'比较与恢复版本…'}else{'Version Manager…'},enabled:!app.review.tracking },
+				ui.MenuItem{id:'native-backup',title:if zh {'备份审阅项目…'}else{'Back Up Review Project…'},enabled:!app.review.tracking},
+				divider,
+			]
+		}
+		review_items << ui.MenuItem{id:'compare-word',title:if prefs.chinese(){'比较并合并 Word 回传稿…'}else{'Compare and Merge Returned Word Document…'},enabled:has_document && !app.read_only}
+		file << ui.MenuItem{title:if zh {'分享与审阅'}else{'Share and Review'},items:review_items}
+		file << ui.MenuItem{title:if zh {'AI 工具'}else{'AI Tools'},items:[
+			ui.MenuItem{ id: 'agent:show', title: if prefs.chinese() { 'AI 助手' } else { 'AI Assistant' }, enabled: has_document },
+			ui.MenuItem{ id: 'ai-inline', title: if prefs.chinese() { 'AI 原位编辑…' } else { 'AI Inline Edit…' }, shortcut: 'cmd+k', enabled: has_document && app.mode == .edit && !app.read_only && !app.review.tracking },
+			ui.MenuItem{ id: 'ai-polish', title: if prefs.chinese() { 'AI 全文润色…' } else { 'AI Polish Document…' }, enabled: has_document && app.mode == .edit && !app.read_only && !app.review.tracking },
+			divider,
+			ui.MenuItem{ id: 'ai-check', title: if prefs.chinese() { 'AI 智能审校…' } else { 'AI Check Quotes and Terms…' }, enabled: has_document && app.mode == .edit && !app.read_only && !app.review.tracking },
+			ui.MenuItem{ id: 'proof-center', title: if prefs.chinese() { 'AI 专业审校中心…' } else { 'AI Proofreading Center…' }, enabled: has_document && app.mode == .edit && !app.read_only && !app.review.tracking },
+			ui.MenuItem{ id: 'workbench', title: if prefs.chinese() { '智能文档工作台…' } else { 'Intelligent Document Workbench…' }, enabled: has_document },
+			divider,
+			ui.MenuItem{ id: 'agent:settings', title: if prefs.chinese() { '模型配置中心…' } else { 'Model Settings…' }, enabled: true }
+		]}
+		file << divider
+		file << app.delivery_item('paper:show', zh)
+		menus[0] = ui.Menu{title:tr(.file),items:file}
 		for i, menu in menus {
 			if menu.title == tr(.review_title) { menus[i].items.insert(menu.items.len-1,review_display_menu(window.current())) }
 		}
@@ -149,7 +178,8 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 		mut items := help.items.clone()
 		items << ui.MenuItem{ id: 'download-cli', title: tr(.download_cli) }
 		menus[help_index] = ui.Menu{ ...help, items: items }
-		menus.insert(2, window.structure_menu())
+		menus.insert(2, ui.Menu{title:if zh {'格式'}else{'Format'}, items:window.formatting_items()})
+		menus.insert(3, window.structure_menu())
 		menus.insert(menus.len - 1, ui.Menu{ title: tr(.plugins), items: window.plugin_menu_items() })
 	}
 	return menus

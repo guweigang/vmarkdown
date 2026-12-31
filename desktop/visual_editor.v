@@ -407,14 +407,14 @@ fn (app &Desktop) refresh_visual_at_scroll() {
 }
 
 fn visual_text_style(item ui.TextViewItem, colors ui.TextViewColors) ui.TextStyle {
-	return ui.TextStyle{
+	base := ui.TextStyle{
 		color:         match item.role {
 			.link { colors.link }
 			.muted { colors.muted }
 			.code, .code_block { colors.code }
 			else { colors.foreground }
 		}
-		font_family:   if item.mono { 'monospace' } else { '' }
+		font_family:   if item.mono { 'monospace' } else { $if macos {item.family} $else {''} }
 		size:          item.size
 		bold:          item.bold
 		italic:        item.italic
@@ -423,6 +423,8 @@ fn visual_text_style(item ui.TextViewItem, colors ui.TextViewColors) ui.TextStyl
 		lines:         0
 		valign:        .top
 	}
+	$if macos { if item.ink != 0 && !item.mono { return ui.TextStyle{...base,color:colors.paper_ink(item.ink)} } }
+	return base
 }
 
 fn (mut app Desktop) visual_controls(lay ui.TextViewLayout, inset f64, frame ui.Rect, colors ui.TextViewColors, marks []ReviewDecoration) []ui.Element {

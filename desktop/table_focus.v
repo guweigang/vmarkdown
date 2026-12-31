@@ -291,7 +291,7 @@ fn (app &Desktop) table_focus_labels(layout ui.TextViewLayout, inset f64, theme 
 				...ui.button(id, '▦', corner, table_axis_style(true, active_corner, theme),
 					ui.TextStyle{size: 10, bold: active_corner, color: if active_corner {theme.primary} else {theme.muted_foreground}, align: .center, valign: .middle})
 				accessibility_label: title
-			}, title)
+			}, title + if (unsafe { desktop }).preferences.chinese() { ' · 右键查看表格操作' } else { ' · Right-click for table actions' })
 		}
 		for i in 0 .. axes.columns.len - 1 {
 			mark := axes.columns[i]
@@ -443,5 +443,5 @@ fn table_axis_button(position int, page int, index int, row bool, label string, 
 				bold:   active
 			})
 		accessibility_label: title
-	}, title)
+	}, title + if (unsafe { desktop }).preferences.chinese() { ' · 拖动排序' } else { ' · Drag to reorder' })
 }

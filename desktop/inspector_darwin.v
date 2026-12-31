@@ -10,7 +10,7 @@ fn property_title() string {
 
 fn inspect_image_button(item ui.TextViewItem, inset f64, theme ui.ComponentTheme) ui.Element {
 	button := image_control(item, inset, theme)
-	return ui.Element{ ...button, id: 'inspector:' + button.id, frame: ui.rect(button.frame.x - 31, button.frame.y, 28, 25), image_path: 'symbol:sidebar.right', accessibility_label: property_title(), tooltip: property_title() }
+	return ui.Element{ ...button, id: 'inspector:' + button.id, frame: ui.Rect{ ...button.frame, x: button.frame.x - image_button_size - image_button_gap }, image_path: 'symbol:sidebar.right', accessibility_label: property_title(), tooltip: property_title() }
 }
 
 struct PropertyTool {
@@ -76,6 +76,9 @@ fn (app &Desktop) cell_properties(zh bool) [][]string {
 }
 
 fn (app &Desktop) properties(zh bool) PropertyContext {
+	if app.inspect_document && app.sidebar_tab == .properties {
+		return PropertyContext{title:if zh {'文稿'}else{'Document'},icon:'doc.text',detail:'document'}
+	}
 	if app.mode != .edit {
 		return PropertyContext{
 			title:  if app.mode == .source {
@@ -98,8 +101,8 @@ fn (app &Desktop) properties(zh bool) PropertyContext {
 	if selected := app.rendered_selection() {
 		mut tools := []PropertyTool{}
 		if app.selection_format_target(selected) != none {
-			for i, name in ['bold', 'italic', 'underline'] {
-				tools << PropertyTool{'format:' + name, name, tr(edit_selection_actions[i].label)}
+			for i, name in ['bold', 'italic', 'underline','strike'] {
+				tools << PropertyTool{'format:' + name, if name=='strike' {'strikethrough'}else{name}, tr(edit_selection_actions[i].label)}
 			}
 		}
 		tools << PropertyTool{'selection:copy', 'doc.on.doc', tr(.selection_copy)}
@@ -176,6 +179,9 @@ fn (app &Desktop) properties(zh bool) PropertyContext {
 	}
 	if block := app.preview.visual_blocks[app.visual.active] {
 		if app.current_blank() == none {
+			if app.active_list_start()!=none {
+				return PropertyContext{title:if zh {'列表'}else{'List'},icon:'list.bullet',detail:'paragraph:list'}
+			}
 			if block.kind == .heading {
 				return PropertyContext{
 					title:  if zh { '标题' } else { 'Heading' }
@@ -256,14 +262,33 @@ fn (app &Desktop) properties(zh bool) PropertyContext {
 fn (app &Desktop) property_sidebar(width f64, height f64, theme ui.ComponentTheme) ui.Element {
 	zh := (unsafe { desktop }).preferences.chinese()
 	ctx := app.properties(zh)
+	if ctx.detail in ['document','grid:edit','image-edit'] {
+		return app.object_inspector(ctx,width,height,zh,theme)
+	}
 	w := width - 24
 	accent := if desktop_is_dark() { u32(0x8cbfff) } else { u32(0x185bb0) }
-	mut items := [
-		ui.Element{ ...ui.image('', 'symbol:' + ctx.icon, ui.rect(12, 12, 18, 18)), text_style: ui.TextStyle{ color: accent } },
-		ui.label('property-title', ctx.title, ui.rect(38, 8, w - 26, 26), ui.TextStyle{ size: 15, bold: true, color: theme.foreground }),
-	]
-	mut y := 42.0
-	if ctx.tools.len > 0 {
+	mut items := []ui.Element{}
+	mut y := 8.0
+	if ctx.detail == 'paper:paragraph' || ctx.detail == 'style:show' {
+		d := app.effective_design()
+		name := if d.name != '' {d.name} else if ctx.icon == 'textformat.size' {ctx.title} else if zh {'正文'} else {'Body'}
+		items << ui.with_tooltip(menu_caption('inspector:link:style:show',name,ui.rect(12,y,w,43),ui.BoxStyle{bg:theme.background,radius:10},ui.TextStyle{size:15,bold:true,color:theme.foreground,align:.center}),pane_title(zh))
+		y += 56
+	}
+	if app.read_only {
+		items << ui.label('property-readonly',tr(.read_only_mode),ui.rect(12,y,w,24),ui.TextStyle{size:12,color:theme.muted_foreground})
+		y += 30
+	}
+	if ctx.detail=='paragraph:list' && !app.read_only {
+		items<<ui.label('',if zh {'项目符号与编号'}else{'Bullets & Numbering'},ui.rect(12,y,w,24),ui.TextStyle{size:13,bold:true,color:theme.foreground})
+		items<<app.list_inspector(12,w,y+34,zh,theme)
+		return ui.scroll('property-scroll',ui.rect(0,0,width,height),theme.muted,items)
+	}
+	if ctx.detail=='paper:paragraph' && !app.read_only {
+		items << app.paragraph_inspector(w,y,zh,theme)
+		return ui.scroll('property-scroll',ui.rect(0,0,width,height),theme.muted,items)
+	}
+	if ctx.tools.len > 0 && !app.read_only {
 		step := (w + 4) / ctx.tools.len
 		for i, t in ctx.tools {
 			button := ui.button('inspector:run:' + t.id, '', ui.rect(12 + i * step, y, step - 4, 31), ui.BoxStyle{ bg: theme.background, radius: 7 }, ui.TextStyle{ color: theme.foreground })
@@ -271,7 +296,7 @@ fn (app &Desktop) property_sidebar(width f64, height f64, theme ui.ComponentThem
 		}
 		y += 39
 	}
-	if ctx.values.len > 0 {
+	if ctx.values.len > 0 && ctx.icon != 'textformat.size' {
 		mut rows := []ui.Element{}
 		mut top := 4
 		for i, pair in ctx.values {
@@ -292,44 +317,28 @@ fn (app &Desktop) property_sidebar(width f64, height f64, theme ui.ComponentThem
 		items << ui.view('property-values', ui.rect(12, y, w, h), ui.BoxStyle{ bg: theme.background, radius: 9 }, rows)
 		y += h + 8
 	}
-	if ctx.detail == 'paper:paragraph' {
-		d := app.effective_design()
-		for i, n in [1.0, 1.5, 2.0] {
-			step := (w + 4) / 3
-			selected := d.leading == n
-			name := '${n:g}×'
-			hint := if zh { '行距 ' + name } else { 'Line spacing ' + name }
-			items << ui.with_tooltip(ui.Element{
-				...ui.button('inspector:run:line${i}', name, ui.rect(12 + i * step, y, step - 4, 30), ui.BoxStyle{
-					bg:     if selected {
-						accent
-					} else {
-						theme.background
-					}
-					radius: 7
-				}, ui.TextStyle{
-					size:  12
-					bold:  true
-					color: if selected {
-						theme.background
-					} else {
-						theme.foreground
-					}
-					align: .center
-				})
-				accessibility_label: hint
-			}, hint)
-		}
-		y += 38
-	}
+	if ctx.detail != 'style:show' && (!app.read_only || ctx.detail == 'review:show') {
 	items << ui.with_tooltip(ui.button('inspector:run:' + ctx.detail, ctx.label, ui.rect(12, y, w, 32), ui.BoxStyle{ bg: theme.background, radius: 7 }, ui.TextStyle{ size: 12, bold: true, color: accent, align: .center }), ctx.label)
-	y += 48
-	items << ui.view('', ui.rect(12, y, w, 1), ui.BoxStyle{ bg: theme.border }, [])
-	for i, key in ['style:show', 'object:edit', 'paper:show'] {
-		if key == ctx.detail || (app.review.tracking && key == 'object:edit') { continue }
-		label := [pane_title(zh), tr(.local_objects), tr(.page_layout)][i]
-		items << ui.with_tooltip(action_button('inspector:link:' + key, label, ui.rect(12, y + 8, w, 30), false, theme), label)
-		y += 32
+		y += 44
+	}
+	if ctx.icon == 'textformat.size' && !app.read_only {
+		items << ui.label('heading-level',if zh {'标题级别'}else{'Heading level'},ui.rect(12,y,w,24),ui.TextStyle{size:12,bold:true,color:theme.muted_foreground})
+		y += 28
+		index := app.current_heading_index(app.preview.headings)
+		level := if h := app.preview.headings[index] { h.level } else { 0 }
+		ids := ['structure:level:1', 'structure:level:2', 'structure:level:3',
+			'structure:level:4', 'structure:level:5', 'structure:level:6']
+		mut levels := ObjectPanel{ w: w, theme: theme, zh: zh, y: y }
+		labels := ['H1', 'H2', 'H3', 'H4', 'H5', 'H6']
+		levels.row(ids, labels, labels, level - 1)
+		levels.heading('文稿结构', 'Document Structure')
+		items << levels.items
+		y = levels.y
+		for i,key in ['toc','ref','refresh'] {
+			label := structure_labels(zh)[key]
+			items << ui.button('structure:' + key, label, ui.rect(12, y + i * 34, w, 30),
+				ui.BoxStyle{ transparent: true }, ui.TextStyle{ size: 12, color: theme.primary, align: .center })
+		}
 	}
 	return ui.scroll('property-scroll', ui.rect(0, 0, width, height), theme.muted, items)
 }
@@ -339,24 +348,48 @@ fn (mut window DesktopWindow) inspect_action(action string) ! {
 	if studio_is_key() || window.about_open || window.settings_open || app.id == '' || visual_has_marked_text() || app.visual.pending_lines > 0 {
 		return
 	}
-	if action == 'show' {
-		if app.sidebar_visible && app.sidebar_tab == .properties {
+	if action == 'spacing' {
+		if app.sidebar_visible && app.sidebar_tab == .properties && app.properties(false).detail == 'paper:paragraph' {
+			app.inspect_spacing = !app.inspect_spacing
+			ui.refresh()
+		}
+		return
+	}
+	if action in ['show','document','back'] {
+		doc:=action=='document'
+		same:=app.inspect_document==doc
+		app.inspect_document=doc
+		if doc && app.paper_options=='' {
+			raw:=C.vmd_main_paper(app.sheet_key().str, c'', 0, false)
+			if !isnil(raw) {app.paper_options=unsafe{cstring_to_vstring(raw)}}
+		}
+		if !same {app.sidebar_offsets[int(SidebarTab.properties)]=0}
+		app.compact_override = ui.bounds().width < 690 || (app.navigation!=.none && ui.bounds().width<850)
+		if same && action!='back' && app.sidebar_visible && app.sidebar_tab == .properties {
 			app.toggle_sidebar()
 		} else {
 			app.select_sidebar_tab(.properties)
 		}
 		return
 	}
-	if action.starts_with('object:image:') {
+	passive := action.starts_with('select:object:image:')
+	if passive || action.starts_with('object:image:') {
 		if app.mode != .edit || app.review.tracking { return }
 		objects := app.editable_objects()!
-		img := objects[app.image_object_index(objects, action)!]
+		img := objects[app.image_object_index(objects, action.trim_string_left('select:'))!]
 		app.visual.selection = VisualSelection{}
 		app.visual.native_selection_active = false
 		app.visual.blank = none
 		app.visual.active = -1
 		app.set_source_caret(img.start)
 		app.visual.inspected_image = img
+		if passive && app.sidebar_visible && (app.sidebar_tab != .properties || app.inspect_document) {
+			ui.refresh()
+			return
+		}
+		app.inspect_document=false
+		app.compact_override=ui.bounds().width<690 || (app.navigation!=.none && ui.bounds().width<850)
+		app.sidebar_offsets[int(SidebarTab.properties)]=0
 		app.select_sidebar_tab(.properties)
 		return
 	}
@@ -368,20 +401,15 @@ fn (mut window DesktopWindow) inspect_action(action string) ! {
 	}
 	zh := window.preferences.chinese()
 	ctx := app.properties(zh)
-	if !action.starts_with('run:') { return }
+	if action.starts_with('tab:') || action.starts_with('panel:') {
+		window.object_inspector_action(ctx,action)!
+		return
+	}
+	if !action.starts_with('run:') || app.read_only { return }
 	key := action.all_after('run:')
 	if app.review.tracking && key != 'review:show' { return }
-	if key in ['less', 'more', 'line0', 'line1', 'line2'] && ctx.detail == 'paper:paragraph' {
-		mut d := app.effective_design()
-		if key.starts_with('line') {
-			d.leading = [1.0, 1.5, 2.0][key[4..].int()]
-		} else {
-			d.left += if key == 'more' { 12.0 } else { -12.0 }
-			if d.left < 0 { d.left = 0 }
-			if d.first < -d.left { d.first = -d.left }
-		}
-		d.name = ''
-		app.apply_design(StyleCommand{ operation: 'apply', design: d }, zh)!
+	if (ctx.detail=='paper:paragraph' && key.starts_with('paragraph:')) || (ctx.detail=='paragraph:list' && key.starts_with('paragraph:list:')) {
+		app.change_paragraph(key.all_after('paragraph:'),zh)!
 		return
 	}
 	if key == '' || (key != ctx.detail && !ctx.tools.any(it.id == key)) { return }
@@ -408,21 +436,7 @@ fn (mut window DesktopWindow) inspect_action(action string) ! {
 				window.edit_local_object('object:edit')!
 				return
 			}
-			result := img.replace_in(app.source, ObjectChange{
-				body:   img.body
-				width:  if key == 'original' {
-					0
-				} else {
-					img.width
-				}
-				center: if key == 'center' { !img.center } else { img.center }
-			})!
-			if result == app.source { return }
-			next := local_objects(result)!.filter(it.kind == 'image' && it.start == img.start)[0] or { return error(tr(.object_missing)) }
-			app.install_object_source(result, next.start)!
-			app.visual.active = -1
-			app.visual.inspected_image = LocalObject{ ...next, path: img.path }
-			app.refresh_visual_at_scroll()
+			app.quick_image(img,key)!
 		}
 		else { on_action(key) }
 	}

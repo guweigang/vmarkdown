@@ -9,12 +9,12 @@ const image_move_prefix = 'object:move:'
 fn image_move_handle(item ui.TextViewItem, inset f64, theme ui.ComponentTheme) ui.Element {
 	r := item.frame
 	handle := ui.draggable_view_with_cursor(image_move_prefix + image_control_id(item),
-		ui.rect(inset + r.x + 3, r.y + 3, 25, 25),
-		ui.BoxStyle{bg: theme.background, radius: 6}, 'pointing_hand', [
-			ui.image('', 'symbol:arrow.up.and.down.and.arrow.left.and.right', ui.rect(5, 5, 15, 15)),
+		ui.rect(inset + r.x + image_button_gap, r.y + image_button_gap, image_button_size, image_button_size),
+		image_handle_style(theme), 'pointing_hand', [
+			ui.Element{ ...ui.image('', 'symbol:arrow.up.and.down.and.arrow.left.and.right', ui.rect(5, 5, 16, 16)), text_style: ui.TextStyle{ color: theme.foreground } },
 		])
 	label := if (unsafe { desktop }).preferences.chinese() { '拖动图片与题注' } else { 'Move image and caption' }
-	return ui.with_tooltip(handle, label)
+	return ui.with_tooltip(ui.Element{ ...handle, accessibility_label: label }, label)
 }
 
 fn (mut app Desktop) image_drop_at(frame ui.Rect, view TableMenuPointer) ?ImageDrop {

@@ -20,6 +20,12 @@ fn local_image_reference(path string, document string) ?string {
 	] || path.contains_any('\n\r\t') {
 		return none
 	}
+	if native_path(document) {
+		data:=native_asset_bytes(path) or {return none}
+		key:=native_asset(data) or {return none}
+		cache_native_asset(document,key,data) or {return none}
+		return key
+	}
 	name := os.file_name(path)
 	value := if document != '' && os.dir(document) == os.dir(path) && !name.contains(':') {
 		name

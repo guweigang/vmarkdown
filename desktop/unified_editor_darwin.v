@@ -7,7 +7,7 @@ import ui
 fn C.vmd_main_paper(&char, &char, int, bool) &char
 
 fn (app &Desktop) sheet_key() string {
-	return if app.path == '' { '' } else { 'VMDPaper.' + review_digest(app.path) }
+	return if app.path == '' || native_path(app.path) { '' } else { 'VMDPaper.' + review_digest(app.path) }
 }
 
 fn (mut app Desktop) set_sheet_view(paged bool) {
@@ -101,6 +101,7 @@ fn (mut window DesktopWindow) sheet_pointer(event ui.PointerEvent, x f64, y f64)
 	result := C.vmd_main_paper(app.sheet_key().str, app.paper_options.str, field, window.preferences.chinese())
 	if !isnil(result) && window.current().id == id {
 		app.paper_options = unsafe { cstring_to_vstring(result) }
+		app.store_native_layout() or { ui.alert('MarkDocX',err.msg()) }
 		app.sheets = SheetLayout{ ...app.sheets, settings: app.paper_options, options: sheet_layout(app.paper_options, s.width).options }
 		ui.refresh()
 	}

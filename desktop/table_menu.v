@@ -162,6 +162,17 @@ fn (app &Desktop) visible_table_menu(frame ui.Rect, pointer ?TableMenuPointer, w
 			continue
 		}
 		if point := pointer {
+			$if macos {
+				// Keep dots visible while crossing either rail. This is visual
+				// proximity only; insertion still uses the smaller individual targets.
+				hover := ui.rect(native.x - table_row_label_width - 4,
+					native.y - table_column_label_height - 4, native.width + table_row_label_width + 8,
+					native.height + table_column_label_height + 8)
+				if table_menu_contains(frame, point) && table_menu_contains(hover, point) {
+					return TableMenuRegion{ ...table, frame: native }
+				}
+				continue
+			}
 			anchor := table_menu_anchor(native, frame, width, app.editing_table_cell())
 			// Keep the menu reachable across the column labels.
 			corridor := ui.rect(anchor.x, anchor.y, anchor.width,
@@ -183,6 +194,15 @@ fn update_table_pointer(x f64, y f64) {
 	mut window := unsafe { desktop }
 	window.table_pointer = TableMenuPointer{ x: x, y: y }
 	mut app := window.current()
+	$if macos {
+		if app.mode == .edit && app.image_hover_frames.len > 0 && app.image_move == none {
+			hover := app.hovered_picture(app.content_frame(ui.bounds()), window.table_pointer)
+			if hover != app.image_hover {
+				app.image_hover = hover
+				ui.request_refresh()
+			}
+		}
+	}
 	if app.mode != .edit || (app.table_regions.len == 0 && app.table_insertions.len == 0) || app.table_menu != none {
 		return
 	}
@@ -214,6 +234,8 @@ fn (mut app Desktop) table_menu_elements(frame ui.Rect, bounds ui.Rect, theme ui
 		return []
 	}
 	app.table_hover = table.position
+	// Keep the edge insertion targets live without painting a floating menu over prose.
+	$if macos { return [] }
 	anchor := table_menu_anchor(table.frame, frame, width, app.editing_table_cell())
 	size := ui.TextStyle{ color: theme.foreground, size: 12, align: .center }
 	local := ui.rect(0, 0, anchor.width, anchor.height)

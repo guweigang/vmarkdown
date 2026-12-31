@@ -6,7 +6,9 @@ import ui
 #flag darwin -framework CoreGraphics
 #include "@VMODROOT/desktop/document_window_darwin.m"
 
-fn C.vmd_configure_document_window(voidptr, f64, f64, voidptr)
+fn C.vmd_document_toolbar_inset(voidptr) f64
+fn C.vmd_document_full_screen(voidptr) bool
+fn C.vmd_configure_document_window(voidptr, f64, f64, f64, voidptr, fn ())
 fn C.vmd_insert_edit_menu(macos.Id, fn () bool, fn () bool, fn () bool, fn (int, bool) bool)
 fn C.vmd_localize_app_menu(&char, &char, &char, &char, &char)
 fn C.vmd_update_toolbar_glass(voidptr)
@@ -24,9 +26,27 @@ fn reveal_workspace_index_in_finder(path string) {
 	C.vmd_reveal_workspace_index(&char(path.str))
 }
 
+fn C.vmd_preview_resize(voidptr, f64, f64) bool
+
+fn preview_document_resize() bool {
+	mut window := unsafe { desktop }
+	app := window.current()
+	margin := if app.paged { app.sheets.x } else { -1.0 }
+	if !C.vmd_preview_resize(ui.native_window_handle(), footer_height, margin) {
+		return false
+	}
+	bounds := ui.bounds()
+	theme := desktop_theme()
+	ui.refresh_element('document-header', window.tab_header(bounds.width, theme))
+	ui.refresh_element('document-footer', app.footer(0, bounds.height - footer_height,
+		bounds.width, theme))
+	return true
+}
+
 fn configure_document_window() {
-	C.vmd_configure_document_window(ui.native_window_handle(), 550, 330,
-		voidptr(confirm_workspace_close))
+	ui.on_resize_preview(preview_document_resize)
+	C.vmd_configure_document_window(ui.native_window_handle(), 550, 330, header_height,
+		voidptr(confirm_workspace_close), ui.refresh)
 	C.vmd_observe_table_pointer(ui.native_window_handle(), voidptr(update_table_pointer))
 	observe_editor_keys(ui.native_window_handle())
 }
@@ -192,7 +212,7 @@ fn show_workspace_menu(_ voidptr) {
 	mut actions := []string{}
 	append_native_menu_commands(menu, window.workspace_menu_items(), mut actions)
 	selected := C.vmd_run_workspace_menu(ui.native_window_handle(), menu, workspace_more_x,
-		(header_height + toolbar_control_size) / 2 + 3)
+		C.vmd_document_toolbar_inset(ui.native_window_handle()) + (header_height + toolbar_control_size) / 2 + 3)
 	if selected > 0 && selected <= actions.len {
 		on_action(actions[selected - 1])
 	}
@@ -204,6 +224,29 @@ fn observe_tab_context_clicks() {
 
 fn show_tab_context_menu(event voidptr, identifier macos.Id) bool {
 	action := macos.utf8_string(identifier)
+	if action.starts_with('inspector:select:object:image:') || action.starts_with('object:image:')
+		|| action.starts_with('inspector:object:image:') || action.starts_with(image_move_prefix + 'object:image:') {
+		mut window := unsafe { desktop }
+		app := window.current()
+		if !app.editing_surface() || app.review.tracking || visual_has_marked_text() || app.visual.pending_lines > 0 { return true }
+		image := 'object:image:' + action.all_after('object:image:')
+		zh := window.preferences.chinese()
+		entries := [
+			ui.MenuItem{id: 'inspector:' + image, title: if zh { '图片格式' } else { 'Format Image' }},
+			ui.MenuItem{id: image, title: if zh { '大小、替换与题注…' } else { 'Size, Replace and Caption…' }},
+		]
+		menu := macos.msg_id(macos.alloc('NSMenu'), 'init')
+		defer { macos.release(menu) }
+		mut ids := []string{}
+		append_native_menu_commands(menu, entries, mut ids)
+		id, src := app.id, app.source
+		selected := C.vmd_run_tab_context_menu(event, menu)
+		if selected > 0 && selected <= ids.len && window.current().id == id && app.source == src
+			&& app.editing_surface() && !app.review.tracking && !visual_has_marked_text() {
+			on_action(ids[selected - 1])
+		}
+		return true
+	}
 	if action.starts_with('table:axis:') || action.starts_with('table:insert:') || action.starts_with('size:')
 		|| action.starts_with('table:fill-handle:')
 		|| action == ui.text_view_scroll_id(preview_id) {

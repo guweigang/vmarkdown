@@ -131,16 +131,18 @@ fn (window &DesktopWindow) settings_index_file() ?string {
 fn (window &DesktopWindow) semantic_settings_view(frame ui.Rect, theme ui.ComponentTheme) ui.Element {
 	width := math.max(0.0, math.min(620.0, frame.width - 40))
 	x := (frame.width - width) / 2
-	top := 36.0
+	top := 24.0
 	has_model := os.is_file(window.settings_model)
 	model_height := if window.settings_error != '' { 184.0 } else { 144.0 }
 	return ui.scroll('semantic-settings', frame, theme.background, [
+		ui.label('settings-section', if window.preferences.chinese() { '设置  /  工作区' } else { 'Settings  /  Workspace' },
+			ui.rect(x, top, width - 98, 18), ui.TextStyle{ size: 12, color: theme.muted_foreground }),
 		ui.label('settings-title', tr(.workspace_semantic_search),
-			ui.rect(x, top, math.max(0.0, width - 98), 40),
-			ui.TextStyle{ size: 25, bold: true, color: theme.foreground }),
+			ui.rect(x, top + 18, math.max(0.0, width - 98), 30),
+			ui.TextStyle{ size: 20, bold: true, color: theme.foreground }),
 		semantic_settings_button('settings-close', tr(.settings_close),
-			ui.rect(x + width - 80, top + 5, 80, 30), true, true, theme),
-		window.semantic_model_card(ui.rect(x, top + 62, width, model_height), has_model, theme),
+			ui.rect(x + width - 80, top + 12, 80, 30), true, true, theme),
+		window.semantic_model_card(ui.rect(x, top + 56, width, model_height), has_model, theme),
 		window.settings_workspace_index_card(frame, theme),
 	])
 }
@@ -148,7 +150,7 @@ fn (window &DesktopWindow) semantic_settings_view(frame ui.Rect, theme ui.Compon
 fn (window &DesktopWindow) settings_workspace_index_card(frame ui.Rect, theme ui.ComponentTheme) ui.Element {
 	width := math.max(0.0, math.min(620.0, frame.width - 40))
 	model_height := if window.settings_error != '' { 184.0 } else { 144.0 }
-	return window.semantic_index_card(ui.rect((frame.width - width) / 2, 114 + model_height, width, 136),
+	return window.semantic_index_card(ui.rect((frame.width - width) / 2, 96 + model_height, width, 136),
 		os.is_file(window.settings_model), theme)
 }
 
@@ -165,7 +167,7 @@ fn (window &DesktopWindow) empty_index_activity(frame ui.Rect, theme ui.Componen
 fn semantic_settings_card_style(theme ui.ComponentTheme) ui.BoxStyle {
 	return ui.BoxStyle{
 		bg:            theme.muted
-		radius:        14
+		radius:        10
 		border_top:    1
 		border_bottom: 1
 		border_left:   1
@@ -328,7 +330,7 @@ fn (mut window DesktopWindow) handle_settings_action(action string) bool {
 	}
 	if !window.settings_open { return false }
 	match action {
-		'settings-close' {
+		'settings-close', 'close' {
 			window.settings_open = false
 			window.restore_active()
 			if window.search.visible {

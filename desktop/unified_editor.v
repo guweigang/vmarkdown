@@ -8,6 +8,7 @@ const sheet_gap = 24.0
 
 struct SheetOptions {
 	paper      int
+	preset     int
 	horizontal int
 	margins    []string
 	header     string
@@ -36,6 +37,9 @@ struct SheetLayout {
 	body_width   f64
 	body_height  f64
 mut:
+	miniatures map[int][]int
+	mini_flow SheetFlow
+	mini_id u64
 	count  int
 	manual map[int]bool
 	sections map[int]SectionNote
@@ -115,6 +119,9 @@ fn sheet_index(pages []PaperPage, y f64) int {
 fn (mut s SheetLayout) project(flow SheetFlow) ui.TextViewLayout {
 	lay, pages := flow.layout, flow.pages
 	s.count = pages.len
+	s.miniatures=map[int][]int{}
+	s.mini_flow = flow
+	$if macos { s.mini_id = C.vmd_mini_next() }
 	s.manual = map[int]bool{}
 	z := s.scale
 	mut shifts := []f64{cap: pages.len}
@@ -140,6 +147,10 @@ fn (mut s SheetLayout) project(flow SheetFlow) ui.TextViewLayout {
 		r := item.frame
 		y := if item.line >= 0 { lay.lines[item.line].frame.y } else { r.y }
 		i := sheet_index(pages, y)
+		if item.kind != .container {
+			last_page := if item.kind == .fill { sheet_index(pages,r.y+r.height-0.01) } else { i }
+			for page in i .. last_page+1 { s.miniatures[page] << ordinal }
+		}
 		mut h := r.height * z
 		mut w := r.width * z
 		mut x := r.x * z + lefts[i]
@@ -184,6 +195,7 @@ fn (mut s SheetLayout) project(flow SheetFlow) ui.TextViewLayout {
 			item.container
 		}
 		items << ui.TextViewItem{ ...item, container: parent, frame: ui.rect(x, top, w, h), text_x: item.text_x * z + lefts[i], size: item.size * z, advance: item.advance * z, radius: item.radius * z, content_width: item.content_width * z }
+
 	}
 	if s.columns == 2 && containers.len > 0 {
 		for idx, row in rows {

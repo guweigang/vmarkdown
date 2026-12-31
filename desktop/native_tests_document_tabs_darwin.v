@@ -4,6 +4,7 @@ $if desktop_ui_test ? {
 	import os
 	import ui
 
+	fn C.vmd_test_clip_tab_close(voidptr, &char, bool) bool
 	fn C.vmd_test_tab_wheel(voidptr, &char, int) bool
 	fn C.vmd_test_tab_fully_visible(voidptr, &char) bool
 	fn C.vmd_test_tab_visible_width(voidptr, &char) f64
@@ -54,7 +55,7 @@ $if desktop_ui_test ? {
 		assert doc.path == path
 		assert doc.original.text == saved
 		assert_visible_document_tab(doc.id)
-		dot := 'document-dirty-tab:' + doc.id
+		dot := if window.documents.len==1 {'title-dirty'}else{'document-dirty-tab:' + doc.id}
 		assert doc.dirty() == expected_dirty, 'Iteration ${iteration}, ${phase}: model dirty=${doc.dirty()}, pending=${doc.visual.pending_lines}, source=${doc.source.bytes()}, saved=${saved.bytes()}'
 		assert C.vmd_test_has_view(handle, dot.str) == expected_dirty, 'Iteration ${iteration}, ${phase}: label disagrees with the document'
 		assert C.vmd_test_document_is_edited(handle) == expected_dirty, 'Iteration ${iteration}, ${phase}: edited window marker disagrees with the document'
@@ -99,7 +100,11 @@ $if desktop_ui_test ? {
 			}
 			.saved {
 				closing := doc.id
-				assert C.vmd_test_click_tab_action(handle, ui.tab_bar_close_action(tabs_id, closing).str)
+				if window.documents.len==1 {
+					C.vmd_test_press_command(handle,c'w',13)
+				} else {
+					assert C.vmd_test_click_tab_action(handle, ui.tab_bar_close_action(tabs_id, closing).str)
+				}
 				assert window.documents.all(it.id != closing)
 				window.open_tab(path) or { panic(err) }
 				window.restore_active()
@@ -367,7 +372,12 @@ $if desktop_ui_test ? {
 		scroll := ui.tab_bar_scroll_id(tabs_id)
 		offset := ui.scroll_horizontal_offset(scroll)
 		assert ui.bounds().width == 550 && offset > 0
-		assert C.vmd_test_tab_wheel(ui.native_window_handle(), scroll.str, 90)
+		// The rail now spans the entire window. Put the target halfway across its right edge.
+		layout:=ui.tab_bar_layout(window.tab_config(ui.bounds().width,desktop_theme())) or {panic(err)}
+		tab:=layout.tabs[layout.tabs.len-if reselect {1}else{2}]
+		delta:=int(offset+layout.strip.width-tab.x-tab.width/2)
+		assert delta>0
+		assert C.vmd_test_tab_wheel(ui.native_window_handle(), scroll.str, delta)
 		after_native_test(fn [last, previous, scroll, offset, reselect] () {
 			handle := ui.native_window_handle()
 			assert ui.scroll_horizontal_offset(scroll) < offset
@@ -437,7 +447,11 @@ $if desktop_ui_test ? {
 		window := unsafe { desktop }
 		assert_visible_document_tab(id)
 		assert window.current().dirty()
-		assert_dirty_tab_layout(id, window.current().title(), 'document-dirty-tab:' + id, true)
+		if window.documents.len == 1 {
+			assert C.vmd_test_has_view(ui.native_window_handle(), c'title-dirty')
+		} else {
+			assert_dirty_tab_layout(id, window.current().title(), 'document-dirty-tab:' + id, true)
+		}
 	}
 
 	fn check_many_document_tabs() {
@@ -448,7 +462,30 @@ $if desktop_ui_test ? {
 		}
 		C.vmd_test_document_width(handle, 550)
 		for _ in 0 .. 17 { on_action('new-tab') }
-		after_native_test(check_tab_wheel_and_click)
+		after_native_test(fn () { check_clipped_close(true) })
+	}
+
+	fn check_clipped_close(left bool) {
+		window := unsafe { desktop }
+		target := window.documents[if left { 6 } else { 12 }].id
+		close := ui.tab_bar_close_action(tabs_id, target)
+		assert C.vmd_test_clip_tab_close(ui.native_window_handle(), close.str, left)
+		after_native_test(fn [left, target, close] () {
+			handle := ui.native_window_handle()
+			assert !C.vmd_test_tab_fully_visible(handle, close.str)
+			assert C.vmd_test_click_visible_tab_action(handle, close.str)
+			after_native_test(fn [left, target] () {
+				mut window := unsafe { desktop }
+				assert window.documents.len == 18
+				assert_visible_document_tab(target)
+				if left {
+					check_clipped_close(false)
+				} else {
+					window.activate_tab(17)
+					after_native_test(check_tab_wheel_and_click)
+				}
+			})
+		})
 	}
 
 	fn check_tab_wheel_and_click() {
@@ -554,6 +591,10 @@ $if desktop_ui_test ? {
 	fn assert_visible_document_tab(id string) {
 		window := unsafe { desktop }
 		assert window.current().id == id
+		if window.documents.len==1 {
+			assert C.vmd_test_has_view(ui.native_window_handle(),c'document-title')
+			return
+		}
 		assert C.vmd_test_tab_fully_visible(ui.native_window_handle(), ui.tab_bar_tab_action(tabs_id, id).str), 'Selected tab ${id} is clipped'
 	}
 }

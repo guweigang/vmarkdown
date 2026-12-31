@@ -14,6 +14,7 @@ const header_pair_width = header_action_step + toolbar_control_size
 const header_group_gap = 6.0
 const header_tab_gap = 8.0
 const tab_rail_outset = 3.0
+const document_tab_rail_top = header_height - 2
 const tab_bar_leading = 104.0
 const workspace_more_x = $if macos { header_edge_inset + header_action_step } $else { 51.0 }
 const document_tab_dirty_badge = '•'
@@ -99,6 +100,7 @@ fn (mut window DesktopWindow) new_tab() {
 	window.documents << &Desktop{
 		id:              'file-${window.next_id}'
 		untitled_number: window.untitled
+		sidebar_tab: $if macos { .properties } $else { .outline }
 		mode:            .edit
 	}
 	window.next_id++
@@ -129,7 +131,7 @@ fn (mut window DesktopWindow) open_tab(path string) ! {
 	if window.open_text_bytes() + original.text.len > desktop_open_text_bytes {
 		return error(tr(.document_buffer_limit))
 	}
-	mut document := &Desktop{ id: 'file-${window.next_id}' }
+	mut document := &Desktop{ id: 'file-${window.next_id}',sidebar_tab: $if macos { .properties } $else { .outline } }
 	document.load_document(absolute, original)!
 	window.load_review_entries(mut document) or {
 		document.set_status(.review_load_failed, err.msg())
@@ -150,8 +152,7 @@ fn (mut window DesktopWindow) close_tab(index int) {
 
 fn (window &DesktopWindow) trailing_header_inset() f64 {
 	$if macos {
-		pair_with_gap := header_pair_width + header_group_gap
-		return header_rightmost_inset + pair_with_gap * (if window.current().id == '' { 1 } else { 2 })
+		return header_edge_inset
 	}
 	return new_tab_inset
 }
@@ -179,13 +180,19 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 	}
 	variant := $if windows { ui.TabVariant.tab } $else { ui.TabVariant.pill }
 	height := ui.tab_bar_height(variant, .medium)
-	y := $if windows { header_height - height } $else { (header_height - height) / 2 }
+	y := $if macos {
+		document_tab_rail_top + tab_rail_outset
+	} $else $if windows {
+		header_height - height
+	} $else {
+		header_height + (tab_row_height - height) / 2
+	}
 	leading := $if macos {
-		header_edge_inset + header_pair_width + header_tab_gap + tab_rail_outset
+		header_edge_inset + tab_rail_outset
 	} $else {
 		tab_bar_leading
 	}
-	trailing_gap := $if macos { header_tab_gap + tab_rail_outset } $else { 10.0 }
+	trailing_gap := $if macos { tab_rail_outset } $else { 10.0 }
 	rail_width := math.max(0, width - window.trailing_header_inset() - leading - trailing_gap)
 	mut min_width := 115.0
 	mut max_width := 205.0
@@ -193,7 +200,8 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 		if items.len > 0 {
 			share := math.floor((rail_width - document_tab_pill_spacing * f64(items.len - 1)) / f64(items.len))
 			// Keep a few tabs fully visible by shortening their filenames before scrolling.
-			if share >= 70 {
+			// Reserve room for the unsaved dot, a readable filename and the close target.
+			if share >= 100 {
 				min_width = math.min(min_width, share)
 				max_width = math.min(max_width, share)
 			}
@@ -215,82 +223,28 @@ fn (window &DesktopWindow) tab_config(width f64, theme ui.ComponentTheme) ui.Tab
 }
 
 fn (window &DesktopWindow) tab_header(width f64, theme ui.ComponentTheme) ui.Element {
+	$if macos {
+		return window.document_toolbar(width, theme)
+	}
 	config := window.tab_config(width, theme)
-	center := config.frame.y + config.frame.height / 2
-	control_height := math.min(toolbar_control_size, 2 * math.min(center, header_height - center))
-	control_y := center - control_height / 2
+	y := config.frame.y + (config.frame.height - toolbar_control_size) / 2
 	shown := window.directory_width(width) > 0
-	files_label := tr(if shown {
-		.hide_files
-	} else if window.directory.root == '' {
-		.open_directory
-	} else {
-		.show_files
-	})
-	search_x := $if macos {
-		width - header_rightmost_inset - header_group_gap - toolbar_control_size
-	} $else {
-		width - header_rightmost_inset
-	}
-	tab_button_step := $if macos { header_action_step } $else { toolbar_control_size + 6 }
-	new_tab_x := search_x - tab_button_step
-	workspace_width := $if macos { header_pair_width } $else { 78.0 }
-	directory_x := $if macos { header_edge_inset } $else { 13.0 }
+	files := tr(if shown { .hide_files } else if window.directory.root == '' { .open_directory } else { .show_files })
+	search := width - header_rightmost_inset
+	add := search - toolbar_control_size - 6
 	mut controls := [
-		toolbar_glass('workspace', header_edge_inset, workspace_width, header_height),
+		toolbar_glass('workspace', header_edge_inset, 78, header_height),
+		toolbar_glass('new-tab', add, toolbar_control_size, header_height),
+		toolbar_glass('workspace-search', search, toolbar_control_size, header_height),
+		toolbar_icon_at('toggle-directory', files, 'sidebar.left', ui.rect(13,y,toolbar_control_size,toolbar_control_size),toolbar_symbol_size,shown,theme),
+		toolbar_icon_at('workspace-more', tr(.workspace_more), 'ellipsis',ui.rect(workspace_more_x,y,toolbar_control_size,toolbar_control_size),toolbar_symbol_size,false,theme),
+		toolbar_icon_at('new-tab', tr(.new_tab), 'plus',ui.rect(add,y,toolbar_control_size,toolbar_control_size),toolbar_symbol_size,false,theme),
+		toolbar_icon_at('workspace-search-open',tr(.workspace_search),'magnifyingglass',ui.rect(search,y,toolbar_control_size,toolbar_control_size),toolbar_symbol_size,window.search.visible,theme),
 	]
-	$if macos {
-		if window.current().id != '' {
-			controls << toolbar_glass('document-tools', width - window.trailing_header_inset(),
-				header_pair_width, header_height)
-		}
-		controls << toolbar_glass('tab-tools', new_tab_x, header_pair_width, header_height)
-		controls << toolbar_glass('commands', width - header_rightmost_inset, toolbar_control_size,
-			header_height)
-	} $else {
-		controls << toolbar_glass('new-tab', new_tab_x, toolbar_control_size, header_height)
-		controls << toolbar_glass('workspace-search', search_x, toolbar_control_size, header_height)
+	$if windows {
+		if bar := ui.tab_bar(config) { controls << window.windows_tab_menus(bar) }
 	}
-	controls << [
-		toolbar_icon_at('toggle-directory', files_label, 'sidebar.left',
-			ui.rect(directory_x, control_y, toolbar_control_size, control_height), toolbar_symbol_size, shown, theme),
-		toolbar_icon_at('workspace-more', tr(.workspace_more), 'ellipsis',
-			ui.rect(workspace_more_x, control_y, toolbar_control_size, control_height), toolbar_symbol_size, false, theme),
-		toolbar_icon_at('new-tab', tr(.new_tab), 'plus',
-			ui.rect(new_tab_x, control_y, toolbar_control_size, control_height), toolbar_symbol_size, false, theme),
-		toolbar_icon_at('workspace-search-open', tr(.workspace_search), 'magnifyingglass',
-			ui.rect(search_x, control_y, toolbar_control_size, control_height),
-			toolbar_symbol_size, window.search.visible, theme),
-	]
-	$if macos {
-		zh := window.preferences.chinese()
-		app := window.current()
-		if app.id != '' {
-			left := width - window.trailing_header_inset()
-			controls << toolbar_icon_at('inspector:show', property_title() + '  ' + ui.menu_shortcut_label(inspector_shortcut),
-				'slider.horizontal.3', ui.rect(left, control_y, toolbar_control_size, control_height),
-				toolbar_symbol_size, app.sidebar_visible && app.sidebar_tab == .properties, theme)
-			controls << toolbar_icon_at('style:show', pane_title(zh) + '  ' + ui.menu_shortcut_label(styles_shortcut),
-				'paintbrush', ui.rect(left + header_action_step, control_y, toolbar_control_size, control_height),
-				toolbar_symbol_size, app.sidebar_visible && app.sidebar_tab == .styles, theme)
-		}
-		controls << toolbar_icon_at('commands', command_title(zh) + '  ' + ui.menu_shortcut_label(command_shortcut),
-			'command', ui.rect(width - header_rightmost_inset, control_y, toolbar_control_size, control_height),
-			toolbar_symbol_size, false, theme)
-	}
-	if bar := ui.tab_bar(config) {
-		$if windows {
-			controls << window.windows_tab_menus(bar)
-		} $else {
-			tab_rail := ui.rect(config.frame.x - tab_rail_outset, (header_height - 40) / 2,
-				config.frame.width + 2 * tab_rail_outset, 40)
-			controls << control_glass('tab-rail', tab_rail, theme)
-			controls << tint_glass_tab_selection(bar, theme.foreground)
-		}
-	}
-	surface := $if windows { theme.muted } $else { theme.background }
-	return ui.view('document-header', ui.rect(0, 0, width, header_height),
-		ui.BoxStyle{ bg: surface, border_bottom: 1, border_color: theme.border }, controls)
+	return ui.view('document-header',ui.rect(0,0,width,header_height),ui.BoxStyle{bg:theme.muted,border_bottom:1,border_color:theme.border},controls)
 }
 
 // Keep the selected pill readable while showing the glass beneath it.
@@ -307,14 +261,12 @@ fn tint_glass_tab_selection(bar ui.Element, tint u32) ui.Element {
 			}
 			$if macos {
 				if tab.key.starts_with('tab:') {
-					if tab.children.any(it.key == 'badge') {
-						tabs[j] = with_document_tab_dot(tab)
-					}
+					tabs[j] = align_document_tab(tab)
 				}
 			}
 		}
 		// AppKit uses the horizontal scroller flag to enable wheel scrolling
-		// and programmatic reveal. Let its overlay scroller hide normally.
+		// and programmatic reveal. The native toolbar hides only the overlay.
 		hide_scroller := $if macos { false } $else { slot.disable_scroll }
 		slots[i] = ui.Element{ ...slot, children: tabs, disable_scroll: hide_scroller }
 		break
@@ -322,7 +274,7 @@ fn tint_glass_tab_selection(bar ui.Element, tint u32) ui.Element {
 	return ui.Element{ ...bar, children: slots }
 }
 
-fn with_document_tab_dot(tab ui.Element) ui.Element {
+fn align_document_tab(tab ui.Element) ui.Element {
 	mut children := tab.children.clone()
 	mut label_index := -1
 	mut close_shift := 0.0
@@ -347,13 +299,25 @@ fn with_document_tab_dot(tab ui.Element) ui.Element {
 				frame: ui.Rect{ ...label.frame, x: label.frame.x - leading, width: label.frame.width + growth }
 			}
 			dot_x := child.frame.x + growth - leading - gap
-			frame := ui.rect(dot_x, child.frame.y + (child.frame.height - size) / 2, size, size)
+			frame := ui.rect(dot_x, (tab.frame.height - size) / 2, size, size)
 			children[i] = ui.Element{
 				...ui.view('document-dirty-' + tab.key, frame, ui.BoxStyle{ bg: child.box.bg, radius: size / 2 }, [])
 				key: child.key
 			}
-		} else if child.key == 'close' && close_shift > 0 {
-			children[i] = ui.Element{ ...child, frame: ui.Rect{ ...child.frame, x: child.frame.x + close_shift } }
+		} else if child.key == 'close' {
+			// Avoid rounding both the 17 pt hit area and the 10 pt symbol down the rail.
+			height := 2 * math.ceil(child.frame.height / 2)
+			mut symbols := child.children.clone()
+			for k, symbol in symbols {
+				symbols[k] = ui.Element{ ...symbol, frame: ui.Rect{ ...symbol.frame,
+					y: (height - symbol.frame.height) / 2 } }
+			}
+			children[i] = ui.Element{
+				...child
+				frame: ui.Rect{ ...child.frame, x: child.frame.x + close_shift,
+					y: (tab.frame.height - height) / 2, height: height }
+				children: symbols
+			}
 		}
 	}
 	return ui.Element{ ...tab, children: children }
@@ -403,6 +367,7 @@ fn (window &DesktopWindow) untitled_destination(path string) !UntitledDestinatio
 
 fn (mut window DesktopWindow) write_untitled(mut app Desktop, destination UntitledDestination) ! {
 	path := destination.path
+	if native_path(path) {return error('请使用「存储为 MarkDocX 文档…」创建原生文档。')}
 	if original := destination.original {
 		vmarkdown.save_markdown_file_if_unchanged(path, original, app.source)!
 	} else {
@@ -419,6 +384,7 @@ fn (mut window DesktopWindow) write_untitled(mut app Desktop, destination Untitl
 	}
 	app.original = vmarkdown.read_markdown_file(path)!
 	app.path = path
+	if app.sidebar_tab == .agent { app.load_agent() }
 	window.remember_recent_file(path)
 	app.set_status(.saved, '')
 	window.directory.refresh_parent(path)
@@ -426,7 +392,22 @@ fn (mut window DesktopWindow) write_untitled(mut app Desktop, destination Untitl
 
 fn (mut window DesktopWindow) restore_active(reveal_tab ...bool) {
 	window.trim_background_documents()
+	// Pointer coordinates belong to the previous viewport, never to a document.
+	window.table_pointer = none
+	window.table_insert_press = none
 	mut app := window.current()
+	app.clear_table_pointer_state()
+	$if macos {
+		if app.sidebar_tab==.outline && app.id!='' {
+			if app.sidebar_visible {app.navigation=.outline}
+			app.sidebar_tab=.properties
+			app.sidebar_visible=false
+		}
+	}
+	if app.sidebar_tab == .agent { app.load_agent() }
+	$if macos {
+		if app.sidebar_visible && app.sidebar_tab == .versions { app.refresh_versions() }
+	}
 	if app.mode != .source {
 		app.resume_document_preview() or {
 			app.mode = .source
@@ -446,6 +427,8 @@ fn (mut window DesktopWindow) restore_active(reveal_tab ...bool) {
 		app.update_window_document()
 	}
 	app.source_highlight = none
+	// A layout notification from the outgoing view can precede selection restoration.
+	restore_editor_y, restore_preview_y := app.editor_y, app.preview_y
 	if app.editing_surface() && app.visual.selection.range() == none && app.search_highlight == none {
 		app.prepare_visual_editor()
 	}
@@ -460,10 +443,13 @@ fn (mut window DesktopWindow) restore_active(reveal_tab ...bool) {
 	}
 	set_desktop_window_title(app.title() + ' — ' + app_name)
 	app.restore_sidebar_scroll()
+	$if macos {app.restore_navigation()}
 	if app.mode == .source {
+		app.editor_y=restore_editor_y
 		app.restore_editor()
 	} else {
-		ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), app.preview_y)
+		app.preview_y=restore_preview_y
+		ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), restore_preview_y)
 		if app.mode == .edit {
 			app.restore_visual_selection()
 		}
@@ -513,6 +499,17 @@ fn (mut window DesktopWindow) handle_tab_action(action string) bool {
 	}
 	for i, document in window.documents {
 		if document.id == step.closed {
+			$if macos {
+				// The first click on a clipped tab, even on its faded x, only reveals it.
+				if layout := ui.tab_bar_layout(config) {
+					tab := layout.tabs[i]
+					if layout.scrolls && (tab.x < config.offset - 0.5
+						|| tab.x + tab.width > config.offset + layout.strip.width + 0.5) {
+						if i == window.active { window.reveal_active_tab() } else { window.activate_tab(i) }
+						return true
+					}
+				}
+			}
 			window.confirm_close(i)
 			return true
 		}
@@ -524,6 +521,16 @@ fn (mut window DesktopWindow) handle_tab_action(action string) bool {
 	return true
 }
 
+fn (mut app Desktop) clear_table_pointer_state() {
+	app.table_menu = none
+	app.image_hover_frames.clear()
+	app.image_hover = -1
+	app.table_hover = -1
+	app.table_insert_hover = ''
+	app.table_insert_symbol = none
+	app.table_range_drag = none
+}
+
 fn (mut window DesktopWindow) activate_tab(index int) {
 	if index < 0 || index >= window.documents.len || visual_has_marked_text() { return }
 	mut previous := window.current()
@@ -533,6 +540,7 @@ fn (mut window DesktopWindow) activate_tab(index int) {
 		if previous.table_axis_drag != none { window.cancel_table_axis_drag() }
 		if previous.table_block_drag != none { window.cancel_table_block_drag() }
 	}
+	previous.clear_table_pointer_state()
 	previous.capture_view()
 	window.active = index
 	window.restore_active()

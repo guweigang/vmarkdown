@@ -2,7 +2,6 @@ module main
 
 import json2
 import ui
-import vmarkdown
 
 #include "@VMODROOT/desktop/review_proof_darwin.h"
 
@@ -23,15 +22,31 @@ fn (mut window DesktopWindow) review_options(mut app Desktop, action string) ! {
 			['Clear filters', 'Any status', 'Open', 'Done', 'All authors']
 		}
 		labels << authors
+		if app.review.section == .revisions {
+			labels << if zh { '仅 AI 建议' } else { 'AI suggestions only' }
+		}
 		data := json2.encode(labels)
-		choice := C.vmd_review_popup(data.str, 1 + int(app.review.filter), 5 + authors.index(app.review.author_filter), 4)
+		choice := C.vmd_review_popup(data.str, 1 + int(app.review.filter), if app.review.ai_only {
+			5 + authors.len
+		} else {
+			5 + authors.index(app.review.author_filter)
+		}, 4)
+		if choice < 0 { return }
+		if choice >= 4 { app.review.ai_only = false }
 		match choice {
 			0 { app.review.clear_filters() }
 			1 { app.review.filter = .all }
 			2 { app.review.filter = .open }
 			3 { app.review.filter = .done }
 			4 { app.review.author_filter = '' }
-			else { app.review.author_filter = authors[choice - 5] or { return } }
+			else {
+				if choice == 5 + authors.len {
+					app.review.ai_only = true
+					app.review.author_filter = ''
+				} else {
+					app.review.author_filter = authors[choice - 5] or { return }
+				}
+			}
 		}
 		ui.scroll_to_offset(review_scroll_id, 0)
 		ui.refresh()
@@ -56,7 +71,7 @@ fn (mut window DesktopWindow) review_options(mut app Desktop, action string) ! {
 		return error(tr(.review_save_first))
 	}
 	base := app.original.text
-	disk := vmarkdown.read_markdown_file(app.path)!
+	disk := read_desktop_document(app.path)!
 	snapshot := window.review_store.load(app.path)!
 	if disk.text != base || snapshot.entries != app.review.entries || snapshot.entries.any(it.state == .applying) {
 		return error(tr(.review_changed))

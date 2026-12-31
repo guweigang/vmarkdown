@@ -5,8 +5,7 @@ import ui
 import vmarkdown
 
 const desktop_parse_options = vmarkdown.ParseOptions{
-	admonitions:    true
-	footnotes:      true
+	...vmarkdown.reading_options
 	no_html_blocks: true
 	no_html_spans:  true
 }
@@ -54,7 +53,7 @@ fn build_preview_document(source string) !DesktopPreview {
 		return error(tr(.document_size_limit))
 	}
 	preview := desktop_preview_html(source)!
-	ast := vmarkdown.parse_with_limits(preview.markdown, desktop_parse_options, desktop_preview_limits)!
+	ast := MarkdownHost{}.parse_projected(preview.markdown)!
 	source_outline := headings_from_ast(ast)
 	locations := source_outline.filter(!inside_preview_html_block(it.source_offset,
 		it.source_offset, preview.source_blocks))
@@ -199,8 +198,7 @@ fn without_preview_html_blocks(node ui.TextViewNode, blocks []vmarkdown.SourceSp
 }
 
 fn source_headings(source string) ![]OutlineHeading {
-	markdown, _ := project_block_citations(source)
-	return headings_from_ast(vmarkdown.parse_with_limits(markdown, desktop_parse_options, desktop_preview_limits)!)
+	return headings_from_ast(MarkdownHost{}.parse(source)!)
 }
 
 fn headings_from_ast(doc vmarkdown.Document) []OutlineHeading {
@@ -255,6 +253,11 @@ enum DesktopMode {
 @[heap]
 struct Desktop {
 mut:
+    format_hint_hidden bool
+	native_layout NativeLayout
+	native_macros []PersonalMacro
+	proof_version string
+	proof_ignored map[string]bool
 	grid_failure ?GridFormulaFailure
 	grid_generation u64
 	grid_applying bool
@@ -295,6 +298,8 @@ mut:
 	margin_time             i64
 	object_drag             ?ObjectDrag
 	image_move              ?ImageMove
+	image_hover_frames      []ui.Rect
+	image_hover             int = -1
 	table_regions           []TableMenuRegion
 	table_insertions        []TableInsertionTarget
 	table_insert_hover      string
@@ -308,8 +313,24 @@ mut:
 	slash_menu              ?SlashMenu
 	snippet                 ?MarkdownSnippet
 	sidebar_visible         bool = true
+	compact_inspector       bool
+	compact_override        bool
+	inspect_document        bool
+	inspect_spacing         bool
+	inspect_grid_page       int
+	inspect_image_page      int = 1
+	inspect_paper_page      int
+	navigation DocumentNavigation
+	thumbnail_offset f64
+	nav_page int
+	nav_view_height f64
+	resize_page_pending bool
 	sidebar_tab             SidebarTab
-	sidebar_offsets         [4]f64
+	sidebar_offsets         [6]f64
+	history_key             string
+	version_rows            []VersionEvent
+	version_error           string
+	agent                   AgentPane
 	paint_design ?ParagraphDesign
 	outline_resize          SidebarResize
 	status                  UiText
@@ -365,7 +386,7 @@ fn diagnostic(key UiText, detail string) string {
 }
 
 fn (app &Desktop) plain_text() !string {
-	doc := vmarkdown.parse_with_options(app.source, desktop_parse_options)!
+	doc := MarkdownHost{}.parse(app.source)!
 	return doc.to_text()
 }
 
@@ -383,6 +404,7 @@ fn (mut app Desktop) load_document(absolute string, original vmarkdown.MarkdownF
 	app.visual.history = VisualEditHistory{}
 	app.source = original.text
 	app.replace_preview(preview)
+	if native_path(absolute) { app.native_load()! }
 	app.mode = .edit
 	app.preview_y = 0
 	app.returns.clear()
@@ -407,6 +429,13 @@ fn (app &Desktop) can_save() bool {
 fn (mut app Desktop) save_document() ! {
 	if app.review.tracking && app.source != app.original.text {
 		return error(tr(.review_accept_to_save))
+	}
+	if native_path(app.path) {
+		native_store_text(app.path,app.original.text,app.source,app.package_layout(),none,app.native_layout)!
+		app.native_layout=app.package_layout()
+		app.original=read_desktop_document(app.path)!
+		app.set_status(.saved,'')
+		return
 	}
 	vmarkdown.save_markdown_file_if_unchanged(app.path, app.original, app.source)!
 	app.original = vmarkdown.read_markdown_file(app.path)!

@@ -25,7 +25,7 @@ fn (mut app Desktop) enter_visual_table(block VisualBlock) bool {
 }
 
 fn visual_table_cell(source string, position int) ?VisualTableCell {
-	ast := vmarkdown.parse_with_options(source, desktop_parse_options) or { return none }
+	ast := MarkdownHost{}.parse(source) or { return none }
 	for visit in ast.find_all(.table) {
 		node := visit.node
 		if node is vmarkdown.TableNode {

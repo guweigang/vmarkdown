@@ -3,7 +3,6 @@ module main
 import math
 import rand
 import ui
-import vmarkdown
 
 struct ReviewDraft {
 	entry_id string
@@ -12,6 +11,7 @@ struct ReviewDraft {
 	anchor   ReviewAnchor
 	quote    string
 mut:
+	online_request string
 	text    string
 	problem string
 }
@@ -39,6 +39,7 @@ fn (mut window DesktopWindow) handle_review_draft(mut app Desktop, action string
 			was_ready := draft.ready()
 			had_problem := draft.problem != ''
 			draft.text = ui.text(app.review_draft_input_id())
+			draft.online_request = ''
 			draft.problem = ''
 			app.review.draft = draft
 			if had_problem || was_ready != draft.ready() {
@@ -55,7 +56,16 @@ fn (mut window DesktopWindow) handle_review_draft(mut app Desktop, action string
 			if !draft.ready() {
 				return
 			}
-			id := window.store_review_draft(app, draft)!
+			$if macos {
+                if draft.entry_id.starts_with('online-') {
+                    mut sending := draft
+                    if sending.online_request=='' {sending.online_request=review_digest(rand.uuid_v4())}
+                    app.review.draft=sending
+                    online_send(draft.entry_id,draft.text.trim_space(),sending.online_request,0)!
+                    return
+                }
+            }
+            id := window.store_review_draft(app, draft)!
 			app.review.draft = none
 			app.visual.selection = VisualSelection{}
 			app.review.selected_id = id
@@ -156,7 +166,7 @@ fn (window &DesktopWindow) store_review_draft(app &Desktop, draft ReviewDraft) !
 	if app.dirty() {
 		return error(tr(.review_save_first))
 	}
-	current := vmarkdown.read_markdown_file(app.path)!
+	current := read_desktop_document(app.path)!
 	range := draft.anchor.locate(current.text) or { return error(tr(.review_unlocated)) }
 	replacement := if draft.kind == .replacement {
 		draft.replacement_for(current.text, range)!

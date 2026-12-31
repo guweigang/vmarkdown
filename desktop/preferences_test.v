@@ -7,6 +7,11 @@ fn test_search_is_to_the_right_of_new_tab_without_overlapping_the_rail() {
 	window.new_tab()
 	theme := desktop_theme()
 	header := window.tab_header(1080, theme)
+	$if macos {
+		assert header.children.any(it.children.any(it.id == 'new-tab'))
+		assert !header.children.any(it.id == tabs_id)
+		return
+	}
 	button := header.children.filter(it.id == 'new-tab' || it.children.any(it.id == 'new-tab'))[0].frame
 	search := header.children.filter(it.id == 'workspace-search-open'
 		|| it.children.any(it.id == 'workspace-search-open'))[0].frame
@@ -41,25 +46,26 @@ fn test_right_sidebar_switches_content_independently_of_document_tabs() {
 	mut first := window.current()
 	theme := desktop_theme()
 	default_tabs := first.sidebar_config(250, theme)
-	assert default_tabs.items.map(it.id) == $if macos {['outline','review','styles','properties']} $else {['outline','review']}
-	assert default_tabs.state.selected == 'outline'
+	assert default_tabs.items.map(it.id) == $if macos {['outline','review','styles','properties','agent']} $else {['outline','review']}
+	assert default_tabs.state.selected == $if macos {'properties'} $else {'outline'}
+	first.sidebar_tab = .outline
 	assert first.sidebar(720, 250, 580, theme).children[0].children[0].id == outline_scroll_id
 	first.sidebar_tab = .review
 	assert first.sidebar_config(250, theme).state.selected == 'review'
 	assert first.sidebar(720, 250, 580, theme).children[0].children[0].id == 'review-save-first'
 	window.new_tab()
-	assert window.current().sidebar_config(250, theme).state.selected == 'outline'
+	assert window.current().sidebar_config(250, theme).state.selected == default_tabs.state.selected
 	assert first.sidebar_config(250, theme).state.selected == 'review'
 }
 
 fn test_sidebar_keeps_all_tabs_visible_at_minimum_width() {
 	app := Desktop{}
 	theme := desktop_theme()
-	for width in int(outline_min_width) .. 281 {
+	for width in int(outline_min_width) .. 481 {
 		config := app.sidebar_config(width, theme)
 		layout := ui.tab_bar_layout(config) or { panic(err) }
 		assert !layout.scrolls
-		assert config.items.map(it.accessibility_label) == $if macos {[tr(.outline),tr(.review_title),style_tab_title(),property_title()]} $else {[tr(.outline),tr(.review_title)]}
+		assert config.items.map(it.accessibility_label) == $if macos {[tr(.outline),tr(.review_title),style_tab_title(),property_title(),'AI']} $else {[tr(.outline),tr(.review_title)]}
 	}
 }
 
@@ -88,7 +94,7 @@ fn test_document_shortcuts_use_the_platform_modifier_and_enabled_menu_actions() 
 
 fn test_glass_tab_rail_surrounds_a_translucent_selected_pill_when_tabs_scroll() {
 	mut window := DesktopWindow{}
-	for _ in 0 .. 8 {
+	for _ in 0 .. 18 {
 		window.new_tab()
 	}
 	theme := desktop_theme()

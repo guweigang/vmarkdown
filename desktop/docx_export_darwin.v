@@ -13,14 +13,15 @@ fn (window &DesktopWindow) export_word_copy(app &Desktop) ! {
 		if !isnil(raw) { settings = unsafe { cstring_to_vstring(raw) } }
 	}
 	mut w := WordDocument{ path: app.path, zh: zh, settings: settings, allow_orphans: app.allow_orphans, title: app.title() }
-	doc := w.render(app.source)!
-	if app.review.entries.len > 0 || app.review.tracking {
-		w.warn(if zh {
-			'只导出原稿正文，不含待处理修订与批注'
-		} else {
-			'Only source text is included, without pending revisions or comments'
-		})
+	entries := app.review.entries.filter(it.kind == .comment || (it.kind == .replacement && it.state == .pending))
+	review := if entries.len > 0 {word_review_choice(entries,zh) or {return}} else {false}
+	mut source := app.source
+	if projection := app.review.projection {
+		if projection.source != source {return word_anchor_error()}
+		source = app.original.text
 	}
+	clean := w.render(source)!
+	doc := if review {w.reviewed(clean,source,entries)!} else {clean}
 	title := if zh { '导出 Word 文档' } else { 'Export Word Document' }
 	mut info := if zh {
 		'生成可编辑的 .docx 副本，Markdown 原稿保持不变。直接导出按打印版预填页码，可能与 Word 分页不同。在 Word 增删正文后，请全选并更新所有域，单独更新目录不会刷新正文页码引用。自定义样式和宏不随副本导出。'
@@ -28,8 +29,11 @@ fn (window &DesktopWindow) export_word_copy(app &Desktop) ! {
 		'Create an editable .docx copy. Direct export uses print page numbers, which can differ in Word. After edits, select all and update fields to refresh both contents and references. Custom styles and macros are omitted.'
 	}
 	if w.warnings.len > 0 { info += '\n\n• ' + w.warnings.join('\n• ') }
-	needs_pages := doc.blocks.any(it.kind == .directory) || app.source.contains(page_link)
-	check := word_export_choice(title, info, needs_pages, zh) or { return }
+	needs_pages := doc.blocks.any(it.kind == .directory) || source.contains(page_link)
+	mut check := false
+	if !review {
+		check = word_export_choice(title, info, needs_pages, zh) or {return}
+	} else if w.warnings.len > 0 && !confirm_destructive(title,info,if zh {'继续导出…'} else {'Continue…'}) {return}
 	name := if app.path != '' {
 		app.title().trim_string_right(os.file_ext(app.path))
 	} else {
@@ -37,19 +41,26 @@ fn (window &DesktopWindow) export_word_copy(app &Desktop) ! {
 	}
 	paths := ui.save_file_dialog(
 		title:    title
-		filename: name + '.docx'
+		filename: name + if review {if zh {'-审阅.docx'} else {'-review.docx'}} else {'.docx'}
 		filters:  [ui.FileDialogFilter{ name: 'Word', extensions: ['docx'] }]
 	)
 	path := paths[0] or { return }
+	token := if app.path != '' {rand.uuid_v4()} else {''}
+	resources := voffice.Resources{...w.resources(),return_id:token}
 	data := if check {
-		word_calibrated(doc, w.resources(), zh) or {
-			word_fallback(doc, w.resources(), title, err.msg(), zh, confirm_destructive)!
+		word_calibrated(doc, resources, zh) or {
+			word_fallback(doc, resources, title, err.msg(), zh, confirm_destructive)!
 		}
 	} else {
-		voffice.export_docx(doc, w.resources())!
+		voffice.export_docx(doc, resources)!
 	}
 	if data.len == 0 { return }
 	save_word_copy(path, data, window.documents.map(it.path))!
+	if token != '' {
+		save_return_base(app.path, source, path, token, if review {entries} else {[]ReviewEntry{}}, zh) or {
+			ui.alert(title, if zh {'Word 文件已导出，但未能保存本机比较基准。'} else {'Exported without a local comparison baseline.'})
+		}
+	}
 }
 
 fn save_word_copy(path string, data []u8, originals []string) ! {

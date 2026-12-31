@@ -19,10 +19,7 @@ fn project_block_citations(source string) (string, []vmarkdown.SourceSpan) {
 	if !lower.contains('<cite') || !lower.contains('</cite') {
 		return source, []vmarkdown.SourceSpan{}
 	}
-	ast := vmarkdown.parse_with_options(source, vmarkdown.ParseOptions{
-		...desktop_parse_options
-		no_html_spans: false
-	}) or { return source, []vmarkdown.SourceSpan{} }
+	ast := MarkdownHost{}.citation_tokens(source) or { return source, []vmarkdown.SourceSpan{} }
 	raw_blocks := preview_html_fragments(source).filter(it.block)
 	mut fences := []CitationFence{}
 	mut citations := []vmarkdown.SourceSpan{}

@@ -218,9 +218,8 @@ fn refresh_workspace_index_chrome() {
 		ui.refresh_element('semantic-empty-activity', window.empty_index_activity(ui.rect(left,
 			bounds.height - 42, window.workspace_width(bounds.width), 31), theme))
 	} else {
-		frame := app.content_frame(bounds)
-		y := math.max(header_height + 72.0, bounds.height - footer_height)
-		ui.refresh_element('document-footer', app.footer(frame.x, y, frame.width, theme))
+		y := math.max(document_top() + 72.0, bounds.height - footer_height)
+		ui.refresh_element('document-footer', app.footer(0, y, bounds.width, theme))
 	}
 	if window.search.visible && window.search.semantic {
 		ui.refresh_element('workspace-search-status', window.search.workspace_search_status(

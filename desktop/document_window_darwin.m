@@ -6,6 +6,9 @@
 #include <stdio.h>
 #import "window_observers_darwin.h"
 #import "studio_window_darwin.h"
+#ifdef MDX_SCI
+#include "scintilla/Bridge.h"
+#endif
 #include <stdbool.h>
 #import "macro_authoring_darwin.h"
 #import "review_batch_darwin.h"
@@ -51,19 +54,287 @@ static NSApplicationTerminateReply vmd_application_should_terminate(id delegate,
     return NSTerminateNow;
 }
 
-static void vmd_configure_document_window(void *object, double minWidth, double minHeight, void *confirmClose) {
+// AppKit can restore the destination display's previous document size
+// after a title-bar drag. Wait for mouse-up so native tiling has priority.
+static void vmd_finish_screen_move(NSWindow *window, NSScreen *origin, NSSize size) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (!window.visible || window.inLiveResize || (window.styleMask & NSWindowStyleMaskFullScreen)) return;
+        if (NSEvent.pressedMouseButtons & 1) {
+            vmd_finish_screen_move(window, origin, size);
+            return;
+        }
+        NSScreen *screen = window.screen;
+        NSRect frame = window.frame;
+        if (!screen || screen == origin || NSEqualSizes(frame.size, size) || window.zoomed) return;
+        NSRect work = screen.visibleFrame;
+        NSRect restored = NSMakeRect(NSMinX(frame), NSMaxY(frame) - size.height, size.width, size.height);
+        if (NSContainsRect(NSInsetRect(work, 8, 8), frame) && NSContainsRect(work, restored)) {
+            [window setFrame:restored display:YES];
+        }
+    });
+}
+
+static double vmd_document_toolbar_inset(void *object) {
+    return object ? vmd_window_observers((NSWindow *)object)->titlebarInset : 0;
+}
+
+static bool vmd_document_full_screen(void *object) {
+    NSWindow *window = object;
+    return (window.styleMask & NSWindowStyleMaskFullScreen) && !vmd_window_observers(window)->exitingFullScreen;
+}
+
+// Animate a single live document instead of crossfading two snapshots with
+// different toolbar origins. AppKit still owns Spaces and transition timing.
+static NSArray *vmd_transition_windows(id delegate, SEL cmd, NSWindow *window) {
+    if (![window.toolbar.identifier isEqualToString:@"MarkDocX.Document"]) return nil;
+    VMDWindowObservers *state = vmd_window_observers(window);
+    if (cmd == @selector(customWindowsToEnterFullScreenForWindow:)) {
+        state->windowedFrame = window.frame;
+        // Sample before AppKit moves the window into its dedicated Space.
+        state->backgroundEntry = !NSApp.active || !window.isKeyWindow;
+    } else if (NSIsEmptyRect(state->windowedFrame)) return nil;
+    return @[window];
+}
+
+static void vmd_animate_document(id delegate, SEL cmd, NSWindow *window, NSTimeInterval duration) {
+    BOOL entering = cmd == @selector(window:startCustomAnimationToEnterFullScreenWithDuration:);
+    VMDWindowObservers *state = vmd_window_observers(window);
+    [state cancelFrameUpdates];
+    state->animatingFullScreen = YES;
+    NSRect target = state->windowedFrame;
+    NSScreen *screen = window.screen ?: NSScreen.mainScreen;
+    BOOL animate = duration > 0 && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    if (entering) {
+        animate = animate && !state->backgroundEntry && NSApp.active;
+        target = screen.frame;
+        target.size.height -= screen.safeAreaInsets.top;
+        window.styleMask |= NSWindowStyleMaskFullScreen;
+        window.toolbar.visible = NO;
+        // An inactive Space can already be clipped to its final bounds.
+        // Never put the old, smaller frame back into that Space.
+        if (animate) [window setFrame:state->windowedFrame display:NO];
+    } else {
+        state->titlebarInset = 0;
+        window.styleMask &= ~NSWindowStyleMaskFullScreen;
+        window.toolbar.visible = YES;
+    }
+    state->transitionWindow = window;
+    state->transitionStart = window.frame;
+    state->transitionTarget = target;
+    if (!animate ||
+        (!entering && !window.isOnActiveSpace && !window.isKeyWindow)) {
+        [state showTransitionProgress:1];
+        return;
+    }
+    // Leave time for AppKit to restore the window before the Space completes.
+    state->transitionDuration = duration - MIN(duration * 0.15, 0.060);
+    state->transitionTime = CACurrentMediaTime();
+    // During entry the window can briefly lose its display link while
+    // migrating between Spaces. Drive it from the destination screen.
+    state->transitionLink = entering
+        ? [screen displayLinkWithTarget:state selector:@selector(advanceTransition:)]
+        : [window displayLinkWithTarget:state selector:@selector(advanceTransition:)];
+    [state->transitionLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    // Window display links can pause when the user changes Spaces. Complete
+    // the pending frame independently, before the system ends its animation.
+    state->transitionDeadline = [NSTimer timerWithTimeInterval:state->transitionDuration
+        repeats:NO block:^(NSTimer *timer) {
+            if (state->transitionDeadline == timer) [state showTransitionProgress:1];
+        }];
+    [NSRunLoop.mainRunLoop addTimer:state->transitionDeadline forMode:NSRunLoopCommonModes];
+}
+
+// During a Space transition the mounted editor remains live. Only resize
+// its viewport and pin the inspectors. Reflow the document at the endpoint.
+static bool vmd_preview_resize(void *object, double footerHeight, double pageMargin) {
+    NSWindow *window = object;
+    if (!window || !vmd_window_observers(window)->animatingFullScreen) return false;
+    NSView *root = window.contentView;
+    NSSize size = root.bounds.size;
+    VMDWindowObservers *state = vmd_window_observers(window);
+    CGFloat right = size.width;
+    NSScrollView *scroll = nil;
+    for (NSView *view in root.subviews) {
+        if ([view.identifier isEqualToString:@"document:component:scroll"] &&
+            [view isKindOfClass:NSScrollView.class]) {
+            scroll = (NSScrollView *)view;
+            break;
+        }
+    }
+    if (!scroll) return false;
+    for (NSView *view in root.subviews) {
+        NSRect frame = view.frame;
+        if ([view.identifier isEqualToString:@"right-sidebar"]) {
+            right = frame.origin.x = size.width - frame.size.width;
+        } else if (![view.identifier isEqualToString:@"document-navigation"]) {
+            continue;
+        }
+        frame.size.height = MAX(1, size.height - footerHeight - frame.origin.y);
+        view.frame = frame;
+    }
+    NSRect frame = scroll.frame;
+    if (!state->initialViewportWidth) {
+        state->initialViewportWidth = frame.size.width;
+        CALayer *clip = scroll.contentView.layer;
+        if (pageMargin >= 0 && clip && CATransform3DIsIdentity(clip.sublayerTransform))
+            state->pageLayer = [clip retain];
+    }
+    frame.size.width = MAX(1, right - frame.origin.x);
+    frame.size.height = MAX(1, size.height - footerHeight - frame.origin.y);
+    scroll.frame = frame;
+    // Translate the mounted paper without changing the editor scroll offset.
+    if (state->pageLayer) {
+        CGFloat dx = MAX(-pageMargin, round((frame.size.width - state->initialViewportWidth) / 2));
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        state->pageLayer.sublayerTransform = CATransform3DMakeTranslation(dx, 0, 0);
+        [CATransaction commit];
+    }
+    return true;
+}
+
+static void vmd_failed_transition(id delegate, SEL cmd, NSWindow *window) {
+    if (![window.toolbar.identifier isEqualToString:@"MarkDocX.Document"]) return;
+    VMDWindowObservers *state = vmd_window_observers(window);
+    [state finishTransition];
+    window.toolbar.visible = !(window.styleMask & NSWindowStyleMaskFullScreen);
+    if (state->refreshAfterTransition) state->refreshAfterTransition();
+}
+
+// AppKit can skip the custom exit on an inactive Space and leave a
+// window-sized-to-screen behind. Only repair that specific stale geometry;
+// never move a window back across displays or undo a user's resize.
+static void vmd_restore_inactive_exit(NSWindow *window, NSRect original) {
+    if (NSIsEmptyRect(original) || window.inLiveResize || window.miniaturized ||
+        (window.styleMask & NSWindowStyleMaskFullScreen) || (NSEvent.pressedMouseButtons & 1)) return;
+    NSScreen *screen = window.screen;
+    if (!screen || !NSContainsRect(screen.frame, original)) return;
+    NSRect frame = window.frame;
+    if (NSEqualRects(frame, original) || fabs(NSWidth(frame) - NSWidth(screen.frame)) > 1 ||
+        NSHeight(frame) < NSHeight(screen.visibleFrame) - 1) return;
+    [window setFrame:original display:YES];
+}
+
+static void vmd_configure_document_window(void *object, double minWidth, double minHeight, double headerHeight,
+                                          void *confirmClose, void (*refreshChrome)(void)) {
     NSWindow *window = object;
     if (!window) {
         return;
     }
+    vmd_window_observers(window)->refreshAfterTransition = refreshChrome;
+    // Keep a single system corner mask. Match the backing to the opaque
+    // header and footer even while AppKit is resizing the full-size view.
+    window.backgroundColor = [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
+        NSAppearanceName match = [appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+        if ([match isEqualToString:NSAppearanceNameDarkAqua])
+            return [NSColor colorWithSRGBRed:32/255.0 green:33/255.0 blue:36/255.0 alpha:1];
+        return [NSColor colorWithSRGBRed:253/255.0 green:253/255.0 blue:253/255.0 alpha:1];
+    }];
+    window.titleVisibility = NSWindowTitleHidden;
+    window.titlebarAppearsTransparent = YES;
+    window.styleMask |= NSWindowStyleMaskFullSizeContentView;
+    // Let AppKit lay out and hit-test its standard window controls on the
+    // unified toolbar baseline. Document actions live in the full-size view.
+    NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:@"MarkDocX.Document"];
+    toolbar.displayMode = NSToolbarDisplayModeIconOnly;
+    toolbar.allowsUserCustomization = NO;
+    window.toolbarStyle = NSWindowToolbarStyleUnified;
+    window.toolbar = toolbar;
+    [toolbar release];
+    // The empty native toolbar only aligns the windowed traffic lights.
+    // In full screen AppKit moves it to an opaque overlay above our controls.
+    vmd_add_window_notification(window, NSWindowDidResignKeyNotification, ^(NSNotification *note) {
+        VMDWindowObservers *state = vmd_window_observers(note.object);
+        if (state->transitionLink && !state->exitingFullScreen) {
+            [state showTransitionProgress:1];
+        }
+    });
+    // Reserve the lights' space before AppKit restores the title bar.
+    vmd_add_window_notification(window, NSWindowWillExitFullScreenNotification, ^(NSNotification *note) {
+        VMDWindowObservers *state = vmd_window_observers(note.object);
+        state->exitingFullScreen = YES;
+        state->titlebarInset = 0;
+        refreshChrome();
+    });
+    vmd_add_window_notification(window, NSWindowDidEnterFullScreenNotification, ^(NSNotification *note) {
+        NSWindow *document = note.object;
+        VMDWindowObservers *state = vmd_window_observers(document);
+        if (state->transitionLink) [state showTransitionProgress:1];
+        [state finishTransition];
+        [state->titlebarTimer invalidate];
+        // AppKit animates the controls in a separate window without resizing
+        // the document. Sample only in full screen, outside menu tracking.
+        __block NSWindow *target = document;
+        state->titlebarTimer = [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {
+            if (state->exitingFullScreen || !target.isOnActiveSpace || !(target.occlusionState & NSWindowOcclusionStateVisible)) return;
+            NSButton *close = [target standardWindowButton:NSWindowCloseButton];
+            NSWindow *overlay = close.window;
+            CGFloat top = NSMaxY(target.frame);
+            CGFloat inset = 0;
+            if (overlay && overlay != target && overlay.visible && !close.isHiddenOrHasHiddenAncestor) {
+                NSRect light = [overlay convertRectToScreen:[close convertRect:close.bounds toView:nil]];
+                if (NSMinY(light) < top) {
+                    CGFloat gap = NSMaxY(target.screen.frame) - top;
+                    inset = ceil(NSHeight(overlay.frame) + MAX(0, NSApp.mainMenu.menuBarHeight - gap));
+                }
+            }
+            // Don't move the button out from under a pointer coming down
+            // from the menu bar as the system controls retract.
+            NSPoint mouse = NSEvent.mouseLocation;
+            if (!inset && state->titlebarInset && target.isKeyWindow &&
+                NSPointInRect(mouse, target.screen.frame) && mouse.y >= top - state->titlebarInset - headerHeight) return;
+            if (state->titlebarInset != inset) {
+                state->titlebarInset = inset;
+                refreshChrome();
+            }
+        }];
+        refreshChrome();
+    });
+    vmd_add_window_notification(window, NSWindowDidExitFullScreenNotification, ^(NSNotification *note) {
+        NSWindow *document = note.object;
+        VMDWindowObservers *state = vmd_window_observers(document);
+        if (state->transitionLink) [state showTransitionProgress:1];
+        [state finishTransition];
+        [state->titlebarTimer invalidate];
+        state->titlebarTimer = nil;
+        state->titlebarInset = 0;
+        document.toolbar.visible = YES;
+        if (!document.isKeyWindow || !document.isOnActiveSpace || !NSApp.active) {
+            NSRect original = state->windowedFrame;
+            vmd_restore_inactive_exit(document, original);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (document.visible && !state->animatingFullScreen &&
+                    NSEqualRects(original, state->windowedFrame)) {
+                    vmd_restore_inactive_exit(document, original);
+                }
+            });
+        }
+        refreshChrome();
+    });
+    window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
     window.contentMinSize = NSMakeSize(minWidth, minHeight);
     [window setFrameUsingName:@"VMDDocumentWindow"];
     [window setFrameAutosaveName:@"VMDDocumentWindow"];
+    vmd_add_window_notification(window, NSWindowWillMoveNotification, ^(NSNotification *note) {
+        NSWindow *document = note.object;
+        if (NSEvent.pressedMouseButtons & 1) {
+            vmd_finish_screen_move(document, document.screen, document.frame.size);
+        }
+    });
     VMDConfirmClose = (VMDConfirmWindowClose)confirmClose;
 
     // Keep the vlang/ui delegate so its existing resizing and launch callbacks
     // continue to run. Supply the optional close hooks the app owns.
     id windowDelegate = window.delegate;
+    if (windowDelegate) {
+        Class cls = object_getClass(windowDelegate);
+        class_addMethod(cls, @selector(windowDidFailToEnterFullScreen:), (IMP)vmd_failed_transition, "v@:@");
+        class_addMethod(cls, @selector(windowDidFailToExitFullScreen:), (IMP)vmd_failed_transition, "v@:@");
+        class_addMethod(cls, @selector(customWindowsToEnterFullScreenForWindow:), (IMP)vmd_transition_windows, "@@:@");
+        class_addMethod(cls, @selector(customWindowsToExitFullScreenForWindow:), (IMP)vmd_transition_windows, "@@:@");
+        class_addMethod(cls, @selector(window:startCustomAnimationToEnterFullScreenWithDuration:), (IMP)vmd_animate_document, "v@:@d");
+        class_addMethod(cls, @selector(window:startCustomAnimationToExitFullScreenWithDuration:), (IMP)vmd_animate_document, "v@:@d");
+    }
     if (windowDelegate && class_addMethod(object_getClass(windowDelegate), @selector(windowShouldClose:),
                                          (IMP)vmd_window_should_close, @encode(BOOL)[0] == 'B' ? "B@:@" : "c@:@")) {
         window.delegate = nil;
@@ -91,6 +362,9 @@ static NSUndoManager *vmd_text_history(NSResponder *responder) {
 }
 
 static bool vmd_run_text_history(NSResponder *responder, bool redo) {
+#ifdef MDX_SCI
+    if (mdx_focused()) return mdx_history(redo,true);
+#endif
     NSUndoManager *history = vmd_text_history(responder);
     if (redo ? history.canRedo : history.canUndo) {
         if (redo) {
@@ -142,6 +416,9 @@ static bool vmd_run_text_history(NSResponder *responder, bool redo) {
         id target = [NSApp targetForAction:item.action to:nil from:item];
         return [target respondsToSelector:@selector(validateMenuItem:)] ? [target validateMenuItem:item] : target != nil;
     }
+#ifdef MDX_SCI
+    if (mdx_focused()) return mdx_history(item.action == @selector(redo:),false);
+#endif
     int state = VMDGetEditHistoryState ? VMDGetEditHistoryState(item.action == @selector(redo:)) : -1;
     if (state >= 0) {
         return state == 1;
@@ -233,45 +510,37 @@ typedef bool (*VMDPreviewHistory)(bool);
 static VMDPreviewHistory VMDRunPreviewHistory;
 static VMDPreviewHistory VMDCanRunPreviewHistory;
 
-static void vmd_preview_undo(id view, SEL selector, id sender) {
-    VMDRunPreviewHistory(selector == @selector(redo:));
-}
-
-static BOOL vmd_validate_preview_menu_item(id view, SEL selector, NSMenuItem *item) {
-    if (item.action == @selector(undo:) || item.action == @selector(redo:)) {
-        return VMDCanRunPreviewHistory(item.action == @selector(redo:));
-    }
+// AppKit observes the scroll view for unified titlebar separators. Replacing
+// its runtime class after registration invalidates KVO on resize and removal.
+// Keep the focus target in the document responder chain without touching isa.
+@interface VMDPreviewFocus : NSView
+@end
+@implementation VMDPreviewFocus
+- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return NO; }
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (void)undo:(id)sender { if (VMDRunPreviewHistory) VMDRunPreviewHistory(false); }
+- (void)redo:(id)sender { if (VMDRunPreviewHistory) VMDRunPreviewHistory(true); }
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(undo:) || item.action == @selector(redo:))
+        return VMDCanRunPreviewHistory && VMDCanRunPreviewHistory(item.action == @selector(redo:));
     return YES;
 }
-
-static BOOL vmd_preview_focusable(id view, SEL selector) {
-    return YES;
-}
+@end
 
 static void vmd_focus_document_preview(void *object) {
     NSScrollView *scroll = object;
-    if (![scroll isKindOfClass:objc_getClass("VMDPreviewScrollView")]) {
-        Class reader = objc_getClass("VMDPreviewScrollView");
-        if (reader == Nil) {
-            Class base = object_getClass(scroll);
-            reader = objc_allocateClassPair(base, "VMDPreviewScrollView", 0);
-            if (reader == Nil) {
-                return;
-            }
-            for (NSString *name in @[@"acceptsFirstResponder", @"becomeFirstResponder"]) {
-                SEL selector = NSSelectorFromString(name);
-                class_addMethod(reader, selector, (IMP)vmd_preview_focusable,
-                    method_getTypeEncoding(class_getInstanceMethod(base, selector)));
-            }
-            class_addMethod(reader, @selector(undo:), (IMP)vmd_preview_undo, "v@:@");
-            class_addMethod(reader, @selector(redo:), (IMP)vmd_preview_undo, "v@:@");
-            class_addMethod(reader, @selector(validateMenuItem:), (IMP)vmd_validate_preview_menu_item,
-                @encode(BOOL)[0] == 'B' ? "B@:@" : "c@:@");
-            objc_registerClassPair(reader);
-        }
-        object_setClass(scroll, reader);
+    if (!scroll.window) return;
+    VMDPreviewFocus *focus = nil;
+    for (NSView *view in scroll.subviews) {
+        if ([view isKindOfClass:VMDPreviewFocus.class]) { focus = (VMDPreviewFocus *)view; break; }
     }
-    [scroll.window makeFirstResponder:scroll];
+    if (!focus) {
+        focus = [[[VMDPreviewFocus alloc] initWithFrame:NSZeroRect] autorelease];
+        [focus setAccessibilityElement:NO];
+        [scroll addSubview:focus];
+    }
+    [scroll.window makeFirstResponder:focus];
 }
 
 typedef bool (*VMDMoveBetweenBlocks)(int, bool);
@@ -303,8 +572,8 @@ static void vmd_observe_document_keys(void *object, void *handler, void *reviewH
         NSString *keys = event.charactersIgnoringModifiers;
         unichar key = keys.length == 1 ? [keys characterAtIndex:0] : 0;
         NSResponder *responder = window.firstResponder;
-        BOOL composing = [responder isKindOfClass:[NSTextView class]]
-            && [(NSTextView *)responder hasMarkedText];
+        BOOL composing = [responder respondsToSelector:@selector(hasMarkedText)]
+            && [(id<NSTextInputClient>)responder hasMarkedText];
         bool shift = (event.modifierFlags & NSEventModifierFlagShift) != 0;
         NSEventModifierFlags held = event.modifierFlags & modifiers;
         if (held) {
@@ -370,6 +639,36 @@ static void vmd_observe_document_keys(void *object, void *handler, void *reviewH
 
 @implementation VMDGlassBackdrop {
     CAGradientLayer *_highlight;
+    CALayer *_rim;
+}
+
+// Keep the outline inside the clip and above the native glass highlight.
+// A half-point black edge disappears on light glass at 1x.
+- (void)updateRim {
+    if (!_rim) return;
+    BOOL dark = [[self.effectiveAppearance bestMatchFromAppearancesWithNames:
+        @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _rim.borderColor = [NSColor colorWithWhite:dark ? 1 : 0 alpha:dark ? 0.11 : 0.14].CGColor;
+    [CATransaction commit];
+}
+
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    [self updateRim];
+}
+
+- (void)installToolbarRim {
+    _rim = [CALayer layer];
+    _rim.frame = self.bounds;
+    _rim.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+    _rim.cornerRadius = NSHeight(self.bounds) / 2;
+    _rim.cornerCurve = kCACornerCurveCircular;
+    _rim.zPosition = 2;
+    _rim.borderWidth = 1;
+    [self.layer addSublayer:_rim];
+    [self updateRim];
 }
 
 - (NSView *)hitTest:(NSPoint)point {
@@ -528,8 +827,18 @@ static void vmd_install_glass_material(NSView *host, CGFloat radius, BOOL select
         effect = frost;
     }
     effect.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    // Trim the native outer rim consistently for circles and grouped capsules.
+    BOOL toolbar = [host.superview.identifier isEqualToString:@"document-header"] &&
+        [host.identifier hasPrefix:@"toolbar-glass-"];
+    if (toolbar) {
+        backdrop.wantsLayer = YES;
+        backdrop.layer.cornerCurve = kCACornerCurveCircular;
+        backdrop.layer.cornerRadius = radius;
+        backdrop.layer.masksToBounds = YES;
+    }
     [backdrop addSubview:effect];
     [host addSubview:backdrop positioned:NSWindowBelow relativeTo:nil];
+    if (toolbar) [backdrop installToolbarRim];
     if (selectionMenu) {
         vmd_observe_selection_hover(host.window);
         [(VMDSelectionGlass *)backdrop updateHoverAtWindowPoint:host.window.mouseLocationOutsideOfEventStream];
@@ -673,6 +982,54 @@ static void vmd_observe_table_pointer(void *object, void *handler) {
     });
 }
 
+// AppKit re-shows an overlay scroller as soon as a wheel gesture starts.
+// Keep the axis available to NSScrollView without placing a thumb over tabs.
+@interface VMDTabScroller : NSScroller
+- (void)updateEdges:(NSNotification *)note;
+@end
+@implementation VMDTabScroller
+// Mask the strip, never the underlying glass or the event targets. Limit each
+// fade to the clipped tab so a fully visible neighbour stays readable.
+- (void)updateEdges:(NSNotification *)note {
+    NSClipView *clip = note.object;
+    NSScrollView *scroll = clip.enclosingScrollView;
+    if (!scroll || scroll.horizontalScroller != self) return;
+    NSRect viewport = clip.bounds;
+    CGFloat width = NSWidth(viewport);
+    if (width <= 0) return;
+    CGFloat left = 0, right = 0;
+    for (NSView *tab in [(NSView *)clip.documentView subviews]) {
+        if (![tab.identifier hasPrefix:@"documents:component:tab:"]) continue;
+        NSRect frame = [tab convertRect:tab.bounds toView:clip];
+        CGFloat visible = NSWidth(NSIntersectionRect(frame, viewport));
+        if (visible <= 0) continue;
+        if (NSMinX(frame) < NSMinX(viewport) - 0.5) left = MIN(32, visible);
+        if (NSMaxX(frame) > NSMaxX(viewport) + 0.5) right = MIN(32, visible);
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (left == 0 && right == 0) {
+        scroll.layer.mask = nil;
+    } else {
+        CAGradientLayer *fade = (CAGradientLayer *)scroll.layer.mask;
+        if (!fade) {
+            fade = [CAGradientLayer layer];
+            fade.startPoint = CGPointMake(0, 0.5);
+            fade.endPoint = CGPointMake(1, 0.5);
+            scroll.layer.mask = fade;
+        }
+        fade.frame = scroll.bounds;
+        id solid = (id)NSColor.blackColor.CGColor, clear = (id)NSColor.clearColor.CGColor;
+        fade.colors = @[left ? clear : solid, solid, solid, right ? clear : solid];
+        fade.locations = @[@0, @(left / width), @(1 - right / width), @1];
+    }
+    [CATransaction commit];
+}
++ (BOOL)isCompatibleWithOverlayScrollers { return YES; }
+- (void)setHidden:(BOOL)hidden { [super setHidden:YES]; }
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+@end
+
 static void vmd_update_toolbar_glass(void *object) {
     NSWindow *window = object;
     vmd_update_review_glass(window);
@@ -714,7 +1071,30 @@ static void vmd_update_toolbar_glass(void *object) {
             continue;
         }
         for (NSView *host in bar.subviews) {
-            if ([host.identifier isEqualToString:@"review:track"]) {
+            if ([host.identifier isEqualToString:@"documents"]) {
+                // Keep the horizontal axis enabled for wheel events and tab reveal.
+                // Only hide the overlay, which otherwise covers the labels and close buttons.
+                for (NSView *strip in host.subviews) {
+                    if (![strip.identifier isEqualToString:@"documents:component:scroll"] ||
+                        ![strip isKindOfClass:NSScrollView.class]) continue;
+                    NSScrollView *scroll = (NSScrollView *)strip;
+                    if (scroll.hasHorizontalScroller &&
+                        ![scroll.horizontalScroller isKindOfClass:VMDTabScroller.class]) {
+                        VMDTabScroller *scroller = [[VMDTabScroller alloc] initWithFrame:scroll.horizontalScroller.frame];
+                        scroller.hidden = YES;
+                        scroll.horizontalScroller = scroller;
+                        scroll.wantsLayer = YES;
+                        scroll.contentView.postsBoundsChangedNotifications = YES;
+                        [NSNotificationCenter.defaultCenter addObserver:scroller selector:@selector(updateEdges:)
+                            name:NSViewBoundsDidChangeNotification object:scroll.contentView];
+                        [scroller release];
+                    }
+                    if ([scroll.horizontalScroller isKindOfClass:VMDTabScroller.class]) {
+                        [(VMDTabScroller *)scroll.horizontalScroller updateEdges:
+                            [NSNotification notificationWithName:NSViewBoundsDidChangeNotification object:scroll.contentView]];
+                    }
+                }
+            } else if ([host.identifier isEqualToString:@"review:track"]) {
                 [host setAccessibilityElement:YES];
             } else if ([bar.identifier isEqualToString:@"workspace-search"] &&
                        [host.identifier isEqualToString:@"workspace-search-material"]) {

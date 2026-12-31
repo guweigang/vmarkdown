@@ -71,7 +71,7 @@ fn directory_entries(path string, required ...string) ![]ui.TreeViewNode {
 				folders << node
 			}
 		} else if os.is_file(child) {
-			editable := vmarkdown.is_markdown_file_path(name)
+			editable := vmarkdown.is_markdown_file_path(name) || native_path(name)
 			node := ui.TreeViewNode{
 				id:      child
 				text:    name
@@ -135,7 +135,7 @@ fn (pane &DirectoryPane) relative_file(path string) ?string {
 
 fn (mut pane DirectoryPane) follow_file(path string) {
 	if !pane.workspace && path != '' && pane.relative_file(path) == none {
-		first := pane.root == ''
+		first := $if macos { false } $else { pane.root == '' }
 		pane.set_root(os.dir(path)) or {
 			pane.select_file(path)
 			return
@@ -273,7 +273,7 @@ fn (pane &DirectoryPane) panel(width f64, height f64, theme ui.ComponentTheme) u
 			err.msg())
 	}
 	contents << directory_tree_style(tree, desktop_is_dark())
-	return ui.view('directory-panel', ui.rect(0, header_height, width, height),
+	return ui.view('directory-panel', ui.rect(0, document_top(), width, height),
 		ui.BoxStyle{ bg: theme.muted, border_right: 1, border_color: theme.border }, contents)
 }
 
@@ -398,7 +398,7 @@ fn (mut window DesktopWindow) reveal_directory_selection() {
 	if width <= 0 {
 		return
 	}
-	config := window.directory.tree_config(width, bounds.height - header_height, desktop_theme())
+	config := window.directory.tree_config(width, window.current().panel_height(bounds.height), desktop_theme())
 	offset := ui.tree_view_reveal_offset(config, window.directory.file_location(window.current())) or { window.directory.offset }
 	if offset != window.directory.offset {
 		window.directory.offset = offset
@@ -462,6 +462,7 @@ fn (mut window DesktopWindow) show_directory(path string) ! {
 	before := app.document_width(window.workspace_width(width))
 	previous_root := window.directory.root
 	window.directory.open(path)!
+	app.navigation=.none
 	if previous_root != window.directory.root {
 		window.search.cancel_index_sync()
 	}
@@ -479,6 +480,7 @@ fn (window &DesktopWindow) can_show_file_in_tree(app &Desktop) bool {
 }
 
 fn (mut window DesktopWindow) show_file_in_tree() {
+	$if macos {if window.current().navigation!=.none {window.navigate(.none)}}
 	path := window.directory.file_location(window.current())
 	if path == '' {
 		return
@@ -531,7 +533,7 @@ fn (mut window DesktopWindow) handle_directory_action(action string) bool {
 	if width == 0 || !action.contains(directory_tree_id + ':component:') {
 		return false
 	}
-	config := window.directory.tree_config(width, bounds.height - header_height, desktop_theme())
+	config := window.directory.tree_config(width, window.current().panel_height(bounds.height), desktop_theme())
 	step := ui.tree_view_update(config, action, ui.ListModifiers{}) or { return true }
 	window.directory.apply(step) or {
 		ui.alert(tr(.directory_failed), err.msg())

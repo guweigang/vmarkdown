@@ -307,7 +307,8 @@
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(pageChanged:) name:PDFViewPageChangedNotification object:preview];
     NSArray *tools = @[@"‹",@"›",@"−",@"+",zh ? @"适合窗口" : @"Fit"];
     NSArray *labels = zh ? @[@"上一页",@"下一页",@"缩小",@"放大",@"适合窗口"] : @[@"Previous page",@"Next page",@"Zoom out",@"Zoom in",@"Fit"];
-    int positions[] = {12,138,204,246,292};
+    // Keep a six-point gutter between the three independent zoom controls.
+    int positions[] = {12,138,196,244,292};
     for (int i=0;i<5;i++) {
         NSButton *b = [self button:tools[i] action:@selector(navigate:) in:root x:positions[i] y:614 width:i==4 ? 96 : 42];
         b.tag=i; b.toolTip=labels[i]; [b setAccessibilityLabel:labels[i]];
@@ -408,6 +409,11 @@ static const char *vmd_show_paper(void *snapshot,void *engine,void *change,const
 
 // Use the same dictionary as the print panel, including fields the editor
 // does not change (custom margins, presets and page numbering).
+static void vmd_store_sheet_preferences(const char *key, const char *raw) {
+    if (!key || !*key) return;
+    NSDictionary *settings = [NSJSONSerialization JSONObjectWithData:[@(raw) dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    if ([settings isKindOfClass:NSDictionary.class]) [NSUserDefaults.standardUserDefaults setObject:settings forKey:@(key)];
+}
 static const char *vmd_main_paper(const char *key,const char *raw,int field,bool zh) {
     NSString *name = @(key);
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;

@@ -51,7 +51,7 @@ fn (window &DesktopWindow) visual_edit_chrome(app &Desktop) VisualEditChrome {
 		dirty:    app.dirty()
 		status:   app.footer_status()
 		selected: app.selected
-		headings: if app.sidebar_visible && app.sidebar_tab == .outline { app.headings() } else { []OutlineHeading{} }
+		headings: if app.navigation == .outline { app.headings() } else { []OutlineHeading{} }
 	}
 }
 
@@ -80,7 +80,7 @@ fn (mut app Desktop) update_native_visual_edit(window &DesktopWindow, before str
 			paragraph_layout: !native_caret && app.has_paragraph_controls()
 			header:  chrome.dirty != app.dirty()
 			footer:  chrome.status != app.footer_status() || chrome.dirty != app.dirty()
-			outline: app.sidebar_visible && app.sidebar_tab == .outline && (chrome.selected != app.selected
+			outline: app.navigation == .outline && (chrome.selected != app.selected
 				|| !same_outline_rows(chrome.headings, app.headings()))
 		})
 	} else {
@@ -204,18 +204,20 @@ fn flush_edit_chrome(_ voidptr) {
 		update_window_edited(app.dirty())
 	}
 	if changes.footer {
-		y := math.max(header_height + 72.0, bounds.height - footer_height)
-		ui.refresh_element('document-footer', app.footer(frame.x, y, frame.width, theme))
+		y := math.max(document_top() + 72.0, bounds.height - footer_height)
+		ui.refresh_element('document-footer', app.footer(0, y, bounds.width, theme))
 	}
 	if changes.paragraph_layout && app.ruler_visible() {
 		app.ruler_offset = app.horizontal_offset()
 		ui.refresh_element('layout-ruler', app.layout_ruler(frame, theme))
 	}
-	if app.sidebar_visible && ((changes.outline && app.sidebar_tab == .outline)
-		|| (changes.paragraph_layout && app.sidebar_tab == .properties)) {
+	if frame.x>0 && (app.navigation==.pages || (changes.outline && app.navigation==.outline)) {
+		ui.refresh_element('document-navigation',app.navigation_panel(frame.x,app.panel_height(bounds.height),theme))
+	}
+	if app.sidebar_visible && changes.paragraph_layout && app.sidebar_tab==.properties {
 		divider := frame.x + frame.width
 		ui.refresh_element('right-sidebar', app.sidebar(divider, bounds.width - divider,
-			bounds.height - header_height, theme))
+			app.panel_height(bounds.height), theme))
 	}
 	update_toolbar_glass(unsafe { nil })
 }

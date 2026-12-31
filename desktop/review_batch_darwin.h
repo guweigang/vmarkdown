@@ -47,6 +47,7 @@
     if ([self blocked:row]) summary.stringValue = [row[@"line"] intValue] ?
         (zh?@"与其他修订重叠，已跳过。请返回卡片逐条决定。":@"Overlapping changes skipped. Review each card separately.") :
         (zh?@"原文位置已失效。请选中正文，在卡片上重新定位。":@"Text not found. Select the passage and relocate this change on its card.");
+    else if([row[@"reason"] length]) summary.stringValue=row[@"reason"];
     else summary.stringValue = reject ? (zh?@"保留原文，拒绝下方建议。":@"Keep the original and reject this proposal.") :
         (zh?@"确认后将原文替换为下方建议。":@"Replace the original with the proposed text.");
     beforeText.string = [row[@"before"] length] ? row[@"before"] : (zh?@"（插入位置）":@"(Insertion point)");

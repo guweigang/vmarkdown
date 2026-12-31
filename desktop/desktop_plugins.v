@@ -158,8 +158,13 @@ fn desktop_plugin_manifest(script string) !DesktopPluginManifest {
 }
 
 fn desktop_plugin_context(command DesktopPluginCommand, source string, selection ?DesktopPluginSelection, snapshot string, answers map[string]string) !string {
-	mut context := {
-		'snapshot': json2.Any(snapshot)
+	return MarkdownHost{}.plugin_snapshot(command,source,selection,snapshot,answers)!
+}
+
+fn (host MarkdownHost) plugin_snapshot(command DesktopPluginCommand, source string, selection ?DesktopPluginSelection, snapshot string, answers map[string]string) !string {
+    mut parsed:=?vmarkdown.Document(none)
+    mut context := {
+        'snapshot': json2.Any(snapshot)
 	}
 	if command.automation && answers.len != 0 {
 		context['inputs'] = json2.decode[json2.Any](json2.encode(answers))!
@@ -167,7 +172,9 @@ fn desktop_plugin_context(command DesktopPluginCommand, source string, selection
 	if 'document.text' in command.reads {
 		context['source'] = json2.Any(source)
 		if command.automation {
-			context['model'] = json2.decode[json2.Any](json2.encode(macro_model(source)!))!
+			doc:=host.parse(source)!
+            parsed=doc
+            context['model'] = json2.decode[json2.Any](json2.encode(host.model(source,doc)))!
 		}
 	}
 	if 'document.selection' in command.reads {
@@ -178,14 +185,18 @@ fn desktop_plugin_context(command DesktopPluginCommand, source string, selection
 		}
 	}
 	if 'markdown.ast' in command.reads {
-		result := desktop_plugin_ast(source, command.queries, selection)!
+		result := host.query(source,command.queries,selection,parsed)!
 		context['ast'] = json2.decode[json2.Any](json2.encode(result))!
 	}
 	return json2.encode(context)
 }
 
 fn desktop_plugin_ast(source string, queries map[string]DesktopPluginQuery, selection ?DesktopPluginSelection) !DesktopPluginAst {
-	mut answers := map[string][]DesktopPluginNode{}
+	return MarkdownHost{}.query(source,queries,selection,none)!
+}
+
+fn (host MarkdownHost) query(source string,queries map[string]DesktopPluginQuery,selection ?DesktopPluginSelection,parsed ?vmarkdown.Document) !DesktopPluginAst {
+    mut answers := map[string][]DesktopPluginNode{}
 	mut active := map[string]DesktopPluginQuery{}
 	for name, query in queries {
 		answers[name] = []
@@ -208,8 +219,7 @@ fn desktop_plugin_ast(source string, queries map[string]DesktopPluginQuery, sele
 	if active.len == 0 {
 		return DesktopPluginAst{ queries: answers }
 	}
-	markdown, _ := project_block_citations(source)
-	doc := vmarkdown.parse_with_options(markdown, desktop_parse_options)!
+	doc := parsed or {host.parse(source)!}
 	mut headings := map[int]PluginHeading{}
 	if active.values().any(it.kinds.len == 0 || 'heading' in it.kinds) {
 		for heading in plugin_headings(headings_from_ast(doc)) {
@@ -421,6 +431,7 @@ mut:
 	returns []StudioReturnPoint
 	search ui.CodeSearchState
 	caret int = -1
+	selection_length int
 	selection_pending bool
 	open       bool
 	text       string

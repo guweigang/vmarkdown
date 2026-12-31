@@ -242,6 +242,7 @@ fn recover_draft_tab(tab DraftTab, id string) !&Desktop {
 		app.preview_suspended = true
 		app.sync_source_outline()
 	}
+	if native_path(path) { app.native_load()! }
 	app.source_outline = app.preview.source_outline
 	runes := source.len_utf8()
 	app.editor_selection = ui.TextSelection{

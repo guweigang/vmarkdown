@@ -167,3 +167,27 @@ fn word_measure_copy(root string, data []u8, script string, ids string, zh bool,
 	}
 	return reply.split_into_lines()
 }
+
+fn word_review_choice(entries []ReviewEntry, zh bool) ?bool {
+	comments := entries.filter(it.kind == .comment).len
+	changes := entries.len-comments
+	replies := entries.filter(it.kind == .comment).map(it.replies.len)
+	mut total := 0
+	for n in replies {total+=n}
+	title := if zh {'导出 Word 文档'} else {'Export Word Document'}
+	info := if zh {
+		'交付副本仅包含原稿和已接受的修改。\n\n审阅副本将分享 ${comments} 条批注、${total} 条回复、${changes} 处待处理修订及作者姓名。修订说明和本地标记不随文件导出。'
+	} else {
+		'A clean copy includes accepted edits only.\n\nA review copy shares ${comments} comments, ${total} replies, ${changes} pending changes and authors. Notes on changes and local marks are omitted.'
+	}
+	alert := confirmation_alert(title,info)
+	defer {macos.release(alert)}
+	for label in [if zh {'交付副本…'} else {'Clean Copy…'},if zh {'审阅副本…'} else {'Review Copy…'},tr(.cancel)] {
+		macos.msg_id1(alert,'addButtonWithTitle:',macos.nsstring(label))
+	}
+	return match macos.msg_i64(alert,'runModal') {
+		1000 {false}
+		1001 {true}
+		else {none}
+	}
+}

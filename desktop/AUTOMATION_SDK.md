@@ -82,3 +82,11 @@ for (const image of document.images) {
 3. 用原生 Studio 新建、试运行、预览和应用宏，确认单次撤销恢复正文。审阅批次验证持久化、重新加载和接受建议。
 
 - [宏属性与录制器](MACRO_AUTHORING.md)
+
+## VMarkdown Host API · P0
+
+V 端入口为 MarkdownHost。parse 进行等字节引用块投影，parse_projected 对已经投影的编辑器预览执行同一套受限解析，structure 仅用于需要读取原始 HTML 元数据的文档操作。plugin_snapshot 按权限组合 model 与 query，同次调用共用 AST。VJSX 保持原来的 document 集合、命名 AST 查询及 UTF-8 补丁协议。此阶段范围是当前快照，不开放任意文件读写或任意源码的同步 JS 解析器。
+
+## P1 · 原生分享与宿主边界
+
+从当前文稿分享时，MarkdownHost 读取与编辑器一致的预览节点。分享窗口只拿到用于显示的文本块、表格和图片。这个协议不增加 VJSX 权限，也不能用分享块下标替代脚本的 UTF-8 源码范围。宏和插件仍通过宿主的 model 与 query 读取对象并提交修改意图。

@@ -389,11 +389,17 @@ fn (mut app Desktop) activate_selected_block() bool {
 }
 
 fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?ui.Element {
+	$if macos { if C.mdx_inline_open() { return none } }
 	if app.read_only || visual_has_marked_text() || app.snippet != none || app.slash_menu != none || app.visual.selection.pressed
 		|| (app.review.draft != none && app.sidebar_visible && app.sidebar_tab == .review) {
 		return none
 	}
 	range := app.rendered_selection()?
+	if target := app.review.target {
+		if highlight := app.preview.review_rendered_range(target) {
+			if app.review.selected_id != '' && highlight == range { return none }
+		}
+	}
 	lay := app.reader_display_layout(frame)
 	mut last := range.end - 1
 	for last > range.start && lay.document.text[last] & 0xc0 == 0x80 {
@@ -411,12 +417,30 @@ fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?
 		return none
 	}
 	actions := if app.mode == .edit { edit_selection_actions } else { selection_action_keys }
-	width := math.min(available, 12 + f64(actions.len) * 38)
-	toolbar_height := 36.0
-	button_width := (width - 12) / actions.len
-	mut picked_x := line.x
+	width := math.min(available, 12 + f64(actions.len) * 35)
+	compact := desktop_uses_appkit && actions.len == 8 && width < 236
+	toolbar_height := if compact { 68.0 } else { 36.0 }
+	if frame.height < toolbar_height + 6 { return none }
+	button_width := (width - 12) / if compact { 4 } else { actions.len }
+	first := lay.range_rect(range.start, range.end) or { line }
+	above := frame.y + first.y - scroll - toolbar_height - 8
+	mut picked_x := line.x + (line.width - width) / 2
+	// Collect the preceding line's ink in the existing layout scan. In a
+	// page margin there is often room to clear a heading without covering it.
+	mut ink_right := 0.0
+	mut ink_top := first.y
+	mut prior_bottom := 0.0
 	colors := ui.text_view_colors(theme)
 	for item in lay.items {
+		if desktop_uses_appkit && item.frame.y < first.y && item.kind in [.text, .image] {
+			edge := item.frame.y + item.frame.height
+			if edge > first.y - toolbar_height - 12 {
+				ink_right = math.max(ink_right, if item.kind == .text { item.text_x + item.advance } else { item.frame.x + item.frame.width })
+				ink_top = math.min(ink_top, item.frame.y)
+			} else {
+				prior_bottom = math.max(prior_bottom, edge)
+			}
+		}
 		if item.kind == .text && item.container == -1 && last >= item.rendered_start
 			&& last < item.rendered_end {
 			start := if range.start > item.rendered_start {
@@ -434,9 +458,21 @@ fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?
 	}
 	left_bound := frame.x + 8
 	right_bound := frame.x + frame.width - 8
-	x := math.max(left_bound, math.min(frame.x + reader_inset(frame.width) - app.horizontal_offset() + picked_x,
-		right_bound - width))
-	y := if bottom + toolbar_height + 6 < frame.y + frame.height {
+	origin := frame.x + reader_inset(frame.width) - app.horizontal_offset()
+	mut x := math.max(left_bound, math.min(origin + picked_x, right_bound - width))
+	y := if desktop_uses_appkit && above >= frame.y + 3 {
+		clear_y := frame.y + ink_top - scroll - toolbar_height - 5
+		clear_x := origin + ink_right + 8
+		if ink_right > 0 && clear_y >= frame.y + 3 && ink_top - prior_bottom >= toolbar_height + 10
+			&& above - clear_y <= 42 {
+			clear_y
+		} else {
+			if ink_right > 0 && clear_x > x && clear_x + width <= right_bound && clear_x - x <= width {
+				x = clear_x
+			}
+			above
+		}
+	} else if bottom + toolbar_height + 6 < frame.y + frame.height {
 		math.max(frame.y + 3, bottom + 6)
 	} else {
 		math.max(frame.y + 3, top - toolbar_height - 6)
@@ -447,7 +483,9 @@ fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?
 	]
 	format_target := app.selection_format_target(range)
 	mut button_x := 6.0
-	if desktop_uses_appkit && button_width >= 28 {
+	if compact {
+		buttons << ui.view('', ui.rect(10, 33.5, width - 20, 1), ui.BoxStyle{bg: theme.border}, [])
+	} else if desktop_uses_appkit && button_width >= 28 {
 		for boundary in if app.mode == .edit { [5,7] } else { [1,3] } {
 			buttons << ui.view('',ui.rect(6+boundary*button_width,9,1,18),ui.BoxStyle{bg:theme.border},[])
 		}
@@ -464,6 +502,8 @@ fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?
 		['doc.on.doc', 'text.bubble', 'square.and.pencil', 'underline', 'bookmark']
 	}
 	for index, action in actions {
+		if compact && index == 4 { button_x = 6 }
+		button_y := if compact && index >= 4 { 36.0 } else { 4.0 }
 		key := if action.review != none && app.mode == .edit {
 			if action.id == 'review:comment' { '⌥⌘M' } else { '⌥⌘R' }
 		} else if app.mode == .edit {
@@ -481,10 +521,10 @@ fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?
 				''
 			} else {
 				symbols[index]
-			}, ui.rect(button_x + 1, 4, button_width - 2, 28), 13, theme)
+			}, ui.rect(button_x + 1, button_y, button_width - 2, 28), 13, theme)
 			image_path:          if desktop_uses_appkit { 'symbol:' + names[index] } else { '' }
 			button_image_size:   14
-			tooltip:             label + ' (' + key + ')'
+			tooltip:             label + '    ' + key
 			accessibility_label: label
 		}
 		button_x += button_width
@@ -499,7 +539,7 @@ fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?
 				if app.preview.selection_format_range(target.rendered, format) != none {
 					buttons << ui.Element{
 						...button
-						box: ui.BoxStyle{ bg: theme.primary, radius: 6, opacity: 0.18 }
+						box: ui.BoxStyle{ bg: theme.primary, radius: 14, opacity: 0.18 }
 					}
 					continue
 				}
@@ -511,7 +551,19 @@ fn (mut app Desktop) selection_actions(frame ui.Rect, theme ui.ComponentTheme) ?
 		}
 		buttons << button
 	}
-	return ui.view('selection-actions', ui.rect(x, y, width, toolbar_height), background, buttons)
+	// Keep a solid base beneath the native material, including reduced transparency.
+	surface := if desktop_uses_appkit {
+		ui.BoxStyle{
+			bg: theme.background
+			radius: 18
+			border_color: theme.border
+			border_top: 1
+			border_bottom: 1
+			border_left: 1
+			border_right: 1
+		}
+	} else { background }
+	return ui.view('selection-actions', ui.rect(x, y, width, toolbar_height), surface, buttons)
 }
 
 fn selection_action_button(id string, label string, frame ui.Rect, size f64, theme ui.ComponentTheme) ui.Element {

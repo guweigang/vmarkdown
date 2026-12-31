@@ -254,5 +254,6 @@ static bool vmd_test_has_document_tab(void *handle, const char *tabID, const cha
     NSString *title = [NSString stringWithUTF8String:filename];
     NSView *tabs = vmd_test_view(window.contentView, @"documents");
     return vmd_test_view(window.contentView, @"welcome-actions") == nil &&
-        [window.title hasPrefix:title] && vmd_test_view(tabs, [NSString stringWithUTF8String:tabID]) != nil;
+        [window.title hasPrefix:title] && (tabs ? vmd_test_view(tabs, [NSString stringWithUTF8String:tabID]) != nil :
+            vmd_test_view(window.contentView, @"document-title") != nil);
 }

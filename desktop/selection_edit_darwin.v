@@ -46,6 +46,7 @@ fn passage_caret_rect(lay ui.TextViewLayout, offset int, colors ui.TextViewColor
 }
 
 fn focus_passage_input(_ voidptr) {
+	if C.mdx_inline_open() { return }
 	window := unsafe { desktop }
 	app := window.current()
 	if app.passage_input_available() && !window.search.visible && !window.settings_open

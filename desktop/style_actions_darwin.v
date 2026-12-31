@@ -31,6 +31,7 @@ fn (mut window DesktopWindow) style_action(key string) ! {
 			}
 			return
 		}
+		if app.read_only {return}
 		if app.mode != .edit { app.switch_mode(.edit) }
 		if app.mode != .edit || app.review.tracking { return error(tr(.visual_edit_source)) }
 	}
@@ -49,7 +50,14 @@ fn (mut window DesktopWindow) style_action(key string) ! {
 		return
 	}
 	mut next, mut pos := src, at
-	if create || key == 'cover' {
+	if key=='capture' {
+		if app.format_positions().len==0 {return error(layout_message(zh))}
+		catalog:=app.style_catalog()
+		stored:=book_range(src)!
+		book:=StyleBook{...stored.book,neutral:stored.start<0 || stored.book.neutral}
+		rule:=captured_style(catalog,app.effective_design(),zh)
+		next,pos=write_book(src,at,book.with_rule(rule,'')!,'','')!
+	}else if create || key == 'cover' {
 		if create && window.documents.len >= desktop_tab_limit {
 			return error(tr(.document_tab_limit))
 		}
@@ -93,7 +101,7 @@ fn (mut window DesktopWindow) style_action(key string) ! {
 			next, pos = update_cover(src, at, c)!
 			book := book_range(next)!.book
 			if c.theme != book.theme {
-				next, pos = write_book(next, pos, StyleBook{ ...book, theme: c.theme }, '', '')!
+				next, pos = write_book(next, pos, StyleBook{ ...book, neutral:false, theme: c.theme }, '', '')!
 			}
 		}
 	} else if key == 'check' {
@@ -131,7 +139,7 @@ fn (mut window DesktopWindow) style_action(key string) ! {
 		}
 	} else if key.starts_with('theme:') {
 		book := book_range(src)!.book
-		next, pos = write_book(src, at, StyleBook{ ...book, theme: key.all_after(':').int() }, '', '')!
+		next, pos = write_book(src, at, StyleBook{ ...book, neutral:false, theme: key.all_after(':').int() }, '', '')!
 	} else if key == 'clear' {
 		app.apply_design(StyleCommand{ operation: 'clear' }, zh)!
 		return
@@ -179,4 +187,12 @@ fn (mut window DesktopWindow) style_action(key string) ! {
 	app.install_object_source(next, pos)!
 	app.reveal_visual_caret()
 	window.install_menus()
+}
+
+
+fn captured_style(catalog StyleBook,design ParagraphDesign,zh bool) StyleRule {
+	base:=if zh {'自定义样式 '}else{'Custom Style '}
+	mut number:=1
+	for catalog.rules.any(it.design.name==base+number.str()) {number++}
+	return StyleRule{design:ParagraphDesign{...design,name:base+number.str()}}
 }

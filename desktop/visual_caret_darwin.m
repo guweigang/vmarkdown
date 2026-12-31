@@ -391,6 +391,7 @@ static void vmd_observe_visual_selection(void *object, double scrollEdge,
     NSMutableString *pointerTarget = [NSMutableString string];
     __block NSPoint pointerLocation = NSZeroPoint;
     __block BOOL fillDoubleClick = NO;
+    __block BOOL draggedText = NO;
     vmd_add_event_monitor(window, NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp | NSEventMaskFlagsChanged,
         ^NSEvent *(NSEvent *event) {
         if (event.window != window) return event;
@@ -479,6 +480,7 @@ static void vmd_observe_visual_selection(void *object, double scrollEdge,
             if (anchor > editor.string.length || NSLocationInRange(anchor, editor.selectedRange)) return event;
             if (![window makeFirstResponder:editor]) return event;
             owner = editor;
+            draggedText = NO;
             [expected setString:editor.string];
             [editor setSelectedRange:NSMakeRange(anchor, 0)];
             return nil;
@@ -512,7 +514,10 @@ static void vmd_observe_visual_selection(void *object, double scrollEdge,
                 NSPoint clipped = [clip convertPoint:event.locationInWindow fromView:nil];
                 BOOL atEdge = selecting && clip &&
                     (clipped.y - NSMinY(clip.bounds) < scrollEdge || NSMaxY(clip.bounds) - clipped.y < scrollEdge);
-                if ((!NSPointInRect(local, editor.bounds) || atEdge) && editor.identifier.length) {
+                // At small page scales the native field can overlap the next painted paragraph.
+                // Resolve the drop against the page even inside that field, but leave clicks native.
+                if (selecting) draggedText = YES;
+                if (((draggedText && !selecting) || !NSPointInRect(local, editor.bounds) || atEdge) && editor.identifier.length) {
                     // The document selection can outlive the block's native field.
                     [documentEditor setString:editor.identifier];
                     BOOL promoted = documentDrag(documentEditor.UTF8String, VMDDragStart, anchor, point.x, point.y);

@@ -8,15 +8,30 @@ const table_resize_marker_thickness = 5.0
 const table_resize_grip_length = 22.0
 const table_resize_marker_color = u32(0x3478d4)
 
-fn resize_grip(id string, x f64, y f64, image bool, left f64, right f64) ui.Element {
-	marker_width := if image { 13.0 } else { table_resize_marker_thickness }
+fn resize_grip(id string, x f64, y f64, image bool, left f64, right f64, height f64) ui.Element {
+	if image {
+		label := tr(.resize_picture)
+		knob := ui.view('', ui.rect(left - 5, height / 2 - 5, 10, 10), ui.BoxStyle{
+			bg: table_resize_marker_color
+			radius: 5
+			border_color: 0xffffff
+			border_left: 1.5
+			border_right: 1.5
+			border_top: 1.5
+			border_bottom: 1.5
+		}, [])
+		grip := ui.draggable_view_with_cursor(id, ui.rect(x - left, y, left + right, height),
+			ui.BoxStyle{transparent: true}, 'resize_ew', [knob])
+		return ui.with_tooltip(ui.Element{ ...grip, accessibility_label: label }, label)
+	}
+	marker_width := table_resize_marker_thickness
 	// Column drags begin inside the header, below the insertion strip.
-	height := if image { 16.0 } else { table_resize_grip_length }
+	length := math.min(table_resize_marker_length, height)
 	return ui.with_tooltip(ui.draggable_view_with_cursor(id, ui.rect(x - left,
 		y, left + right, height), ui.BoxStyle{ transparent: true }, 'resize_ew', [
-		ui.view('', ui.rect(left - marker_width / 2, (height - table_resize_marker_length) / 2, marker_width, table_resize_marker_length),
+		ui.view('', ui.rect(left - marker_width / 2, (height - length) / 2, marker_width, length),
 			ui.BoxStyle{ bg: table_resize_marker_color, radius: 3 }, []),
-	]), tr(if image { UiText.resize_picture } else { UiText.resize_column }))
+	]), tr(.resize_column))
 }
 
 fn table_row_grip(id string, x f64, y f64, width f64, previous_row f64, next_row f64) ui.Element {
@@ -51,15 +66,19 @@ fn table_column_edge(item ui.TextViewItem, top f64, after f64) bool {
 		&& item.frame.y == top && item.frame.x > after
 }
 
-fn (app &Desktop) resize_controls(layout ui.TextViewLayout, inset f64) []ui.Element {
+fn (app &Desktop) resize_controls(layout ui.TextViewLayout, inset f64, visible_only ...bool) []ui.Element {
 	mut controls := []ui.Element{}
+	filter := visible_only[0] or { false }
+	focused := if filter && app.editing_table_cell() {
+		if focus := app.table_axis_focus(layout) { focus.axes.frame } else { ui.Rect{} }
+	} else { ui.Rect{} }
 	z := if app.paged { app.sheets.scale } else { 1.0 }
 	for i, item in layout.items {
 		r := item.frame
 		if item.container >= 0 { continue }
 		if item.kind == .image && item.link < 0 && item.path != '' && r.width >= 28 && r.height >= 32 {
 			id := 'size:' + int(math.round(r.width / z)).str() + ':' + image_control_id(item)
-			controls << resize_grip(id, inset + r.x + r.width - 6, r.y + r.height - 15, true, 7, 7)
+			controls << resize_grip(id, inset + r.x + r.width - 8, r.y + r.height - 18, true, 10, 8, 18)
 			if drag := app.object_drag {
 				if drag.action == id {
 					width := f64(drag.target) * z
@@ -79,6 +98,10 @@ fn (app &Desktop) resize_controls(layout ui.TextViewLayout, inset f64) []ui.Elem
 		if item.kind != .fill || item.role != .table_header { continue }
 		for region in app.table_regions {
 			if region.frame.y != r.y - 1 || region.frame.x != r.x - 1 { continue }
+			if filter && app.object_drag == none && region.position != app.table_hover
+				&& (focused.width == 0 || focused.x != region.frame.x || focused.y != region.frame.y) {
+				continue
+			}
 			// Keep the height grip entirely inside the first column, even at
 			// reduced zoom or when the first column has been narrowed.
 			mut grip_width := table_resize_grip_length
@@ -145,7 +168,12 @@ fn (app &Desktop) resize_controls(layout ui.TextViewLayout, inset f64) []ui.Elem
 						break
 					}
 				}
-				controls << resize_grip(id, inset + edge.frame.x, r.y + 1, false, left_hit, right_hit)
+				// The header is only 14 pt tall at 50%. A fixed 22 pt target
+				// intercepted clicks and range drags in the first data row.
+				grip_height := math.min(table_resize_grip_length, r.height - 1)
+				if grip_height > 0 {
+					controls << resize_grip(id, inset + edge.frame.x, r.y + 1, false, left_hit, right_hit, grip_height)
+				}
 				if drag := app.object_drag {
 					if drag.action == id {
 						x := inset + last + drag.target * z

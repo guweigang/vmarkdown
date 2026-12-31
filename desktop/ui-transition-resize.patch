@@ -1,0 +1,16 @@
+--- a/appkit/ui_macos_darwin.v
++++ b/appkit/ui_macos_darwin.v
+@@ -105,0 +106 @@
++	resize_preview     fn () bool = unsafe { nil }
+@@ -396,0 +398,5 @@
++pub fn on_resize_preview(handler fn () bool) {
++	mut st := state()
++	st.resize_preview = handler
++}
++
+@@ -4314,1 +4320,5 @@
+ fn ui2_window_did_resize(_self voidptr, _cmd voidptr, _notification voidptr) {
++	st := state()
++	if voidptr(st.resize_preview) != unsafe { nil } && st.resize_preview() {
++		return
++	}

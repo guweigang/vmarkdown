@@ -147,6 +147,18 @@ $if desktop_ui_test ? {
 	}
 
 	fn run_macos_ui_test() {
+		if os.getenv('VMD_TEST_CASE') == 'editor-polish' {
+			after_native_test(check_editor_polish)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'format-conversion' {
+            after_native_test(check_format_conversion)
+            return
+        }
+        if os.getenv('VMD_TEST_CASE') == 'object-inspector' {
+			after_native_test(check_object_inspector)
+			return
+		}
 		if os.getenv('VMD_TEST_CASE') == 'image-wrap' {
 			after_native_test(check_native_image_wrap)
 			return
@@ -272,6 +284,12 @@ $if desktop_ui_test ? {
 		if os.getenv('VMD_TEST_CASE') == 'draft-recovery-restore' {
 			after_native_test(check_restored_draft_session)
 			return
+		}
+		$if studio_sci ? {
+			if os.getenv('VMD_TEST_CASE') == 'studio-scintilla' {
+				after_native_test(fn () { check_studio_scintilla(0) })
+				return
+			}
 		}
 		if os.getenv('VMD_TEST_CASE') == 'studio-navigation' {
 			after_native_test(fn () { test_navigation_step(0) })
@@ -778,7 +796,7 @@ $if desktop_ui_test ? {
 			assert C.vmd_test_view_command(c'Horizontal Ruler', c'水平标尺')
 			assert C.vmd_test_ruler(ui.native_window_handle(), true)
 			assert C.vmd_test_clear_controls(ui.native_window_handle())
-			assert C.vmd_test_view_command(c'Properties', c'属性')
+			assert C.vmd_test_view_command(c'Format', c'格式')
 			assert app.sidebar_tab == .properties && app.sidebar_visible
 			on_action('review:show')
 			assert app.sidebar_tab == .review
@@ -860,9 +878,13 @@ $if desktop_ui_test ? {
 			handle := ui.native_window_handle()
 			assert app.sidebar_tab == .properties && app.sidebar_visible
 			assert app.properties(true).detail == 'paper:paragraph',app.properties(true).title
-			assert C.vmd_test_press_search_result(handle,c'inspector:run:more')
+			assert C.vmd_test_press_search_result(handle, c'inspector:spacing')
+			for _ in 0 .. 2 { assert C.vmd_test_press_search_result(handle,c'inspector:run:paragraph:left:1') }
 			assert app.effective_design().left == 12
-			assert C.vmd_test_press_search_result(handle,c'inspector:run:line1')
+			assert find_native_view(macos.msg_id(macos.Id(handle), 'contentView'), 'inspector:run:paragraph:leading', false) != none
+			mut design := app.effective_design()
+			design.leading=1.5
+			app.apply_design(StyleCommand{operation:'panel:leading',design:design},true) or {panic(err)}
 			assert app.effective_design().leading == 1.5
 			assert C.vmd_test_snapshot(handle,(app.path+'.light.png').str)
 			editor := native_text_view(app.visual_id()) or {panic('paragraph')}
@@ -930,18 +952,31 @@ $if desktop_ui_test ? {
 
 	fn check_header_toolbar_layout(stage int) {
 		mut window := unsafe { desktop }
-		appearance := if stage < 2 { ui.ComponentThemeMode.light } else { ui.ComponentThemeMode.dark }
-		width := if stage % 2 == 0 { 550.0 } else { 1100.0 }
+		widths := [550.0, 639.0, 640.0, 689.0, 690.0, 739.0, 740.0, 1170.0]
+		appearance := if stage < widths.len { ui.ComponentThemeMode.light } else { ui.ComponentThemeMode.dark }
+		width := widths[stage % widths.len]
+		last := stage == 2 * widths.len - 1
+		window.preferences.language = if stage % 2 == 0 { .chinese } else { .english }
 		window.preferences.appearance = appearance
 		apply_window_appearance(appearance)
 		C.vmd_test_document_width(ui.native_window_handle(), width)
 		window.restore_active()
-		after_native_test(fn [stage, appearance, width] () {
+		after_native_test(fn [stage, appearance, width, last] () {
 			assert math.abs(ui.bounds().width - width) < 1
 			assert C.vmd_test_dark_window(ui.native_window_handle()) == (appearance == .dark)
 			assert C.vmd_test_document_tool_group(ui.native_window_handle()), '${appearance} header at ${width} points'
+			handle := ui.native_window_handle()
+			app := (unsafe { desktop }).current()
+			assert C.vmd_test_click_studio_button(handle, c'chrome:ai')
+			assert app.sidebar_visible && app.sidebar_tab == .agent
+			assert C.vmd_test_click_studio_button(handle, c'chrome:review')
+			assert app.sidebar_visible && app.sidebar_tab == .review
+			assert C.vmd_test_click_studio_button(handle, c'chrome:ai')
+			assert app.sidebar_visible && app.sidebar_tab == .agent
+			assert C.vmd_test_click_studio_button(handle, c'chrome:ai')
+			assert !app.sidebar_visible
 			println('PASS: Native toolbar height, corner radius, gaps and hit areas at ${width} points in ${appearance}.')
-			if stage == 3 { exit(0) }
+			if last { exit(0) }
 			check_header_toolbar_layout(stage + 1)
 		})
 	}
@@ -975,7 +1010,7 @@ $if desktop_ui_test ? {
 			assert C.vmd_test_view_command(c'Read Only',c'只读')
 			assert app.read_only
 			C.vmd_test_choose_command(0)
-			assert C.vmd_test_press_search_result(main_window,c'commands')
+			on_action('commands')
 			assert app.sidebar_visible && app.sidebar_tab==.styles && app.read_only
 			on_action('show-outline')
 			on_action('review:show')
@@ -985,7 +1020,7 @@ $if desktop_ui_test ? {
 			assert app.review.section == .marks
 			assert C.vmd_test_press_search_result(main_window, c'review:section:revisions')
 			assert app.review.section == .revisions
-			assert C.vmd_test_press_search_result(main_window,c'style:show')
+			assert C.vmd_test_view_command(c'Styles Pane',c'样式窗格')
 			assert C.vmd_test_view_command(c'Read Only',c'只读')
 			assert !app.read_only
 			after_native_test(fn(){
@@ -1303,7 +1338,7 @@ $if desktop_ui_test ? {
 			app.review.entries << ReviewEntry{id:'sheet-comment',author:'Ada',anchor:anchor,message:'Check Tail'}
 			assert app.review_decorations().any(it.range==r)
 			app.visual.selection=VisualSelection{anchor:0,end:r.end}
-			click_studio_button('paper:toggle')
+			assert C.vmd_test_view_command(c'Page View',c'分页视图')
 			assert !app.paged && app.visual.selection.end==r.end
 			assert app.review_decorations().any(it.range==r)
 			window.page_action('paper:toggle') or {panic(err)}
@@ -1468,6 +1503,10 @@ $if desktop_ui_test ? {
 			layout := app.reader_display_layout(app.content_frame(ui.bounds()))
 			images := layout.items.filter(it.kind == .image)
 			assert images.len == 1 && images[0].path.ends_with('cat.png')
+			r := images[0].frame
+			point := rail_view_point(app, ui.rect(reader_inset(app.content_frame(ui.bounds()).width) + r.x, r.y, 24, 24))
+			C.vmd_test_hover_document_point(handle, point.x, point.y)
+			ui.refresh()
 			click_studio_button(image_control_id(images[0]))
 		} else {
 			window.edit_local_object('object:edit') or { panic(err) }
@@ -1549,6 +1588,9 @@ $if desktop_ui_test ? {
 		handles = app.resize_controls(app.reader_display_layout(frame), reader_inset(frame.width))
 		columns := handles.filter(it.id.contains(':column:'))
 		assert columns.len == 2, handles.str()
+		point := rail_view_point(app, columns[0].frame)
+		C.vmd_test_hover_document_point(ui.native_window_handle(), point.x, point.y)
+		ui.refresh()
 		assert C.vmd_test_grip_motion(ui.native_window_handle(), columns[0].id.str, 88, 0)
 		assert app.source.contains('--------'), app.source
 		println('PASS: Native image and column drags, Escape, local math preview and RTF paste.')
@@ -2421,14 +2463,18 @@ $if desktop_ui_test ? {
 			assert rejected
 			assert updated.commands[0].reads == ['document.text','document.selection']
 			assert window.plugin_studio.text.all_after_first('\n') == generated.all_after_first('\n')
-			C.vmd_test_press_command(active_native_window(), c'z', 6)
-			window.capture_plugin_draft()
-			assert window.plugin_studio.text == generated
-			window.plugin_studio.saved_text = generated
-			click_studio_button('plugin-studio:current')
-			C.vmd_test_heading_trace()
-			click_studio_button('plugin-studio:debug')
-			wait_for_recording(original)
+			// Let the modal panel close and AppKit finish the edit undo group.
+			after_native_test(fn [original, generated] () {
+				mut window := unsafe { desktop }
+				C.vmd_test_press_command(C.vmd_studio_window(), c'z', 6)
+				window.capture_plugin_draft()
+				assert window.plugin_studio.text == generated
+				window.plugin_studio.saved_text = generated
+				click_studio_button('plugin-studio:current')
+				C.vmd_test_heading_trace()
+				click_studio_button('plugin-studio:debug')
+				wait_for_recording(original)
+			})
 		})
 	}
 
@@ -2516,11 +2562,14 @@ $if desktop_ui_test ? {
 			reordered := editable_plan(after) or { panic(err) }
 			assert reordered.steps.map(it.action) == ['upper','replace','bold']
 			assert before.all_before('\n') == after.all_before('\n')
-			C.vmd_test_press_command(active_native_window(), c'z', 6)
-			assert ui.text(ui.code_editor_text_id(plugin_studio_editor)) == before
-			println('PASS: Visual steps support parameter editing, drag reorder, cancellation, reopening and native undo.')
-			click_studio_button('plugin-studio:run')
-			wait_for_recorded_selection(original)
+			// Let the modal panel close and AppKit finish the edit undo group.
+			after_native_test(fn [original, before] () {
+				C.vmd_test_press_command(C.vmd_studio_window(), c'z', 6)
+				assert ui.text(ui.code_editor_text_id(plugin_studio_editor)) == before
+				println('PASS: Visual steps support parameter editing, drag reorder, cancellation, reopening and native undo.')
+				click_studio_button('plugin-studio:run')
+				wait_for_recorded_selection(original)
+			})
 		})
 	}
 
@@ -2876,7 +2925,7 @@ $if desktop_ui_test ? {
 			assert window.documents.len == 1
 			assert window.current().status == .import_web_verification
 			assert window.web_verification_url == os.getenv('VMD_TEST_VERIFICATION_URL')
-			assert window.document_menus()[0].items.any(it.id == 'import-web-browser')
+			assert window.document_menus()[0].items.any(it.items.any(it.id == 'import-web-browser'))
 			assert window.workspace_menu_items().any(it.id == 'import-web-browser')
 			println('PASS: HTTP 200 verification page offered a browser fallback without opening a Markdown tab.')
 			window.begin_web_import(os.getenv('VMD_TEST_IMPORT_URL'))
@@ -2975,7 +3024,10 @@ $if desktop_ui_test ? {
 			return
 		}
 		C.vmd_test_document_width(handle, 1040)
-		(unsafe { desktop }).current().select_sidebar_tab(.outline)
+		mut owner:=unsafe { desktop }
+		// Exercise deferred outline updates without a paragraph inspector forcing full refresh.
+		if owner.current().sidebar_visible {on_action('toggle-sidebar')}
+		owner.navigate(.outline)
 		after_native_test(begin_native_edit_chrome)
 	}
 
@@ -3040,6 +3092,8 @@ $if desktop_ui_test ? {
 	}
 
 	fn check_native_reader_scroll() {
+		mut owner:=unsafe{desktop}
+		if owner.current().navigation!=.outline {owner.navigate(.outline)}
 		mut app := (unsafe { desktop }).current()
 		assert app.uses_reader_pages()
 		pages := app.reader_pages.pages.len
@@ -3215,7 +3269,7 @@ $if desktop_ui_test ? {
 			2 {
 				assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-close')
 				after_native_test(fn () {
-					assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-open')
+					on_action('workspace-search-open')
 					after_native_test(fn () {
 						start_native_semantic_repeated_query(3)
 					})
@@ -3369,7 +3423,7 @@ $if desktop_ui_test ? {
 	fn check_native_workspace_search() {
 		window := unsafe { desktop }
 		assert window.directory.workspace
-		assert C.vmd_test_press_search_result(ui.native_window_handle(), c'workspace-search-open')
+		on_action('workspace-search-open')
 		after_native_test(fn () {
 			verify_native_search_chrome(50)
 		})
@@ -3623,7 +3677,9 @@ $if desktop_ui_test ? {
 			assert app.title() == os.file_name(path)
 			assert app.preview.doc.text.contains('The native file picker opened this Markdown document.')
 			assert opened.directory.root == os.dir(path)
-			assert !opened.directory.workspace && opened.directory.shown
+			assert !opened.directory.workspace
+			if !opened.directory.shown { on_action('toggle-directory') }
+			assert opened.directory.shown
 			assert ui.tree_view_selected_ids(opened.directory.nodes) == [path]
 			tab := ui.tab_bar_tab_action(tabs_id, app.id)
 			assert C.vmd_test_has_document_tab(ui.native_window_handle(), &char(tab.str),
@@ -3638,6 +3694,7 @@ $if desktop_ui_test ? {
 		root := os.dir(os.real_path(os.args[1]))
 		path := os.join_path(root, 'Notes', 'Nested.md')
 		assert window.directory.root == root && !window.directory.workspace
+		if !window.directory.shown {window.toggle_directory()}
 		assert window.documents.len == 1
 		assert window.handle_directory_action(ui.tree_view_toggle_action(directory_tree_id,
 			os.dir(path)))

@@ -59,6 +59,12 @@ fn (mut window DesktopWindow) toggle_read_only() {
 		if is_paginated {
 			app.reader_layout = none
 			app.blank_reader_layout = none
+			// Short reports already had an exact editing layout. Measure the bounded
+			// prefix before anchoring so estimated UTF-8 line wraps cannot shift it.
+			if app.preview.doc.root.children.len <= 8 * reader_page_blocks && app.source.len <= 65536 {
+				app.prepare_reader_pages(frame.width)
+				for i in 0 .. app.reader_pages.pages.len { app.measure_reader_page(i) }
+			}
 		}
 		if previous := anchor {
 			at := previous.rendered_start
@@ -68,18 +74,20 @@ fn (mut window DesktopWindow) toggle_read_only() {
 			}
 		}
 	}
+	// Rebuilding the native views can synchronously report a temporary scroll position.
+	offset := if app.mode == .source { app.editor_y } else { app.preview_y }
 	window.install_menus()
 	ui.refresh()
 	if app.mode == .source {
-		ui.scroll_to_offset(ui.code_editor_scroll_id(app.editor_id()), app.editor_y)
 		app.apply_editor_selection()
+		ui.scroll_to_offset(ui.code_editor_scroll_id(app.editor_id()), offset)
 	} else {
-		ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), app.preview_y)
 		if app.editing_surface() {
 			app.restore_visual_selection()
 		} else {
 			focus_document_preview()
 		}
+		ui.scroll_to_offset(ui.text_view_scroll_id(preview_id), offset)
 	}
 	window.checkpoint_drafts({}, true)
 }
@@ -103,7 +111,7 @@ fn (app &Desktop) permits_document_action(action string) bool {
 			|| action.starts_with('paper:zoom:')
 	}
 	if action.starts_with('inspector:') {
-		return action == 'inspector:show' || action.starts_with('inspector:link:')
+		return action in ['inspector:show','inspector:document','inspector:back'] || action.starts_with('inspector:tab:') || action.starts_with('inspector:link:')
 	}
 	return !action.starts_with('format:') && !action.starts_with('grid:')
 		&& !action.starts_with('structure:') && !action.starts_with('object:')

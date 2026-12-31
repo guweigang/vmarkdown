@@ -28,28 +28,35 @@ static bool vmd_test_document_tool_group(void *handle) {
     NSView *content = [(NSWindow *)handle contentView];
     NSView *header = vmd_test_view(content, @"document-header");
     if (vmd_test_view(header, @"plugin:workbench")) return false;
-    NSArray *groups = @[@[@"toolbar-glass-workspace", @"toggle-directory", @"workspace-more"],
-                        @[@"toolbar-glass-document-tools", @"inspector:show", @"style:show"],
-                        @[@"toolbar-glass-tab-tools", @"new-tab", @"workspace-search-open"],
-                        @[@"toolbar-glass-commands", @"commands"]];
-    NSView *rail = vmd_test_view(header, @"toolbar-glass-tab-rail");
-    if (!rail) return false;
-    NSRect railFrame = [rail convertRect:rail.bounds toView:content];
+    NSMutableArray *groups=[NSMutableArray arrayWithObjects:@[@"toolbar-glass-navigation",@"chrome:view"],nil];
+    CGFloat width=NSWidth(header.bounds);
+    CGFloat spacing=width<780 ? 4 : 8;
+    if(width>=600)[groups addObject:@[@"toolbar-glass-group-new-tab",@"new-tab"]];
+    else if(vmd_test_view(header,@"new-tab"))return false;
+    if(width<676)
+        [groups addObject:@[@"toolbar-glass-group-chrome:more",@"chrome:more"]];
+    else if(width<740 && vmd_test_view(header,@"chrome:insert"))
+        [groups addObject:@[@"toolbar-glass-group-chrome:insert",@"chrome:insert"]];
+    if(width>=740 && vmd_test_view(header,@"chrome:table"))
+        [groups addObject:@[@"toolbar-glass-group-chrome:table",@"chrome:table",@"chrome:insert",@"chrome:image"]];
+    [groups addObject:@[@"toolbar-glass-group-chrome:review",@"chrome:review",@"chrome:ai"]];
+    if(width>=676)[groups addObject:@[@"toolbar-glass-group-chrome:zoom",@"chrome:zoom"]];
+    [groups addObject:@[@"toolbar-glass-group-chrome:share",@"chrome:share"]];
+    [groups addObject:@[@"toolbar-glass-group-inspector:show",@"inspector:show",@"inspector:document"]];
     NSRect headerFrame = [header convertRect:header.bounds toView:content];
     CGFloat previousRight = NSMinX(headerFrame);
     for (NSArray *identifiers in groups) {
         NSView *group = vmd_test_view(header, identifiers[0]);
         if (!group || group.subviews.count != 1) return false;
         NSRect groupFrame = [group convertRect:group.bounds toView:content];
-        if (NSHeight(groupFrame) != 38 || NSMidY(groupFrame) != NSMidY(railFrame)) return false;
+        if (NSHeight(groupFrame) != 38 || fabs(NSMidY(groupFrame)-NSMinY(headerFrame)-26)>0.5) return false;
         CGFloat gap = NSMinX(groupFrame) - previousRight;
         if (identifiers == groups[0]) {
-            if (gap != 12 || NSMinX(railFrame) - NSMaxX(groupFrame) != 8) return false;
-            previousRight = NSMaxX(railFrame);
-        } else {
-            if (gap != (identifiers == groups[1] ? 8 : 6)) return false;
-            previousRight = NSMaxX(groupFrame);
-        }
+            if (gap!=95) return false;
+        } else if (identifiers == groups[1]) {
+            if (gap<8) return false;
+        } else if (gap!=spacing) return false;
+        previousRight=NSMaxX(groupFrame);
         NSView *effect = group.subviews.firstObject.subviews.firstObject;
         CGFloat radius = effect.layer.cornerRadius;
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
@@ -69,7 +76,26 @@ static bool vmd_test_document_tool_group(void *handle) {
             if (hit != button) return false;
         }
     }
-    return NSMaxX(headerFrame) - previousRight == 12;
+    if (NSHeight(headerFrame) > 52) {
+        NSView *rail = vmd_test_view(header, @"toolbar-glass-tab-rail");
+        NSView *pill = vmd_test_view(header, @"documents:component:indicator");
+        if (!rail || !pill) return false;
+        NSRect outer = [rail convertRect:rail.bounds toView:header];
+        NSRect inner = [pill convertRect:pill.bounds toView:header];
+        CGFloat top = NSMinY(inner) - NSMinY(outer);
+        CGFloat bottom = NSMaxY(outer) - NSMaxY(inner);
+        fprintf(stderr, "Tab selection insets: %.1f / %.1f pt\n", top, bottom);
+        if (fabs(top - 3) > 0.01 || fabs(bottom - 3) > 0.01) return false;
+    }
+    NSView *account = vmd_test_view(header, @"chrome:account");
+    if (!account) return false;
+    NSRect box = [account convertRect:account.bounds toView:content];
+    if (NSMinX(box)-previousRight != spacing || NSWidth(box)!=38 || NSHeight(box)!=38 ||
+        fabs(NSMidY(box)-NSMinY(headerFrame)-26)>0.5 || NSMaxX(headerFrame)-NSMaxX(box)!=12) return false;
+    NSPoint center = NSMakePoint(NSMidX(box),NSMidY(box));
+    NSView *hit = [content hitTest:[content convertPoint:center toView:content.superview]];
+    while (hit && hit!=account) hit=hit.superview;
+    return hit==account;
 }
 
 static void vmd_test_after(double delay, void (*callback)(void)) {
@@ -171,7 +197,27 @@ static bool vmd_test_tab_wheel(void *handle, const char *identifier, int horizon
     if (!wheel) return false;
     [scroll scrollWheel:[NSEvent eventWithCGEvent:wheel]];
     CFRelease(wheel);
-    return true;
+    NSScrollView *rail = (NSScrollView *)scroll;
+    return rail.hasHorizontalScroller && rail.horizontalScroller.hidden;
+}
+
+static bool vmd_test_clip_tab_close(void *handle, const char *identifier, bool left) {
+    NSView *root = [(NSWindow *)handle contentView];
+    NSView *button = vmd_test_view(root, @(identifier));
+    NSScrollView *rail = button.enclosingScrollView;
+    if (!button || !rail) return false;
+    NSClipView *clip = rail.contentView;
+    NSRect frame = [button convertRect:button.bounds toView:clip];
+    NSPoint p = clip.bounds.origin;
+    p.x = NSMidX(frame) - (left ? 0 : NSWidth(clip.bounds));
+    [clip scrollToPoint:p];
+    [rail reflectScrolledClipView:clip];
+    CAGradientLayer *mask = (CAGradientLayer *)rail.layer.mask;
+    CGFloat exposed = NSWidth(button.visibleRect);
+    fprintf(stderr, "Clipped close: %s visible %.1f of %.1f, fade %s\n",
+        left ? "left" : "right", exposed, NSWidth(button.bounds), mask.locations.description.UTF8String);
+    return exposed > 0 && exposed < NSWidth(button.bounds) && mask.locations.count == 4 &&
+        [mask.locations[1] doubleValue] > 0 && [mask.locations[2] doubleValue] < 1;
 }
 
 static bool vmd_test_tab_fully_visible(void *handle, const char *identifier) {
@@ -212,10 +258,19 @@ static bool vmd_test_dirty_tab_layout(void *handle, const char *tab_id, const ch
     NSView *hit = [content hitTest:[close convertPoint:center toView:content.superview]];
     while (hit && hit != close) hit = hit.superview;
     CGFloat title_width = [label.attributedStringValue size].width;
-    bool valid = NSWidth(dot_frame) == 6 && NSHeight(dot_frame) == 6 && dot.layer.cornerRadius == 3 &&
+    NSView *mark = close.subviews.firstObject;
+    NSRect mark_frame = [mark convertRect:mark.bounds toView:tab];
+    CGFloat axis = NSMidY(tab.bounds);
+    bool centered = mark && fabs(NSMidY(label_frame) - axis) <= 0.5 &&
+        fabs(NSMidY(dot_frame) - axis) < 0.01 && fabs(NSMidY(close_frame) - axis) < 0.01 &&
+        fabs(NSMidY(mark_frame) - axis) < 0.01;
+    if (!centered || getenv("VMD_TEST_TAB_CENTERS"))
+        fprintf(stderr, "Tab centers: rail %.2f title %.2f dot %.2f close %.2f mark %.2f\n",
+                axis, NSMidY(label_frame), NSMidY(dot_frame), NSMidY(close_frame), NSMidY(mark_frame));
+    bool valid = centered && NSWidth(dot_frame) == 6 && NSHeight(dot_frame) == 6 && dot.layer.cornerRadius == 3 &&
         yellow.redComponent > 0.75 && yellow.greenComponent > 0.5 && yellow.blueComponent < 0.5 &&
         NSWidth(label_frame) >= 28 && NSMaxX(label_frame) <= NSMinX(dot_frame) &&
-        NSMaxX(dot_frame) <= NSMinX(close_frame) && fabs(NSMidY(dot_frame) - NSMidY(tab.bounds)) <= 1 &&
+        NSMaxX(dot_frame) <= NSMinX(close_frame) &&
         label.cell.lineBreakMode == NSLineBreakByTruncatingTail &&
         (title_width > NSWidth(label_frame)) == shortened && hit == close;
     if (!valid) {
@@ -326,32 +381,44 @@ static bool vmd_test_click_tab_action(void *handle, const char *identifier) {
         vmd_test_click_visible_tab_action(handle, identifier);
 }
 
+static bool vmd_test_footer_bounds(void *handle) {
+    NSView *root = [(NSWindow *)handle contentView];
+    NSView *bar = vmd_test_view(root, @"document-footer");
+    if (!bar) return false;
+    NSRect footer = [bar convertRect:bar.bounds toView:root];
+    if (fabs(NSMinX(footer)-NSMinX(root.bounds)) > 0.5 ||
+        fabs(NSMaxX(footer)-NSMaxX(root.bounds)) > 0.5) return false;
+    for (NSString *name in @[@"document-navigation", @"right-sidebar", @"directory-panel"]) {
+        NSView *side = vmd_test_view(root, name);
+        if (!side || [side isHiddenOrHasHiddenAncestor]) continue;
+        NSRect bounds = [side convertRect:side.bounds toView:root];
+        CGFloat gap = root.isFlipped ? NSMinY(footer)-NSMaxY(bounds) : NSMinY(bounds)-NSMaxY(footer);
+        if (fabs(gap) > 0.5) return false;
+    }
+    return true;
+}
+
 static bool vmd_test_footer_modes(void *handle, bool readOnly, bool tracking) {
+    if (!vmd_test_footer_bounds(handle)) return false;
     NSView *root = [(NSWindow *)handle contentView];
     NSView *footer = vmd_test_view(root, @"document-footer");
     NSView *group = vmd_test_view(footer, @"modes");
-    NSView *pages = vmd_test_view(group, @"paper:toggle");
     NSView *lock = vmd_test_view(group, @"read-only");
     NSView *track = vmd_test_view(group, @"review:track");
-    if (!pages || !lock || !track) {
-        NSLog(@"Missing footer controls: pages=%@, read only=%@, track=%@", pages, lock, track);
-        return false;
-    }
-    NSRect p = pages.frame, l = lock.frame, t = track.frame;
-    bool matched = fabs(NSHeight(p) - NSHeight(l)) < 0.5 && fabs(NSHeight(l) - NSHeight(t)) < 0.5
-        && fabs(NSMidY(p) - NSMidY(l)) < 0.5 && fabs(NSMidY(l) - NSMidY(t)) < 0.5
-        && NSMaxX(p) < NSMinX(l) && NSMaxX(l) < NSMinX(t)
-        && fabs(NSMinX(l) - NSMaxX(p) - (NSMinX(t) - NSMaxX(l))) < 0.5
-        && NSContainsRect(pages.visibleRect, pages.bounds) && NSContainsRect(lock.visibleRect, lock.bounds)
+    if (!lock || !track || vmd_test_view(group,@"paper:toggle")) return false;
+    NSRect l = lock.frame, t = track.frame;
+    bool matched = fabs(NSHeight(l) - NSHeight(t)) < 0.5
+        && fabs(NSMidY(l) - NSMidY(t)) < 0.5 && NSMaxX(l)<NSMinX(t)
+        && NSContainsRect(lock.visibleRect, lock.bounds)
         && NSContainsRect(track.visibleRect, track.bounds)
         && [lock.accessibilityRole isEqualToString:track.accessibilityRole]
         && [lock.accessibilityValue isEqual:readOnly ? @"on" : @"off"]
         && [track.accessibilityValue isEqual:tracking ? @"on" : @"off"]
         && track.isAccessibilityEnabled == !readOnly;
     if (!matched) {
-        NSLog(@"Footer layout %@ %@ %@, visible %@ %@ %@, roles %@ %@, values %@ %@, tracking enabled %d",
-            NSStringFromRect(p), NSStringFromRect(l), NSStringFromRect(t),
-            NSStringFromRect(pages.visibleRect), NSStringFromRect(lock.visibleRect), NSStringFromRect(track.visibleRect),
+        NSLog(@"Footer layout %@ %@, visible %@ %@, roles %@ %@, values %@ %@, tracking enabled %d",
+            NSStringFromRect(l), NSStringFromRect(t),
+            NSStringFromRect(lock.visibleRect), NSStringFromRect(track.visibleRect),
             lock.accessibilityRole, track.accessibilityRole, lock.accessibilityValue, track.accessibilityValue,
             track.isAccessibilityEnabled);
     }
@@ -1354,24 +1421,53 @@ static bool vmd_test_code_hover(bool verify) {
     return VMDHover.position >= name.location && VMDHover.position < NSMaxRange(name);
 }
 
-static bool vmd_test_code_brackets(void) {
+static bool vmd_test_code_brackets(int step, bool move) {
     NSTextView *editor = VMDHover.editor;
-    NSUInteger first = NSMaxRange([editor.string rangeOfString:@"function run"]);
-    NSUInteger last = [editor.string rangeOfString:@"): MarkDocX.Result"].location;
-    if (first >= editor.string.length || last >= editor.string.length) return false;
-    NSColor *left = [editor.textStorage attribute:NSBackgroundColorAttributeName atIndex:first effectiveRange:NULL];
-    NSColor *right = [editor.textStorage attribute:NSBackgroundColorAttributeName atIndex:last effectiveRange:NULL];
-    NSColor *body = [editor.textStorage attribute:NSBackgroundColorAttributeName atIndex:first+1 effectiveRange:NULL];
-    return left && [left isEqual:right] && ![left isEqual:body];
+    NSString *text = editor.string;
+    NSString *pattern = step<4 ? @"(command === 'count')" : step<8 ? @"{ source, selection, ast, snapshot }" : @"[\"selected-links\"]";
+    NSRange pair = [text rangeOfString:pattern];
+    if (pair.location==NSNotFound) return false;
+    NSUInteger left=pair.location, right=NSMaxRange(pair)-1;
+    NSUInteger points[]={left,left+1,right,right+1};
+    if (move) {
+        [editor scrollRangeToVisible:pair];
+        editor.selectedRange = step==12 ? NSMakeRange(left,1) : NSMakeRange(points[step%4],0);
+        return true;
+    }
+    NSLayoutManager *lm=editor.layoutManager;
+    NSUInteger count=0;
+    for (NSUInteger i=0;i<text.length;i++) {
+        if (![lm temporaryAttribute:VMDBracketMark atCharacterIndex:i effectiveRange:NULL]) continue;
+        if (i!=left && i!=right) return false;
+        count++;
+    }
+    if(step==12) return count==0;
+    NSColor *first=[lm temporaryAttribute:NSBackgroundColorAttributeName atCharacterIndex:left effectiveRange:NULL];
+    NSColor *last=[lm temporaryAttribute:NSBackgroundColorAttributeName atCharacterIndex:right effectiveRange:NULL];
+    return count==2 && first.alphaComponent==1 && [first isEqual:last];
 }
 
 static bool vmd_test_studio_symbol(const char *needle, int offset, bool click) {
     NSTextView *editor = VMDHover.editor;
-    NSRange name = [editor.string rangeOfString:[NSString stringWithUTF8String:needle] options:NSBackwardsSearch];
-    if (name.location==NSNotFound || offset < 0 || offset > name.length) return false;
+    BOOL kit = [editor isKindOfClass:NSTextView.class];
+    NSString *source = nil;
+    if (kit) source = editor.string;
+#ifdef MDX_SCI
+    else source = [NSString stringWithUTF8String:mdx_text()];
+#endif
+    NSRange name = [source rangeOfString:[NSString stringWithUTF8String:needle] options:NSBackwardsSearch];
+    if (!source || name.location==NSNotFound || offset < 0 || offset > name.length) return false;
     NSRange point = NSMakeRange(name.location+offset,0);
-    [editor scrollRangeToVisible:name];
-    if (!click) { editor.selectedRange = point; return true; }
+    if (kit) {
+        [editor scrollRangeToVisible:name];
+        if (!click) { editor.selectedRange = point; return true; }
+    }
+#ifdef MDX_SCI
+    else {
+        mdx_reveal(name.location,name.length);
+        if (!click) {mdx_select(point.location,0);return true;}
+    }
+#endif
     NSRect rect = [editor firstRectForCharacterRange:NSMakeRange(point.location,1) actualRange:NULL];
     NSPoint p = [editor.window convertPointFromScreen:NSMakePoint(NSMidX(rect),NSMidY(rect))];
     for (NSNumber *type in @[@(NSEventTypeLeftMouseDown),@(NSEventTypeLeftMouseUp)]) {

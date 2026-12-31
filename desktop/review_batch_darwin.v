@@ -3,11 +3,13 @@ module main
 import ui
 import json2
 import math
+import vmarkdown
 
 fn C.vmd_revision_batch(&char, bool) &char
 fn C.vmd_reanchor(&char, &char, &char, bool) bool
 
 struct RevisionChoice {
+	reason   string
 	id       string
 	author   string
 	position int
@@ -33,6 +35,7 @@ fn revision_choices(base string, entries []ReviewEntry) []RevisionChoice {
 	for entry in entries {
 		r := entry.anchor.locate(base) or { ui.TextViewRange{ start: max_int, end: max_int } }
 		choices << RevisionChoice{
+			reason:   if entry.ai_suggestion() { entry.message } else { '' }
 			id:       entry.id
 			author:   entry.author
 			position: r.start
@@ -70,6 +73,7 @@ fn (mut window DesktopWindow) manage_decision(mut app Desktop, action string) ! 
 	path := app.path
 	before := DecisionPoint{ text: file.text, entries: app.review.entries.clone() }
 	snapshot := decision_snapshot(window.review_store, path, file, before)!
+	mut transitions:=[]NativeTransition{}
 	mut after := DecisionPoint{}
 	mut next_id := ''
 	if action in ['review:undo-decision', 'review:redo-decision'] {
@@ -79,6 +83,9 @@ fn (mut window DesktopWindow) manage_decision(mut app Desktop, action string) ! 
 		step := if redo { history.redo.last() } else { history.undo.last() }
 		expected := if redo { step.before } else { step.after }
 		if step.path != path || expected != before { return error(tr(.revision_history_changed)) }
+		if t:=step.transition {
+			transitions << if redo {NativeTransition{t.before,t.after,''}}else{NativeTransition{t.after,t.before,''}}
+		}
 		after = if redo { step.after } else { step.before }
 	} else if action == 'review:batch' {
 		candidates := app.batch_candidates()
@@ -91,6 +98,7 @@ fn (mut window DesktopWindow) manage_decision(mut app Desktop, action string) ! 
 		if answer.ids.len == 0 { return }
 		allowed := choices.filter(answer.reject || !it.blocked).map(it.id)
 		if answer.ids.any(it !in allowed) { return error(tr(.review_changed)) }
+		if !answer.reject { validate_check(before,answer.ids)! }
 		after = before.decide(answer.ids, !answer.reject)!
 	} else if action.starts_with('review:reanchor:') {
 		id := action.all_after('review:reanchor:')
@@ -108,6 +116,7 @@ fn (mut window DesktopWindow) manage_decision(mut app Desktop, action string) ! 
 		next_id = id
 	} else {
 		id := action.all_after_last(':')
+		if action.starts_with('review:accept:') { validate_check(before,[id])! }
 		after = before.decide([id], action.starts_with('review:accept:'))!
 		if app.review.section == .revisions {
 			if candidate := next_review(app.review_rows(), id, false) {
@@ -115,10 +124,30 @@ fn (mut window DesktopWindow) manage_decision(mut app Desktop, action string) ! 
 			}
 		}
 	}
+	window.apply_decision(mut app,action,next_id,path,file,before,snapshot,after,...transitions)!
+}
+
+fn (mut window DesktopWindow) apply_decision(mut app Desktop, action string, next_id string, path string, file vmarkdown.MarkdownFile, before DecisionPoint, snapshot ReviewSnapshot, after DecisionPoint, transitions ...NativeTransition) ! {
 	if window.current().id != app.id || app.path != path || app.original != file || app.dirty() || app.review.entries != before.entries || app.visual.pending_lines > 0 || visual_has_marked_text() {
 		return error(tr(.review_changed))
 	}
 	if after.text != before.text { build_preview(after.text)! }
+	mut step:=ReviewDecision{path:path,before:before,after:after}
+	if transitions.len>0 {
+		t:=transitions[0]
+		if !native_path(path) || app.package_layout()!=t.before || app.read_only {return error(tr(.review_changed))}
+		raw,mut book:=native_read(path)!
+		if (t.digest!='' && review_digest(raw.bytestr())!=t.digest) || book.text!=before.text || book.entries!=before.entries || book.layout!=t.before {return error(tr(.review_changed))}
+		book.text=after.text
+		book.entries=after.entries
+		book.layout=t.after
+		book.collect_assets(path)!
+		book.publish(path,raw)!
+		app.native_layout=t.after
+		app.paged=t.after.paged
+		app.paper_options=t.after.paper
+		step=ReviewDecision{...step,transition:t}
+	} else {
 	commit_decision(window.review_store, path, file, snapshot, after) or {
 		// A failed finalization may follow a successful document replacement.
 		if disk := read_desktop_document(path) {
@@ -130,11 +159,12 @@ fn (mut window DesktopWindow) manage_decision(mut app Desktop, action string) ! 
 		}
 		return err
 	}
+	}
 	mut history := &app.review.decisions
 	match action {
 		'review:undo-decision' { history.redo << history.undo.pop() }
 		'review:redo-decision' { history.undo << history.redo.pop() }
-		else { history.push(ReviewDecision{ path: path, before: before, after: after }) }
+		else { history.push(step) }
 	}
 	app.review.entries = after.entries
 	app.review.edit_history = ReviewEditHistory{}

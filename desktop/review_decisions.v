@@ -9,7 +9,14 @@ struct DecisionPoint {
 	entries []ReviewEntry
 }
 
+struct NativeTransition {
+	before NativeLayout
+	after NativeLayout
+	digest string
+}
+
 struct ReviewDecision {
+	transition ?NativeTransition
 	path   string
 	before DecisionPoint
 	after  DecisionPoint
@@ -101,6 +108,10 @@ fn decision_snapshot(store ReviewStore, path string, file vmarkdown.MarkdownFile
 fn commit_decision(store ReviewStore, path string, file vmarkdown.MarkdownFile, snapshot ReviewSnapshot, after DecisionPoint) ! {
 	if snapshot.staged || store.load(path)!.token != snapshot.token || read_desktop_document(path)! != file {
 		return error(tr(.review_changed))
+	}
+	if native_path(path) {
+		native_store_text(path,file.text,after.text,none,ReviewSnapshot{token:snapshot.token,entries:after.entries})!
+		return
 	}
 	if after.text == file.text {
 		store.save(path, ReviewSnapshot{ token: snapshot.token, entries: after.entries })!

@@ -29,7 +29,7 @@ fn (resize &SidebarResize) outline_width(window_width f64) f64 {
 	default_width := $if windows {
 		math.max(248.0, math.min(292.0, window_width * 0.235))
 	} $else {
-		math.min(278.0, window_width * 0.235)
+		math.min(288.0, math.max(270.0, window_width * 0.235))
 	}
 	desired := if resize.preferred > 0 {
 		resize.preferred
@@ -87,15 +87,15 @@ fn (mut resize SidebarResize) pointer(event ui.PointerEvent, width f64, minimum 
 	}
 }
 
-fn sidebar_resize_handle(id string, divider f64, width f64, window ui.Rect, edge ui.ResizeHandleEdge, phase ui.ResizeHandlePhase, label string, theme ui.ComponentTheme) ?ui.Element {
-	if width < 5 || window.height <= header_height {
+fn sidebar_resize_handle(id string, divider f64, width f64, height f64, edge ui.ResizeHandleEdge, phase ui.ResizeHandlePhase, label string, theme ui.ComponentTheme) ?ui.Element {
+	if width < 5 || height <= 0 {
 		return none
 	}
 	// Keep the grab band inside the sidebar so the reader remains clickable.
 	handle := ui.resize_handle(
 		id:                  id
-		frame:               ui.resize_handle_frame(.horizontal, divider, header_height,
-			window.height - header_height, edge)
+		frame:               ui.resize_handle_frame(.horizontal, divider, document_top(),
+			height, edge)
 		edge:                edge
 		phase:               phase
 		line:                false
@@ -106,6 +106,22 @@ fn sidebar_resize_handle(id string, divider f64, width f64, window ui.Rect, edge
 	return ui.with_tooltip(handle, label)
 }
 
+fn (app &Desktop) sidebar_width_limits(width f64) (f64,f64) {
+	low,high:=outline_width_limits(width)
+	$if macos {
+		if app.sidebar_tab.workspace_panel() {
+			high_limit := math.max(240.0, math.min(480.0, width - 230))
+			return math.min(274.0,high_limit), high_limit
+		}
+		if app.sidebar_tab in [.properties,.styles] {
+			// Keep room for the widest row of inspector controls when explicitly opened.
+			minimum:=math.max(low,math.min(244.0,width-275))
+			return minimum,math.max(high,minimum)
+		}
+	}
+	return low,high
+}
+
 fn (mut app Desktop) handle_outline_resize(action string) bool {
 	event := ui.parse_pointer_event(action) or { return false }
 	if event.action != outline_resize_id || !app.sidebar_visible {
@@ -114,7 +130,7 @@ fn (mut app Desktop) handle_outline_resize(action string) bool {
 	bounds := ui.bounds()
 	width := bounds.width - workspace_left(bounds.width)
 	before := app.document_width(width)
-	minimum, maximum := outline_width_limits(width)
+	minimum, maximum := app.sidebar_width_limits(width)
 	app.outline_resize.pointer(event, width - before, minimum, maximum, .leading, time.ticks())
 	app.reflow_document(before, app.document_width(width))
 	return true

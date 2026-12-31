@@ -30,8 +30,16 @@ $if desktop_ui_test ? {
 		baseline, _ := quote.store(app.source, 1, 1) or { panic(err) }
 		app.source = baseline
 		app.update_preview() or { panic(err) }
-		C.vmd_test_document_width(handle, if paged { 620 } else { 1100 })
+		width := os.getenv('VMD_TEST_RANGE_WIDTH').int()
+		if paged && width > 0 {
+			C.vmd_test_document_size(handle, width, 620)
+		} else {
+			C.vmd_test_document_width(handle, if paged { 620 } else { 1100 })
+		}
 		if paged { window.page_action('paper:toggle') or { panic(err) } }
+		if paged && width > 0 {
+			window.change_sheet_view('paper:zoom:' + os.getenv('VMD_TEST_RANGE_ZOOM').int().str())
+		}
 		delivery_focus(mut app, '茶叶')
 		after_native_test(fn [baseline, paged] () { check_quote_range_gesture(baseline, paged) })
 	}
@@ -46,21 +54,38 @@ $if desktop_ui_test ? {
 	}
 
 	fn check_quote_range_gesture(baseline string, paged bool) {
-		app := (unsafe { desktop }).current()
-		x, y := quote_range_point(app, '茶叶')
-		end_x, end_y := quote_range_point(app, '600')
+		mut app := (unsafe { desktop }).current()
+		if paged && os.getenv('VMD_TEST_RANGE_WIDTH') != '' {
+			frame := app.content_frame(ui.bounds())
+			layout := app.reader_display_layout(frame)
+			focus := app.table_axis_focus(layout) or { panic('Missing table') }
+			scroll := ui.text_view_scroll_id(preview_id)
+			ui.scroll_to_offset(scroll, math.max(0, focus.axes.frame.y - 42))
+			ui.scroll_to_horizontal_offset(scroll, math.max(0, focus.axes.frame.x + reader_inset(frame.width) - 46))
+			println('width ${ui.bounds().width} scale ${app.sheets.scale} horizontal ${app.horizontal_offset()}')
+		}
+		from_amount := os.getenv('VMD_TEST_RANGE_AMOUNT') == '1'
+		x, y := quote_range_point(app, if from_amount { '1200' } else { '茶叶' })
+		end_x, end_y := quote_range_point(app, if from_amount { '咖啡' } else { '600' })
 		handle := ui.native_window_handle()
 		C.vmd_test_move_document_pointer(handle, x, y)
+		assert_quote_cell_hit(handle, x, y)
+		assert_quote_cell_hit(handle, end_x, end_y)
 		C.vmd_test_drag_document_text(handle, x, y, end_x, end_y)
-		after_native_test(fn [baseline, paged] () {
+		after_native_test(fn [baseline, paged, from_amount] () {
 			mut app := (unsafe { desktop }).current()
 			r := quote_selected_range(app)
-			assert r == TableCellRange{TableCoordinate{1, 0}, TableCoordinate{2, 1}}, '${r}'
+			col := if from_amount { 1 } else { 0 }
+			assert r == TableCellRange{TableCoordinate{1, col}, TableCoordinate{2, 1 - col}}, '${r}'
+			assert app.source == baseline && app.object_drag == none && app.table_axis_drag == none
+			assert app.table_range_drag == none && app.table_block_drag == none
 			assert C.vmd_test_copy_selection(ui.native_window_handle(), c'茶叶\t1200\n咖啡\t600')
 			x, y := quote_range_point(app, '1200')
+			assert_quote_cell_hit(ui.native_window_handle(), x, y)
 			C.vmd_test_click_document_point(ui.native_window_handle(), x, y)
 			assert app.active_table_axis_selection() == none && app.visual_text() == '1200', 'Click retained the rectangle or selected ${app.visual_text()}'
 			x3, y3 := quote_range_point(app, '600')
+			assert_quote_cell_hit(ui.native_window_handle(), x3, y3)
 			C.vmd_test_shift_click_document_point(ui.native_window_handle(), x3, y3)
 			assert quote_selected_range(app) == TableCellRange{TableCoordinate{1, 1}, TableCoordinate{2, 1}}
 			C.vmd_test_press_text_key(ui.native_window_handle(), c'\xef\x9c\x80', 126, true)
@@ -74,8 +99,13 @@ $if desktop_ui_test ? {
 		})
 	}
 
+	fn assert_quote_cell_hit(handle voidptr, x f64, y f64) {
+		hit := unsafe { cstring_to_vstring(C.vmd_test_document_hit(handle, x, y)) }
+		assert !hit.starts_with('size:') && !hit.starts_with('table:axis:') && !hit.starts_with('table:insert') && !hit.starts_with('table:fill-handle:') && !hit.starts_with('table:block-edge:'), 'Cell (${x}, ${y}) intercepted by ${hit}'
+	}
+
 	fn quote_selected_range(app &Desktop) TableCellRange {
-		selection := app.active_table_axis_selection() or { panic('No table selection') }
+		selection := app.active_table_axis_selection() or { panic('No table selection, active ${app.visual_text()}, drag ${app.table_range_drag != none}, resize ${app.object_drag != none}, axis ${app.table_axis_drag != none}') }
 		return selection.cells or { panic('No rectangle') }
 	}
 
@@ -158,6 +188,7 @@ $if desktop_ui_test ? {
 			assert y > frame.y && y < frame.y + frame.height
 			handle := ui.native_window_handle()
 			C.vmd_test_move_document_pointer(handle, x, y)
+			assert_quote_cell_hit(handle, x, y)
 			C.vmd_test_document_drag_event(handle, 0, x, y)
 			C.vmd_test_document_drag_event(handle, 1, x + 100, frame.y + frame.height + 4)
 			verify_quote_cross_page(baseline, anchor, destination, ui.scroll_offset(ui.text_view_scroll_id(preview_id)), 45)
@@ -191,6 +222,7 @@ $if desktop_ui_test ? {
 			end_x, end_y := quote_range_point(app, destination)
 			assert end_y > frame.y + 28 && end_y < frame.y + frame.height - 28
 			C.vmd_test_axis_drag_event(handle, 1, end_x, end_y)
+			assert_quote_cell_hit(handle, end_x, end_y)
 			C.vmd_test_axis_drag_event(handle, 2, end_x, end_y)
 			after_native_test(fn [baseline, anchor, destination] () {
 				app := (unsafe { desktop }).current()

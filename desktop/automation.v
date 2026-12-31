@@ -37,7 +37,7 @@ fn macro_empty_images(source string, doc vmarkdown.Document) map[string]int {
 		positions[pos + 2 + positions.len] = pos
 		cursor = pos + 3
 	}
-	probe := vmarkdown.parse_with_options(source.replace('![]', '![x]'), desktop_parse_options) or { return offsets }
+	probe := MarkdownHost{}.parse(source.replace('![]', '![x]')) or { return offsets }
 	verified := probe.find_all(.image)
 	if verified.len != images.len { return offsets }
 	for i, image in images {
@@ -136,7 +136,11 @@ fn macro_node(source string, visit vmarkdown.AstVisit, images map[string]int) ?M
 }
 
 fn macro_model(source string) ![]MacroNode {
-	doc := vmarkdown.parse_with_options(source, desktop_parse_options)!
+	host:=MarkdownHost{}
+    return host.model(source,host.parse(source)!)
+}
+
+fn (_ MarkdownHost) model(source string,doc vmarkdown.Document) []MacroNode {
 	images := macro_empty_images(source, doc)
 	mut nodes := []MacroNode{}
 	mut output := &nodes
@@ -181,7 +185,7 @@ fn (window &DesktopWindow) save_macro_reviews(app &Desktop, reviews []MacroRevie
 			replacement: if r.kind == 'replacement' { r.text } else { '' }
 		}
 	}
-	if vmarkdown.read_markdown_file(app.path)!.text != app.source {
+	if read_desktop_document(app.path)!.text != app.source {
 		return error(tr(.review_conflict))
 	}
 	window.review_store.save(app.path, batch)!

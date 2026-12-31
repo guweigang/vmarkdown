@@ -20,13 +20,7 @@ fn reader_viewport(layout ui.TextViewLayout, offset f64, height f64, dark ...boo
 		// Keep light print fills on the source layout. Only tint mounted rows.
 		mut color := item.grid_color
 		if use_dark && item.kind == .fill && color != 0 {
-			color = match color {
-				0xc9dff8 { u32(0x254567) }
-				0xeef5ff { u32(0x232f40) }
-				0xc2e6d9 { u32(0x214d44) }
-				0xe9f6f0 { u32(0x203630) }
-				else { color }
-			}
+			color = dark_grid_fill(color)
 		}
 		items << ui.TextViewItem{ ...item, container: parent, grid_color: color }
 	}
@@ -34,6 +28,7 @@ fn reader_viewport(layout ui.TextViewLayout, offset f64, height f64, dark ...boo
 }
 
 fn (mut app Desktop) track_preview_scroll() {
+	if app.resize_page_pending {return}
 	if app.reader_scroll != none {
 		$if windows {
 			// Win32 only reports user scrolling here. An offset queued while
@@ -84,4 +79,14 @@ fn reader_top_line(layout ui.TextViewLayout, offset f64) ?ui.TextViewLine {
 		}
 	}
 	return none
+}
+
+fn dark_grid_fill(color u32) u32 {
+	return match color {
+		0xc9dff8 { u32(0x254567) }
+		0xeef5ff { u32(0x232f40) }
+		0xc2e6d9 { u32(0x214d44) }
+		0xe9f6f0 { u32(0x203630) }
+		else { color }
+	}
 }

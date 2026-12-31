@@ -31,6 +31,14 @@ mut:
 	results   chan ImageDownload = chan ImageDownload{cap: max_image_requests}
 }
 
+fn image_reference_count(node ui.TextViewNode) int {
+	mut count := if node.kind == .image && node.url != '' { 1 } else { 0 }
+	for child in node.children {
+		count += image_reference_count(child)
+	}
+	return count
+}
+
 fn document_image_urls(root ui.TextViewNode) []string {
 	mut urls := map[string]bool{}
 	collect_image_urls(root, mut urls)
@@ -52,6 +60,7 @@ fn remote_image_url(src string) bool {
 }
 
 fn local_image_path(src string, document string) ?string {
+	if native_path(document) { return native_cache(document,src) }
 	if src == '' {
 		return none
 	}
@@ -78,6 +87,7 @@ fn (mut app Desktop) resolve_images() {
 	mut remote_count := 0
 	for url in app.preview.image_urls {
 		if remote_image_url(url) {
+			if native_path(app.path) { continue }
 			if remote_count >= max_document_remote_images || url.len > 4096 {
 				continue
 			}

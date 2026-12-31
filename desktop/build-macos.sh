@@ -30,7 +30,21 @@ executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' desktop/Inf
 binary="$app_path/Contents/MacOS/$executable"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
 # Production builds embed the changelog used by the About page.
-"$compiler" -prod -cc clang -path "$resources_tmp/modules|@vlib|@vmodules" -o "$binary" desktop
+studio_flags=()
+case "${MDX_STUDIO_ENGINE:-scintilla}" in
+  scintilla)
+    studio_dir="$resources_tmp/scintilla-build"
+    (cd "$resources_tmp/modules/ui" && patch -p1 < "$root/desktop/scintilla/ui.patch")
+    MDX_TEST_FLAG="" MDX_OBJECT=Studio.o bash desktop/scintilla/build.sh "$studio_dir"
+    studio_flags=(-d studio_sci -ldflags "$studio_dir/Studio.o $studio_dir/libSci.a -lc++ -framework CoreText")
+    for lib in scintilla lexilla; do
+      cp "$studio_dir/$lib/License.txt" "$app_path/Contents/Resources/$lib-License.txt"
+    done
+    ;;
+  textkit) ;; # rollback without downloading the native code editor
+  *) echo 'Unknown MDX_STUDIO_ENGINE' >&2; exit 2 ;;
+esac
+"$compiler" -prod -cc clang ${studio_flags[@]+"${studio_flags[@]}"} -path "$resources_tmp/modules|@vlib|@vmodules" -o "$binary" desktop
 release_heading="$(awk '/^## \[/{print; exit}' CHANGELOG.md)"
 if [[ -z "$release_heading" ]] || ! LC_ALL=C grep -aFq -- "$release_heading" "$binary"; then
   printf 'The packaged executable does not contain the changelog release heading.\n' >&2
@@ -70,7 +84,10 @@ tar -xOzf "$highlight_archive" package/highlight.min.js >"$highlight_resources/h
 tar -xOzf "$highlight_archive" package/LICENSE >"$highlight_resources/LICENSE"
 cp desktop/highlight/tokens.js "$highlight_resources/"
 
+npm ci --prefix share --ignore-scripts --no-fund --no-audit
+bash desktop/stage-share.sh "$app_path"
 bash desktop/stage-macos-scripts.sh "$compiler" "$app_path" "$resources_tmp/scripts"
+bash desktop/stage-macos-agent.sh "$compiler" "$app_path" "$resources_tmp/scripts"
 bash desktop/stage-macos-semantic.sh "$compiler" "$app_path" "$resources_tmp/semantic"
 
 cp assets/MarkDocX.icns assets/markdocx.png "$app_path/Contents/Resources/"

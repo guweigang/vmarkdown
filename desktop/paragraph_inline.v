@@ -164,7 +164,7 @@ fn plain_inline_text(text string) bool {
 
 fn inline_edit_stays_text(text string) bool {
 	// Give the leading separator ordinary paragraph context.
-	fragment := vmarkdown.parse_with_options('Text ' + text, desktop_parse_options) or { return false }
+	fragment := MarkdownHost{}.parse('Text ' + text) or { return false }
 	return fragment.walk(fn (visit vmarkdown.AstVisit) bool {
 		return visit.kind in [.document, .paragraph, .text]
 	})

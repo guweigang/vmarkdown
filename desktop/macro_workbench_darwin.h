@@ -19,7 +19,7 @@
 - (void)reloadItems:(id)sender {
     [visibleRows removeAllObjects];
     NSInteger scope = filter.selectedSegment;
-    NSString *query = search.stringValue;
+    NSString *query = [search.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     for (NSUInteger i=0; i<items.count; i++) {
         NSDictionary *row = items[i];
         if ([removed containsObject:row[@"key"]]) continue;
@@ -76,6 +76,7 @@
 }
 - (void)accept:(id)sender {
     if (phase && sender==list) { [self mark:sender]; return; }
+    if (!phase && ![self currentRow]) return;
     if (sender==batch ? !batch.enabled : !primary.enabled) return;
     operation = sender==batch ? @"batch" : @"use";
     if (!phase) choice = [visibleRows[list.selectedRow] integerValue];
@@ -100,14 +101,17 @@
     toggle = [self button:@"" x:332 width:130 action:@selector(mark:) identifier:@"workbench-toggle"];
     [toggle setFrameOrigin:NSMakePoint(332,67)];
     search = [[[NSSearchField alloc] initWithFrame:NSMakeRect(20,468,292,28)] autorelease];
-    search.placeholderString = zh ? @"搜索" : @"Search";
+    search.identifier = @"workbench-search";
+    search.placeholderString = zh ? @"搜索名称或说明" : @"Search names or descriptions";
     search.delegate = self;
     [self.contentView addSubview:search];
     if (phase) {
         [self label:zh ? @"双击勾选 · 仅修改内存，不保存文件" : @"Double-click to toggle · No files saved" frame:NSMakeRect(20,422,294,32) size:12];
-        countLabel = [self label:@"" frame:NSMakeRect(20,18,260,27) size:13];
+        countLabel = [self label:@"" frame:NSMakeRect(20,18,190,27) size:13];
     } else {
-        filter = [NSSegmentedControl segmentedControlWithLabels:zh ? @[@"全部",@"收藏",@"个人",@"安装",@"内置"] : @[@"All",@"Stars",@"Mine",@"Local",@"Built-in"]
+        NSArray *groups=zh ? @[@"全部",@"收藏",@"个人",@"安装",@"内置"] : @[@"All",@"Stars",@"Mine",@"Local",@"Built-in"];
+        for(NSDictionary *row in items)if([row[@"kind"] integerValue]==5){groups=[groups arrayByAddingObject:zh?@"文档":@"File"];break;}
+        filter = [NSSegmentedControl segmentedControlWithLabels:groups
             trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(reloadItems:)];
         filter.frame = NSMakeRect(18,425,296,32);
         filter.identifier = @"workbench-filter";
@@ -122,6 +126,9 @@
     close.keyEquivalent = @"\033";
     primary = [self button:phase==2 ? (zh ? @"应用所选" : @"Apply Selected") : (zh ? @"预览" : @"Preview")
         x:610 width:175 action:@selector(accept:) identifier:@"workbench-use"];
+    NSTextField *hint = [self label:zh ? @"↑ ↓ 选择    ↩ 确认    Esc 关闭" : @"↑ ↓ Select    ↩ Confirm    Esc Close" frame:NSMakeRect(phase ? 220 : 196,22,268,20) size:12];
+    hint.textColor = NSColor.secondaryLabelColor;
+    primary.keyEquivalent = @"\r";
     vmd_style_primary_action(primary);
     [self runList];
     return @{@"action":operation ?: @"", @"index":@(choice), @"marked":marked.allObjects, @"removed":removed.allObjects};

@@ -53,7 +53,7 @@ fn relative_file_markdown_path(href string) ?string {
 	path := (urllib.parse('./' + suffix) or { return none }).path.trim_string_left('./')
 	if path == '' || path.starts_with('/') || path.contains('\\') || path.contains(':')
 		|| path.bytes().any(it < 32 || it == 127)
-		|| !vmarkdown.is_markdown_file_path(path) {
+		|| (!vmarkdown.is_markdown_file_path(path) && !native_path(path)) {
 		return none
 	}
 	// Dotted first segments followed by a slash are ambiguous with a URL
@@ -80,7 +80,7 @@ fn local_markdown_link(href string, document string) ?string {
 	}
 	url := urllib.parse(raw_url) or { return none }
 	if url.path == '' || url.path.contains('\x00')
-		|| !vmarkdown.is_markdown_file_path(url.path) {
+		|| (!vmarkdown.is_markdown_file_path(url.path) && !native_path(url.path)) {
 		return none
 	}
 	if user := url.user {

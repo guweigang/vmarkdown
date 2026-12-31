@@ -15,7 +15,7 @@ fn (mut w WordDocument) embed(obj LocalObject) ?voffice.Run {
 	if w.path == '' { return none }
 	path := os.real_path(local_image_path(obj.url, w.path)?)
 	root := os.real_path(os.dir(w.path))
-	if root == '' || root == '/' || !path.starts_with(root + '/') || !os.is_file(path) || os.file_size(path) > 16 * 1024 * 1024 {
+	if root == '' || root == '/' || (!native_path(w.path) && !path.starts_with(root + '/')) || !os.is_file(path) || os.file_size(path) > 16 * 1024 * 1024 {
 		return none
 	}
 	size := desktop_image(path)

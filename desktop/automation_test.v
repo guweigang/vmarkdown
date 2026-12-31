@@ -81,3 +81,13 @@ fn test_macro_review_batch_persists_and_accepts_only_on_request() ! {
 	accept_review(store, path, app.original, loaded.entries[1].id)!
 	assert os.read_file(path)! == '登录🙂\n'
 }
+
+fn test_host_parity() ! {
+ src:='<cite>\n\n# 采购报告🙂\n\n</cite>\n\n~~~\n# 假标题\n~~~\n'
+ headings:=build_preview(src)!.headings
+ macro_nodes:=macro_model(src)!.filter(it.kind=='heading')
+ ast:=desktop_plugin_ast(src,{'h':DesktopPluginQuery{kinds:['heading']}},none)!
+ assert headings.len==1 && ast.queries['h'].len==1 && macro_nodes.len==1
+ assert headings[0].label==macro_nodes[0].label
+ assert headings[0].source_offset==ast.queries['h'][0].start
+}

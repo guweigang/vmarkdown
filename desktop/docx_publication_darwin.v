@@ -158,7 +158,15 @@ fn (mut w WordDocument) render(input string) !voffice.Document {
 			if target.kind in ['fig', 'table', 'eq'] {
 				blocks << w.caption(node, target)!
 			} else {
-				blocks << voffice.Block{ bookmark: w.targets[target.id], runs: w.inline_content(node.children, '') }
+				d := preceding_design(source, line) or { ParagraphDesign{} }
+				layout := voffice.ParagraphLayout{ left: int(d.left * 20), right: int(d.right * 20), first: int(d.first * 20), before: int(d.before * 20), after: int(d.after * 20), line: int(d.leading * 240) }
+				mut runs := w.inline_content(node.children, '')
+				if d.size > 0 {
+					for i, run in runs {
+						runs[i] = voffice.Run{ ...run, size_half_points: int(d.size * 2) }
+					}
+				}
+				blocks << voffice.Block{ bookmark: w.targets[target.id], runs: runs, paragraph: layout }
 			}
 		} else {
 			blocks << w.blocks([node], 0)

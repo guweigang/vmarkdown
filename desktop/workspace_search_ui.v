@@ -576,6 +576,6 @@ fn (mut pane WorkspaceSearchPane) overlay(root string, frame ui.Rect, theme ui.C
 	} $else {
 		controls << ui.scroll(workspace_results_id, results_frame, theme.muted, rows)
 	}
-	return ui.view('workspace-search', ui.rect((frame.width - width) / 2, header_height + 12, width,
+	return ui.view('workspace-search', ui.rect((frame.width - width) / 2, document_top() + 12, width,
 		height), panel_box, controls)
 }

@@ -121,7 +121,7 @@ fn local_objects(source string) ![]LocalObject {
 		}
 	}
 	if source.contains('$') {
-		ast := vmarkdown.parse_with_limits(source, vmarkdown.ParseOptions{ ...desktop_parse_options, latex_math: true, no_html_blocks: false, no_html_spans: false }, desktop_preview_limits)!
+		ast := MarkdownHost{}.objects(source)!
 		for visit in ast.find_all(.latex_math) {
 			n := visit.node as vmarkdown.LatexMathNode
 			marker := if n.display { '$$' } else { '$' }

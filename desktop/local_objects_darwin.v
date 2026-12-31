@@ -12,14 +12,47 @@ fn image_control_id(item ui.TextViewItem) string {
 	return 'object:image:' + item.frame.y.str() + ':' + review_digest(item.path)
 }
 
+// Only mounted, editable pictures participate. Keep the full image as the
+// hover target so that entering a control does not dismiss its own toolbar.
+fn (app &Desktop) hovered_picture(frame ui.Rect, pointer ?TableMenuPointer) int {
+	if app.image_hover_frames.len == 0 { return -1 }
+	point := pointer or { return -1 }
+	if !table_menu_contains(frame, point) { return -1 }
+	local := TableMenuPointer{
+		x: point.x - frame.x + app.horizontal_offset()
+		y: point.y - frame.y + ui.scroll_offset(ui.text_view_scroll_id(preview_id))
+	}
+	for i, rect in app.image_hover_frames {
+		if table_menu_contains(rect, local) { return i }
+	}
+	return -1
+}
+
+const image_button_size = 26.0
+const image_button_gap = 3.0
+
+fn image_handle_style(theme ui.ComponentTheme) ui.BoxStyle {
+	return ui.BoxStyle{
+		bg: theme.background
+		radius: image_button_size / 2
+		border_color: theme.border
+		border_top: 1
+		border_bottom: 1
+		border_left: 1
+		border_right: 1
+	}
+}
+
 fn image_control(item ui.TextViewItem, inset f64, theme ui.ComponentTheme) ui.Element {
-	frame := ui.rect(inset + item.frame.x + math.max(0, item.frame.width - 31), item.frame.y + 3, 28, 25)
+	frame := ui.rect(inset + item.frame.x + math.max(0, item.frame.width - image_button_size - image_button_gap),
+		item.frame.y + image_button_gap, image_button_size, image_button_size)
+	label := if (unsafe { desktop }).preferences.chinese() { '调整大小、替换图片或编辑题注' } else { 'Resize, replace or edit caption' }
 	return ui.Element{
-		...ui.button(image_control_id(item), '', frame, ui.BoxStyle{ bg: theme.background, radius: 6 }, ui.TextStyle{ color: theme.foreground })
+		...ui.button(image_control_id(item), '', frame, image_handle_style(theme), ui.TextStyle{ color: theme.foreground })
 		image_path:          'symbol:slider.horizontal.3'
 		button_image_size:   14
-		tooltip:             tr(.local_objects)
-		accessibility_label: tr(.local_objects)
+		tooltip:             label
+		accessibility_label: label
 	}
 }
 

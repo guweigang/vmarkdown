@@ -26,7 +26,7 @@ $if desktop_ui_test ? {
 		app := (unsafe { desktop }).current()
 		assert ui.bounds().width <= 551
 		assert C.vmd_test_footer_modes(handle, false, false)
-		assert C.vmd_test_click_visible_tab_action(handle, c'paper:toggle')
+		assert C.vmd_test_view_command(c'Page View', c'分页视图')
 		assert app.paged
 		assert C.vmd_test_click_visible_tab_action(handle, c'read-only')
 		assert app.read_only && !app.review.tracking
@@ -65,7 +65,7 @@ $if desktop_ui_test ? {
 		}) or { panic(err) }
 		window.load_review_entries(mut doc) or { panic(err) }
 		if os.getenv('VMD_TEST_READ_ONLY_PAGED') == '1' {
-			assert C.vmd_test_click_studio_button(handle, c'paper:toggle')
+			assert C.vmd_test_view_command(c'Page View', c'分页视图')
 			assert doc.paged && !doc.read_only
 		}
 		other := os.join_path(os.dir(doc.path), 'Other.md')
@@ -115,7 +115,7 @@ $if desktop_ui_test ? {
 		mut doc := window.current()
 		assert doc.id == id && doc.mode == .edit && doc.read_only
 		assert (doc.rendered_selection() or { panic("Selection lost") }) == range
-		assert ui.scroll_offset(ui.text_view_scroll_id(preview_id)) == scroll
+		assert ui.scroll_offset(ui.text_view_scroll_id(preview_id)) == scroll, 'expected ${scroll}, actual ${ui.scroll_offset(ui.text_view_scroll_id(preview_id))}'
 		assert_dirty_tab_state(doc, source)
 		assert native_text_view(doc.visual_id()) == none
 		assert !C.vmd_test_has_view(ui.native_window_handle(), c'selection-actions')

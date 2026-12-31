@@ -97,11 +97,21 @@ fn table_protected_cells(spec GridSpec, bounds TableCellRange) bool {
 fn table_context_items(cell VisualTableCell, spec GridSpec, bounds TableCellRange, selection ?TableAxisSelection, can_write bool) []ui.MenuItem {
 	mut items := [
 		ui.MenuItem{id: 'copy', title: tr(.table_copy_contents)},
-		ui.MenuItem{id: 'paste', title: tr(.table_paste_contents), enabled: can_write},
-		ui.MenuItem{id: 'clear', title: tr(.table_clear_contents), enabled: can_write && !table_protected_cells(spec, bounds)},
+		ui.MenuItem{separator: true},
 		ui.MenuItem{id: 'all', title: tr(.table_select_all), enabled: if selected := selection { !selected.whole } else { true }},
 	]
 	if !can_write { return items }
+	items.insert(1, ui.MenuItem{id: 'paste', title: tr(.table_paste_contents)})
+	items.insert(2, ui.MenuItem{id: 'clear', title: tr(.table_clear_contents), enabled: !table_protected_cells(spec, bounds)})
+	if selection == none {
+		mut structure := []ui.MenuItem{}
+		for entry in cell.menu_items() {
+			op := TableEditAction.from_string(entry.id) or { continue }
+			if op == .delete_row { structure << ui.MenuItem{separator: true} }
+			structure << ui.MenuItem{id: 'structure:' + entry.id, title: entry.label, enabled: entry.enabled}
+		}
+		items << ui.MenuItem{title: if (unsafe { desktop }).preferences.chinese() { '行与列' } else { 'Rows and Columns' }, items: structure}
+	}
 	rows := selection == none || (bounds.left() == 0 && bounds.right() == cell.columns - 1)
 	cols := selection == none || (bounds.top() == 0 && bounds.bottom() == cell.rows.len - 1)
 	mut moves := []ui.MenuItem{}
@@ -147,6 +157,20 @@ fn (mut window DesktopWindow) perform_table_context_action(action string, positi
 		return
 	}
 	if !app.table_range_allowed() || app.review.tracking { return }
+	if action.starts_with('structure:') {
+		if selection != none { return }
+		op := TableEditAction.from_string(action.all_after('structure:')) or { return }
+		if !cell.permits(op) { return }
+		before := app.source
+		app.capture_view()
+		if before != app.source { return }
+		if !app.apply_table_edit(position, cell, op) { return error(tr(.visual_edit_source)) }
+		app.visual.selection = VisualSelection{}
+		app.refresh_visual_at_scroll()
+		app.restore_visual_selection()
+		app.reveal_visual_caret()
+		return
+	}
 	match action {
 		'paste' { window.paste_table_rectangle(ui.clipboard_text() or { return }) }
 		'clear' { window.paste_table_rectangle('""') }

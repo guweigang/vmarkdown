@@ -48,6 +48,16 @@ fn collect_commands(group string, items []ui.MenuItem, mut rows []QuickCommand, 
 			'paper:paragraph' { '段落 行距 缩进 制表位 paragraph tabs spacing' }
 			'grid:edit' { '表格 合并 拆分 排序 公式 table formula merge' }
 			'grid:import' { '导入电子表格 Excel XLSX CSV TSV import spreadsheet' }
+			'native-save' { '存储为 原生文档 打包 分享 mdocx bundle' }
+			'proof-center' { 'AI 专业审校中心 术语 日期 引用 格式 报告 proof center' }
+			'ai-check' { 'AI 智能审校 采购 报价 金额 合同 核查 audit check' }
+			'ai-polish' { 'AI 全文润色 审阅 修订 polish review' }
+			'ai-inline' { 'AI 原位编辑 选区 改写 inline edit' }
+			'agent:show' { '智能助手 对话 会话 AI Agent chat' }
+			'agent:settings' { '模型配置中心 AI model settings' }
+			'workbench' { '智能文档工作台 AI 问答 改写 校对 assistant rewrite proofread' }
+			'compare-word' { '比较 合并 Word 回传稿 差异 compare merge docx' }
+			'import-word' { '导入 Word 文档 预览 草稿 office docx import' }
 			'paper:docx' { '导出 Word 文档 副本 office docx export' }
 			'paper:show' { '打印 页面设置 导出 PDF print export layout' }
 			'paper:toggle' { '分页 连续 page view' }
@@ -105,6 +115,9 @@ fn (mut window DesktopWindow) document_context(event voidptr) bool {
 	mut entries := []ui.MenuItem{}
 	menus := window.document_menus()
 	for key in choices {
+		if key in ['inspector:show', 'commands'] && entries.len > 0 && !entries.last().separator {
+			entries << ui.MenuItem{separator: true}
+		}
 		for menu in menus {
 			for item in menu.items {
 				if item.id == key && item.enabled {

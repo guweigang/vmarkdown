@@ -28,3 +28,11 @@
 模块边界和扩展契约见 [voffice 设计](VOFFICE.md)。
 
 高保真排版及动态域的后续实现见 [DOCX 高保真交付](DOCX_FIDELITY.md)。
+
+导入见 [DOCX 高保真导入](DOCX_IMPORT_FIDELITY.md)。
+
+协作交付见 [Word 双向审阅](DOCX_REVIEW.md)。交付副本保留原有语义，审阅副本须在导出时显式选择。
+
+收到修订后的副本时，在原 Markdown 标签使用[比较并合并 Word 回传稿](DOCX_MERGE.md)。对应的本机基准和导出版本号均须可用。
+
+对可定位的顶层表格，可[逐项合并单元格、行列与矩形合并区域](DOCX_TABLE_MERGE.md)。导出仍使用公式结果，回传后使用本地公式计算。

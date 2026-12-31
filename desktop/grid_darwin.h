@@ -172,42 +172,14 @@ static const char *vmd_grid_file(void) {
     return [p runModal]==NSModalResponseOK?p.URL.path.UTF8String:NULL;
 }
 
-// Stream individual, fixed workbook parts. No extraction to disk or execution
-// of cell contents. Bound decompressed XML before handing it to Foundation.
-static NSXMLDocument *vmd_grid_xml(NSString *path,NSString *part) {
-    NSTask *task=[[[NSTask alloc] init] autorelease];
-    task.executableURL=[NSURL fileURLWithPath:@"/usr/bin/unzip"];
-    task.arguments=@[@"-p",path,part];
-    task.standardInput=[NSFileHandle fileHandleWithNullDevice];
-    task.standardError=[NSFileHandle fileHandleWithNullDevice];
-    NSPipe *pipe=[NSPipe pipe];
-    task.standardOutput=pipe;
-    if (![task launchAndReturnError:NULL]) return nil;
-    NSMutableData *xml=[NSMutableData data];
-    while (1) {
-        NSData *data=[pipe.fileHandleForReading readDataOfLength:65536];
-        if (!data.length) break;
-        if (xml.length+data.length>8388608) {
-            [pipe.fileHandleForReading closeFile];
-            [task terminate];
-            [task waitUntilExit];
-            return nil;
-        }
-        [xml appendData:data];
-    }
-    [task waitUntilExit];
-    if (task.terminationStatus || !xml.length) return nil;
-    NSString *text=[[[NSString alloc] initWithData:xml encoding:NSUTF8StringEncoding] autorelease];
-    if (!text || [text containsString:@"<!"] || [text rangeOfString:@"\0"].location!=NSNotFound) return nil;
-    return [[[NSXMLDocument alloc] initWithXMLString:text options:NSXMLNodeLoadExternalEntitiesNever error:NULL] autorelease];
-}
+#import "office_xml_darwin.h"
 
 static const char *vmd_grid_xlsx(const char *file) {
     NSString *path=@(file);
-    NSXMLDocument *book=vmd_grid_xml(path,@"xl/workbook.xml");
+    NSXMLDocument *book=vmd_office_xml(path,@"xl/workbook.xml");
     NSXMLElement *sheet=[[book nodesForXPath:@"//*[local-name()='sheet']" error:NULL] firstObject];
     NSString *rid=[sheet attributeForName:@"r:id"].stringValue;
-    NSXMLDocument *rels=vmd_grid_xml(path,@"xl/_rels/workbook.xml.rels");
+    NSXMLDocument *rels=vmd_office_xml(path,@"xl/_rels/workbook.xml.rels");
     NSString *part=nil;
     for (NSXMLElement *link in rels.rootElement.children) {
         if (link.kind!=NSXMLElementKind || ![[link attributeForName:@"Id"].stringValue isEqual:rid]) continue;
@@ -218,8 +190,8 @@ static const char *vmd_grid_xlsx(const char *file) {
         break;
     }
     if (!part) return NULL;
-    NSXMLDocument *ws=vmd_grid_xml(path,part);
-    NSArray *shared=[vmd_grid_xml(path,@"xl/sharedStrings.xml") nodesForXPath:@"//*[local-name()='si']" error:NULL];
+    NSXMLDocument *ws=vmd_office_xml(path,part);
+    NSArray *shared=[vmd_office_xml(path,@"xl/sharedStrings.xml") nodesForXPath:@"//*[local-name()='si']" error:NULL];
     NSMutableDictionary *cells=[NSMutableDictionary dictionary];
     NSUInteger bytes=0;
     for (NSXMLElement *cell in [ws nodesForXPath:@"//*[local-name()='sheetData']/*[local-name()='row']/*[local-name()='c']" error:NULL]) {

@@ -100,6 +100,14 @@ fn (mut window DesktopWindow) edit_grid(pos int, cell VisualTableCell, start_for
 	if isnil(raw) { return }
 	if window.current().id != id || app.source != before { return error(tr(.review_changed)) }
 	cmd := json2.decode[GridCommand](unsafe { cstring_to_vstring(raw) })!
+	window.submit_grid_command(pos,cell,mut g,cmd)!
+}
+
+fn (mut window DesktopWindow) submit_grid_command(pos int, cell VisualTableCell, mut g Grid, cmd GridCommand) ! {
+	mut app := window.current()
+	if !app.editing_surface() || app.review.tracking { return }
+	before:=app.source
+	key:=grid_address(cell.row,cell.column)
 	g.apply_command(cell.row, cell.column, cmd)!
 	row := if cmd.op == 'sum' { g.spec.rows - 1 } else { cell.row }
 	draft_cell := if cmd.op == 'formula' { key } else { '' }

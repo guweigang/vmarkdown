@@ -61,7 +61,7 @@ $if desktop_ui_test ? {
 		draft := read_only_save_fixture().replace('采购报价单原文', '待保存的采购报价单')
 		assert_dirty_tab_state(locked, draft)
 		actual := read_only_save_view(locked)
-		assert actual.scroll_id == view.scroll_id && math.abs(actual.scroll - view.scroll) <= 2
+		assert actual.scroll_id == view.scroll_id && math.abs(actual.scroll - view.scroll) <= 2, 'expected ${view}, got ${actual}'
 		assert actual.rendered == view.rendered && actual.selection == view.selection
 		moment := os.getenv('VMD_TEST_DRAFT_RECOVERY_EXPECT')
 		conflict := os.getenv('VMD_TEST_DRAFT_RECOVERY_CONFLICT') == '1'

@@ -57,20 +57,12 @@ fn (preview PreviewHtml) source_offset(render_input_offset int) int {
 	return render_input_offset + shift
 }
 
-struct PreviewHtmlTag {
-	name       string
-	attributes map[string]string
-	end        int
-	closing    bool
-	single     bool
+fn preview_html_fragments(source string) []PreviewHtmlFragment {
+	ast := MarkdownHost{}.structure(source) or { return [] }
+	return preview_fragments_from_ast(source, ast)
 }
 
-fn preview_html_fragments(source string) []PreviewHtmlFragment {
-	ast := vmarkdown.parse_with_limits(source, vmarkdown.ParseOptions{
-		...desktop_parse_options
-		no_html_blocks: false
-		no_html_spans:  false
-	}, desktop_preview_limits) or { return [] }
+fn preview_fragments_from_ast(source string, ast vmarkdown.Document) []PreviewHtmlFragment {
 	mut fragments := []PreviewHtmlFragment{}
 	for kind in [vmarkdown.AstNodeKind.raw_html_block, .raw_html_inline] {
 		for visit in ast.find_all(kind) {
@@ -103,7 +95,7 @@ fn render_desktop_preview_html(source string) !PreviewHtml {
 	}
 	if fragments.len == 0 {
 		return PreviewHtml{
-			html: desktop_render_html(source)!
+			html: MarkdownHost{}.render_html(source)!
 		}
 	}
 	prefix := 'VMDHTML' + rand.uuid_v4().replace('-', '')
@@ -161,11 +153,11 @@ fn render_desktop_preview_html(source string) !PreviewHtml {
 	}
 	if replacements.len == 0 {
 		return PreviewHtml{
-			html: desktop_render_html(source)!
+			html: MarkdownHost{}.render_html(source)!
 		}
 	}
 	markdown.write_string(source[offset..])
-	rendered := desktop_render_html(markdown.str())!
+	rendered := MarkdownHost{}.render_html(markdown.str())!
 	return PreviewHtml{
 		html:          rendered.replace_each(replacements)
 		block_marker:  prefix
@@ -173,12 +165,6 @@ fn render_desktop_preview_html(source string) !PreviewHtml {
 		inline_html:   inline_html
 		translations:  translations
 	}
-}
-
-fn desktop_render_html(source string) !string {
-	return vmarkdown.render_html_with_limits(source,
-		vmarkdown.HtmlRenderOptions{ parser: desktop_parse_options, task_mark_offsets: true },
-		vmarkdown.HtmlRenderLimits{ max_input_bytes: desktop_document_bytes + 1024 * 1024, max_output_bytes: 32 * 1024 * 1024 })
 }
 
 fn (preview PreviewHtml) rendered_blocks(rendered string) []vmarkdown.SourceSpan {
@@ -238,7 +224,7 @@ fn sanitize_preview_html(fragment string, mut center []bool) ?string {
 	return out.str()
 }
 
-fn render_preview_html_tag(tag PreviewHtmlTag, mut center []bool) string {
+fn render_preview_html_tag(tag vmarkdown.PreviewHtmlTag, mut center []bool) string {
 	if tag.closing {
 		if tag.name in ['p', 'center'] && center.len > 0 {
 			center.pop()
@@ -310,84 +296,6 @@ fn allow_preview_html_url(value string) bool {
 	}
 }
 
-fn preview_html_space(c u8) bool {
-	return c in [` `, `\t`, `\r`, `\n`, `\x0c`]
-}
-
-fn read_preview_html_tag(text string, start int) ?PreviewHtmlTag {
-	if start >= text.len || text[start] != `<` {
-		return none
-	}
-	mut pos := start + 1
-	closing := pos < text.len && text[pos] == `/`
-	if closing {
-		pos++
-	}
-	if pos >= text.len || !text[pos].is_letter() {
-		return none
-	}
-	name_start := pos
-	for pos < text.len && (text[pos].is_alnum() || text[pos] in [`-`, `:`]) {
-		pos++
-	}
-	name := text[name_start..pos].to_lower()
-	mut attributes := map[string]string{}
-	for pos < text.len {
-		if text[pos] == `>` {
-			return PreviewHtmlTag{ name: name, attributes: attributes, end: pos + 1, closing: closing, single: name in preview_html_void_tags }
-		}
-		if !closing && text[pos] == `/` && pos + 1 < text.len && text[pos + 1] == `>` {
-			return PreviewHtmlTag{ name: name, attributes: attributes, end: pos + 2, single: true }
-		}
-		if preview_html_space(text[pos]) {
-			pos++
-			continue
-		}
-		if closing {
-			return none
-		}
-		attr_start := pos
-		for pos < text.len && !preview_html_space(text[pos]) && text[pos] !in [`=`, `>`, `/`, `"`,
-			`'`, `<`] {
-			pos++
-		}
-		if pos == attr_start {
-			return none
-		}
-		attr := text[attr_start..pos].to_lower()
-		for pos < text.len && preview_html_space(text[pos]) {
-			pos++
-		}
-		mut value := ''
-		if pos < text.len && text[pos] == `=` {
-			pos++
-			for pos < text.len && preview_html_space(text[pos]) {
-				pos++
-			}
-			value, pos = read_preview_html_value(text, pos)?
-		}
-		if attr !in attributes {
-			attributes[attr] = value
-		}
-	}
-	return none
-}
-
-fn read_preview_html_value(text string, start int) ?(string, int) {
-	quote := text[start] or { return none }
-	if quote in [`"`, `'`] {
-		end := text.index_after([quote].bytestr(), start + 1)?
-		return text[start + 1..end], end + 1
-	}
-	mut end := start
-	for end < text.len && !preview_html_space(text[end]) && text[end] != `>` {
-		if text[end] in [`"`, `'`, `<`, `=`, `\x60`] {
-			return none
-		}
-		end++
-	}
-	if end == start {
-		return none
-	}
-	return text[start..end], end
+fn read_preview_html_tag(text string, start int) ?vmarkdown.PreviewHtmlTag {
+	return vmarkdown.read_preview_html_tag(text, start)
 }

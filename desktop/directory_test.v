@@ -130,7 +130,7 @@ fn test_directory_follows_standalone_files_but_keeps_an_explicit_workspace() {
 	os.write_file(outside, '# Notes')!
 	mut pane := DirectoryPane{}
 	pane.follow_file(inside)
-	assert pane.root == os.dir(inside) && pane.shown && !pane.workspace
+	assert pane.root == os.dir(inside) && pane.shown == !desktop_uses_appkit && !pane.workspace
 	assert pane.state.active == inside
 	assert ui.tree_view_selected_ids(pane.nodes) == [inside]
 	pane.shown = false
@@ -208,4 +208,22 @@ fn test_standalone_tree_keeps_its_root_when_following_a_descendant() {
 	pane.follow_file(first)
 	assert pane.root == root
 	assert ui.tree_view_selected_ids(pane.nodes) == [first]
+}
+
+fn test_directory_and_inspector_share_width_budget() {
+	$if macos {
+		mut window := DesktopWindow{}
+		window.new_tab()
+		window.directory = DirectoryPane{ root: '/project', shown: true }
+		window.directory.resize.preferred = directory_max_width
+		mut app := window.current()
+		for tab in [SidebarTab.properties, .styles, .review, .versions, .agent] {
+			app.sidebar_tab = tab
+			for width in [900.0, 1040.0, 1280.0] {
+				assert app.document_width(window.workspace_width(width)) >= reader_min_width
+			}
+		}
+		app.sidebar_visible = false
+		assert window.directory_width(900) == directory_max_width
+	}
 }

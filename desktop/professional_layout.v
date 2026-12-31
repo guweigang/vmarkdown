@@ -9,8 +9,13 @@ import strings
 const format_prefix = '<!-- vmd-p1:'
 const section_prefix = '<!-- vmd-s1:'
 
+const paragraph_fonts = ['', 'PingFang SC','Songti SC','Kaiti SC','Helvetica Neue','Georgia','Menlo']
+
 struct ParagraphDesign {
 mut:
+	family string @[omitempty]
+	ink u32 @[omitempty]
+	placement string @[omitempty]
 	name    string
 	left    f64
 	right   f64
@@ -45,7 +50,7 @@ struct SectionNote {
 }
 
 fn (d ParagraphDesign) valid() bool {
-	if d.name.len > 120 || d.tabs.len > 32 || d.name.contains_any('\n\r\x00') { return false }
+	if d.family.len > 256 || d.family.bytes().any(it < 32) || d.ink > 0xffffff || d.placement !in ['', 'center', 'right'] || d.name.len > 120 || d.tabs.len > 32 || d.name.contains_any('\n\r\x00') { return false }
 	for n in [d.left, d.right, d.first, d.before, d.after, d.leading, d.size] {
 		if math.is_nan(n) || math.is_inf(n, 0) { return false }
 	}
@@ -135,7 +140,16 @@ fn section_notes(source string) []SectionNote {
 }
 
 fn (d ParagraphDesign) style() ui.TextViewParagraphStyle {
-	return ui.TextViewParagraphStyle{ left: d.left, right: d.right, first: d.first, before: d.before, after: d.after, leading: d.leading, size: d.size, tabs: d.tabs }
+	base := ui.TextViewParagraphStyle{ left: d.left, right: d.right, first: d.first, before: d.before, after: d.after, leading: d.leading, size: d.size, tabs: d.tabs }
+	$if macos {return ui.TextViewParagraphStyle{...base,family:d.family, ink:d.ink,placement:match d.placement {'center'{ui.TextViewAlign.center} 'right'{ui.TextViewAlign.right} else{ui.TextViewAlign.left}}}}
+	return base
+}
+
+fn gap_design(gap string) ?ParagraphDesign {
+	i := gap.last_index(format_prefix) or {return none}
+	tail := gap[i..]
+	n := tail.index(' -->') or {return none}
+	return parse_design(tail[..n+4])
 }
 
 // The HTML view stores paragraph positions in HTML bytes. Only a complete
@@ -154,10 +168,20 @@ fn paragraph_styles(doc ui.TextViewDocument) map[int]ui.TextViewParagraphStyle {
 			gap := doc.source[end..at]
 			if gap.contains(cover_prefix) { cover = true }
 			if gap.contains(cover_end) { cover = false }
-			if node.kind == .list { nested_styles(node, roles, foot, mut styles) }
+			if node.kind == .list {
+				nested_styles(node, roles, foot, mut styles)
+				// A paragraph converted to a list keeps its direct formatting.
+				if first:=node.children[0] {
+					if body:=first.children[0] {
+						if body.kind==.paragraph {
+							if note:=gap_design(gap) {styles[body.source_start]=note.style()}
+						}
+					}
+				}
+			}
 			if node.kind == .heading {
 				d := roles['h' + node.level.str()] or { ParagraphDesign{} }
-				styles[at] = ui.TextViewParagraphStyle{ ...d.style(), accent: doc.source.contains(book_prefix) }
+				styles[at] = ui.TextViewParagraphStyle{ ...d.style(), accent: !book.neutral && doc.source.contains(book_prefix) }
 			}
 			if node.kind != .paragraph {
 				end = node.source_end
@@ -165,13 +189,8 @@ fn paragraph_styles(doc ui.TextViewDocument) map[int]ui.TextViewParagraphStyle {
 			}
 			caption := gap.contains(field_prefix + 'fig:') || gap.contains(field_prefix + 'table:') || gap.contains(field_prefix + 'eq:')
 			if d := roles[if caption { 'caption' } else { 'body' }] { styles[at] = d.style() }
-			if i := gap.last_index(format_prefix) {
-				tail := gap[i..]
-				if n := tail.index(' -->') {
-					if design := parse_design(tail[..n + 4]) {
-						styles[at] = ui.TextViewParagraphStyle{ ...design.style(), accent: cover && design.size >= 24 }
-					}
-				}
+			if design := gap_design(gap) {
+				styles[at] = ui.TextViewParagraphStyle{ ...design.style(), accent: cover && design.size >= 24 }
 			}
 		}
 		end = node.source_end
@@ -237,7 +256,7 @@ fn (app &Desktop) format_change(d ParagraphDesign, operation string, original st
 	notes := format_notes(app.source)
 	positions := app.format_positions()
 	mut fallback:=ParagraphDesign{}
-	if operation.starts_with('ruler:') {
+	if operation.starts_with('ruler:') || operation.starts_with('panel:') {
 		if book:=rendered_book(app.preview.doc.source) {fallback=book.by_role()['body']}
 	}
 	mut edits := []VisualChange{}
@@ -256,10 +275,22 @@ fn (app &Desktop) format_change(d ParagraphDesign, operation string, original st
 		for pos in positions {
 			nl := markdown_newline(app.source, pos)
 			mut target := d
-			if operation.starts_with('ruler:') {
+			if operation.starts_with('ruler:') || operation.starts_with('panel:') {
 				prev := design_at(app.source, notes, pos) or { FormatNote{design:fallback} }
 				target = ParagraphDesign{ ...prev.design, name: '' }
 				match operation {
+					'panel:family' { target.family = d.family }
+					'panel:size' { target.size = d.size }
+					'panel:align' { target.placement = d.placement }
+					'panel:ink' { target.ink = d.ink }
+					'panel:leading' { target.leading = d.leading }
+					'panel:before' { target.before = d.before }
+					'panel:after' { target.after = d.after }
+					'panel:left' { target.left = d.left
+						if target.first < -target.left { target.first = -target.left }
+					}
+					'panel:right' { target.right = d.right }
+					'panel:first' { target.first = d.first }
 					'ruler:left' { target.left = d.left }
 					'ruler:right' { target.right = d.right }
 					'ruler:first' { target.first = d.first }

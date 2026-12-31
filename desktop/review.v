@@ -12,6 +12,7 @@ const review_prototype_version = 1
 const review_sidecar_suffix = '.review.json'
 
 struct ReviewAnchor {
+	detached bool @[omitempty] // ambiguous online quote, keep the thread but disable navigation
 	start  int // UTF-8 byte offset in the decoded Markdown
 	exact  string
 	prefix string
@@ -96,7 +97,7 @@ fn make_review_anchor(source string, range ui.TextViewRange) !ReviewAnchor {
 }
 
 fn (anchor ReviewAnchor) locate(source string) ?ui.TextViewRange {
-	if anchor.exact.len > source.len {
+	if anchor.detached || anchor.exact.len > source.len {
 		return none
 	}
 	if anchor.start >= 0 && anchor.start <= source.len - anchor.exact.len {
@@ -174,6 +175,10 @@ fn (store JsonReviewStore) path(document string) string {
 }
 
 fn (store JsonReviewStore) load(document string) !ReviewSnapshot {
+	if native_path(document) {
+		_,book:=native_read(document)!
+		return book.snapshot()
+	}
 	path := store.path(document)
 	if !os.exists(path) {
 		return ReviewSnapshot{}
@@ -199,6 +204,10 @@ fn (store JsonReviewStore) load(document string) !ReviewSnapshot {
 }
 
 fn (store JsonReviewStore) save(document string, snapshot ReviewSnapshot) ! {
+	if native_path(document) {
+		native_review_write(document,snapshot,snapshot.entries)!
+		return
+	}
 	store.write_records(document, snapshot, PrototypeReviewFile{ version: review_prototype_version, entries: snapshot.entries })!
 }
 
@@ -358,6 +367,11 @@ fn accept_review(store ReviewStore, path string, original vmarkdown.MarkdownFile
 	}
 	index := review_index(snapshot.entries, id)!
 	entry := snapshot.entries[index]
+	if native_path(path) {
+		before := DecisionPoint{text:original.text,entries:snapshot.entries}
+		commit_decision(store,path,original,snapshot,before.decide([id],true)!)!
+		return
+	}
 	candidate := entry.propose(original.text)!
 	range := entry.anchor.locate(original.text) or { return error(tr(.review_conflict)) }
 	// Check encoding before recording intent. A staged entry makes interruption

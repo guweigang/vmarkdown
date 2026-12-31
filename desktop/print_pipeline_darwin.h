@@ -2,6 +2,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
 #import <PDFKit/PDFKit.h>
+#import "pdf_unicode_darwin.h"
 
 typedef int (*VMDPageChange)(void *,int,int,const char *,int);
 typedef struct {
@@ -37,7 +38,7 @@ typedef bool (*VMDPaperLayout)(void *,void *,double,double);
     BOOL skipFirst, chinese;
     NSString *heading, *footer, *filename, *pageLabel;
     NSMutableArray *bookmarks, *links;
-    NSMutableDictionary *pictures;
+    NSMutableDictionary *pictures, *glyphs;
 }
 - (void)begin:(int)index total:(int)total clip:(double)clip;
 @end
@@ -66,10 +67,28 @@ static void vmd_page_boundary(void *ptr,int page,int start,double y) {
     [m->breaks appendBytes:&run length:sizeof run];
 }
 
+static NSArray *vmdFamilies(void) {
+    static NSArray *names;
+    if (!names) names = [[NSFontManager.sharedFontManager.availableFontFamilies sortedArrayUsingSelector:@selector(localizedStandardCompare:)] copy];
+    return names;
+}
+static const char *vmd_families(void) {
+    return [[vmdFamilies() componentsJoinedByString:@"\n"] UTF8String];
+}
+static int vmd_family_index(const char *name) {
+    if (!name || !*name) return 0;
+    NSUInteger i = [vmdFamilies() indexOfObject:@(name)];
+    return i == NSNotFound ? 0 : (int)i+1;
+}
 static NSFont *vmdPaperFont(CGFloat size,int flags) {
     CGFloat weight = (flags&1) ? NSFontWeightBold : NSFontWeightRegular;
     NSFont *font = (flags&2) ? [NSFont monospacedSystemFontOfSize:size weight:weight] :
         [NSFont systemFontOfSize:size weight:weight];
+    NSArray *families = vmdFamilies();
+    NSUInteger index = flags >> 8;
+    if (index && index <= families.count && !(flags&2)) {
+        font = [NSFontManager.sharedFontManager fontWithFamily:families[index-1] traits:(flags&1)?NSBoldFontMask:0 weight:(flags&1)?9:5 size:size] ?: font;
+    }
     if (flags&4) font = [NSFontManager.sharedFontManager convertFont:font toHaveTrait:NSItalicFontMask] ?: font;
     return font;
 }
@@ -80,7 +99,7 @@ static NSColor *vmdPaperInk(int color) {
 
 // All coordinates arrive in points from the top left. Keep text as PDF
 // glyphs with a Unicode map rather than rasterising the editor window.
-static void vmdPaperText(CGContextRef pdf, NSString *value, CGFloat x, CGFloat baseline,
+static void vmdPaperText(CGContextRef pdf, NSMutableDictionary *glyphs, NSString *value, CGFloat x, CGFloat baseline,
                          CGFloat available, CGFloat size, int flags, int color, int alignment) {
     if (!value.length || available<=0 || size<=0) return;
     NSFont *font = vmdPaperFont(size,flags);
@@ -96,6 +115,7 @@ static void vmdPaperText(CGContextRef pdf, NSString *value, CGFloat x, CGFloat b
     if (natural>available) CGContextScaleCTM(pdf,available/natural,1);
     CGContextSetTextMatrix(pdf,CGAffineTransformIdentity);
     CGContextSetTextPosition(pdf,0,0);
+    vmdRecordGlyphs(glyphs,line,value);
     CTLineDraw(line,pdf);
     CGContextSetFillColorWithColor(pdf,vmdPaperInk(color).CGColor);
     if (flags&8) CGContextFillRect(pdf,CGRectMake(0,-size*0.14,natural,0.65));
@@ -117,18 +137,18 @@ static void vmdPaperText(CGContextRef pdf, NSString *value, CGFloat x, CGFloat b
     CGFloat bodyWidth = width-left-right;
     if (!skipFirst || index>0) {
         CGFloat footY = (bottom-9)/2+2;
-        vmdPaperText(pdf,[self expand:heading number:index total:total],left,height-top/2-3,bodyWidth,9,0,0x485469,0);
+        vmdPaperText(pdf,glyphs,[self expand:heading number:index total:total],left,height-top/2-3,bodyWidth,9,0,0x485469,0);
         NSInteger pageNumbers = [footer containsString:@"{page}"] ? 0 : numbering;
         CGFloat span = pageNumbers==1 ? (bodyWidth-60)/2 : pageNumbers==2 ? bodyWidth-55 : bodyWidth;
-        vmdPaperText(pdf,[self expand:footer number:index total:total],left,footY,span,9,0,0x485469,0);
-        if (pageNumbers) vmdPaperText(pdf,(pageLabel ?: @(index+startNumber).stringValue),left,footY,bodyWidth,9,0,0x303b50,(int)numbering);
+        vmdPaperText(pdf,glyphs,[self expand:footer number:index total:total],left,footY,span,9,0,0x485469,0);
+        if (pageNumbers) vmdPaperText(pdf,glyphs,(pageLabel ?: @(index+startNumber).stringValue),left,footY,bodyWidth,9,0,0x303b50,(int)numbering);
     }
     CGContextClipToRect(pdf,CGRectMake(left,height-top-clip,bodyWidth,clip));
     CGContextTranslateCTM(pdf,left,height-top);
 }
 - (void)dealloc {
     [map release];
-    [pictures release];
+    [pictures release]; [glyphs release];
     [bookmarks release]; [links release];
     [super dealloc];
 }
@@ -203,7 +223,7 @@ static void vmd_paper_draw(void *ptr,int kind,int color,const char *text,double 
         CGContextRef pdf = writer->pdf;
         CGRect frame = CGRectMake(x,-y-h,w,h);
         if (kind==0) {
-            vmdPaperText(pdf,@(text),x,-y,w,size,flags,color,0);
+            vmdPaperText(pdf,writer->glyphs,@(text),x,-y,w,size,flags,color,0);
         } else if (kind==1) {
             CGContextSetFillColorWithColor(pdf,vmdPaperInk(color).CGColor);
             CGContextFillRect(pdf,frame);
@@ -219,7 +239,7 @@ static void vmd_paper_draw(void *ptr,int kind,int color,const char *text,double 
             else {
                 CGContextSetFillColorWithColor(pdf,vmdPaperInk(0xf1f3f7).CGColor);
                 CGContextFillRect(pdf,frame);
-                vmdPaperText(pdf,writer->chinese ? @"图片未加载" : @"Image unavailable",x,-y-h/2,w,10,0,0x5b6677,1);
+                vmdPaperText(pdf,writer->glyphs,writer->chinese ? @"图片未加载" : @"Image unavailable",x,-y-h/2,w,10,0,0x5b6677,1);
             }
         } else if (kind==3) {
             CGContextSetStrokeColorWithColor(pdf,vmdPaperInk(0x516074).CGColor);
@@ -242,12 +262,14 @@ static NSData *vmdPaperData(VMDPaperWriter *writer,void *snapshot,VMDPaperLayout
     CGDataConsumerRelease(sink);
     if (!writer->pdf) return nil;
     writer->pictures = [[NSMutableDictionary alloc] init];
+    writer->glyphs = [NSMutableDictionary new];
     writer->bookmarks=[[NSMutableArray alloc] init]; writer->links=[[NSMutableArray alloc] init];
     BOOL success = layout(snapshot,writer,box.size.width-writer->left-writer->right,box.size.height-writer->top-writer->bottom);
     if (success) vmd_finish_outline(writer);
     CGPDFContextClose(writer->pdf);
     CGContextRelease(writer->pdf);
     writer->pdf = NULL;
+    if (success) vmdUpdateUnicode(result,writer->glyphs);
     return success ? result : nil;
 }
 
@@ -256,4 +278,45 @@ static bool vmd_insert_break(void *view,const char *content) {
     if (!text.editable || text.hasMarkedText || text.selectedRange.length) return false;
     [text insertText:@(content) replacementRange:text.selectedRange];
     return true;
+}
+
+// A projection owns a unique generation. Only the visible spread and nearby
+// pages need a bitmap. Keep the paper in memory, never in a document cache.
+static uint64_t vmd_mini_next(void) { static uint64_t generation; return ++generation; }
+static bool vmd_mini_ready(const char *key) { return [NSImage imageNamed:@(key)] != nil; }
+static void *vmd_mini_open(double w,double h) {
+    CGFloat z=480/MAX(w,h);
+    CGColorSpaceRef rgb=CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx=CGBitmapContextCreate(NULL,ceil(w*z),ceil(h*z),8,0,rgb,kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(rgb);
+    if (!ctx) return NULL;
+    CGContextScaleCTM(ctx,z,z);
+    // The navigator supplies the same paper color as the editor.
+    CGContextClearRect(ctx,CGRectMake(0,0,w+1,h+1));
+    CGContextTranslateCTM(ctx,0,h);
+    VMDPaperWriter *writer=[VMDPaperWriter new];
+    writer->pdf=ctx;
+    writer->pictures=[NSMutableDictionary new];
+    return writer;
+}
+static void vmd_mini_clip(void *ptr,double y,double w,double h) {
+    CGContextClipToRect(((VMDPaperWriter *)ptr)->pdf,CGRectMake(0,-y-h,w,h));
+}
+static void vmd_mini_finish(void *ptr,const char *key) {
+    VMDPaperWriter *writer=ptr;
+    CGImageRef cg=CGBitmapContextCreateImage(writer->pdf);
+    CGContextRelease(writer->pdf);
+    [writer release];
+    if (!cg) return;
+    NSImage *img=[[NSImage alloc] initWithCGImage:cg size:NSZeroSize];
+    CGImageRelease(cg);
+    static NSMutableArray *cache;
+    if (!cache) cache=[NSMutableArray new];
+    if (cache.count>=32) {
+        [[cache firstObject] setName:nil];
+        [cache removeObjectAtIndex:0];
+    }
+    [img setName:@(key)];
+    [cache addObject:img];
+    [img release];
 }

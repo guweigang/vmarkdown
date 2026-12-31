@@ -65,14 +65,31 @@ $if desktop_ui_test ? {
 		on_action('read-only')
 		after_native_test(fn [fixture] () {
 			mut locked := (unsafe { desktop }).current()
-			position_read_only_draft(mut locked)
 			if locked.mode == .source {
+				// Do not start a second scroll to the end of the file first.
 				ui.text_area_set_selection(locked.editor_text_id(), 7, 3)
 				ui.scroll_to_offset(ui.code_editor_scroll_id(locked.editor_id()), 110)
+			} else {
+				position_read_only_draft(mut locked)
 			}
 			after_native_test(fn [fixture] () {
-				verify_tab_save_retry_failure(fixture)
+				wait_for_retry_view(fixture, read_only_save_view((unsafe { desktop }).current()), 8)
 			})
+		})
+	}
+
+	// AppKit may snap an off-screen source selection to a line boundary during
+	// initial layout. Require a stable nonzero baseline before any close action.
+	fn wait_for_retry_view(fixture TabSaveRetryCase, prior ReadOnlySaveView, left int) {
+		after_native_test(fn [fixture, prior, left] () {
+			current := read_only_save_view((unsafe { desktop }).current())
+			assert current.selection == prior.selection && current.rendered == prior.rendered
+			if current.scroll != prior.scroll {
+				assert left > 0, 'Source scroll did not settle before close'
+				wait_for_retry_view(fixture, current, left - 1)
+				return
+			}
+			verify_tab_save_retry_failure(fixture)
 		})
 	}
 
@@ -121,7 +138,7 @@ $if desktop_ui_test ? {
 				assert (os.read_file(fixture.locked_path) or { panic(err) }) == conflict
 				assert !os.exists(fixture.second_path)
 				if fixture.last_path == '' {
-					assert read_only_save_view(window.current()) == view
+					assert read_only_save_view(window.current()) == view, 'expected ${view}, got ${read_only_save_view(window.current())}'
 				}
 				assert C.vmd_test_workspace_close_conflict(handle, closing == 'quit', initial.str,
 					fixture.second_path.str, names[2].str)
@@ -152,7 +169,7 @@ $if desktop_ui_test ? {
 		after_native_test(fn [fixture, view, detail, keep] () {
 			window := unsafe { desktop }
 			assert window.current().path == fixture.locked_path
-			assert read_only_save_view(window.current()) == view
+			assert read_only_save_view(window.current()) == view, 'expected ${view}, got ${read_only_save_view(window.current())}'
 			os.write_file(fixture.locked_path, fixture.saved) or { panic(err) }
 			// An external edit to a tab already saved must neither reappear in
 			// the prompt nor be overwritten. Check the other file's mtime too.

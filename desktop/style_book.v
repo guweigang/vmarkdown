@@ -17,6 +17,8 @@ struct StyleRule {
 }
 
 struct StyleBook {
+	// Capturing a paragraph in an unthemed document must not recolour headings.
+	neutral bool @[omitempty]
 	theme int
 	rules []StyleRule
 }
@@ -308,7 +310,7 @@ fn (app &Desktop) style_sidebar(width f64, height f64, theme ui.ComponentTheme) 
 		} else {
 			['Ocean', 'Pine', 'Wine', 'Violet', 'Ink']
 		}
-		items << ui.with_tooltip(ui.button('style:theme:${i}', if i == book.theme {
+		items << ui.with_tooltip(ui.button('style:theme:${i}', if i == book.theme && !book.neutral {
 			'✓'
 		} else {
 			''
@@ -330,10 +332,10 @@ fn (app &Desktop) style_sidebar(width f64, height f64, theme ui.ComponentTheme) 
 	}, ui.rect(8, 133, w / 2 - 2, 28), brush, theme)
 	items << action_button('style:clear', if zh { '清除格式' } else { 'Clear' }, ui.rect(10 + w / 2, 133, w / 2 - 2, 28), false, theme)
 	items << ui.label('', if brush {
-		if zh { '点选要应用格式的段落' } else { 'Click a target paragraph' }
+		if zh { '选择目标段落' } else { 'Pick a paragraph' }
 	} else {
 		if zh { '段落样式' } else { 'Paragraph styles' }
-	}, ui.rect(12, if desktop_uses_appkit {200.0}else{168.0}, w, 22), ui.TextStyle{
+	}, ui.rect(12, if desktop_uses_appkit {176.0}else{168.0}, if desktop_uses_appkit { w / 2 - 6 } else { w }, 22), ui.TextStyle{
 		size:  12
 		bold:  true
 		color: if brush {
@@ -344,15 +346,9 @@ fn (app &Desktop) style_sidebar(width f64, height f64, theme ui.ComponentTheme) 
 	})
 	mut y:=196.0
 	$if macos {
-		for i,id in ['paper:paragraph','grid:edit','object:edit'] {
-			label:=if zh {['段落','表格','对象'][i]}else{['Para','Table','Object'][i]}
-			title:=if zh {['段落与制表位…','表格属性与数据…',tr(.local_objects)][i]}else{['Paragraph & Tabs…','Table & Data…',tr(.local_objects)][i]}
-			shortcut:=[paragraph_shortcut,grid_shortcut,'cmd+alt+e'][i]
-			size:=(w-6)/3
-			button:=action_button(id,label,ui.rect(8+i*(size+3),166,size,26),true,theme)
-			items<<ui.with_tooltip(ui.Element{...button,accessibility_label:title,enabled:!app.review.tracking && (i!=1 || app.mode==.edit)},title+'  '+ui.menu_shortcut_label(shortcut))
-		}
-		y+=32
+		items << ui.view('', ui.rect(12, 165, width - 24, 1), ui.BoxStyle{ bg: theme.border }, [])
+		items<<ui.Element{...action_button('style:capture',if zh {'保存当前样式'}else{'Save Style'},ui.rect(10+w/2,172,w/2-2,29),true,theme),enabled:app.editing_surface() && !app.review.tracking && app.visual.active>=0}
+		y += 12
 	}
 	for i, r in book.rules {
 		d := book.resolve(r.design.name) or { continue }
@@ -370,7 +366,11 @@ fn (app &Desktop) style_sidebar(width f64, height f64, theme ui.ComponentTheme) 
 		}
 		parent := if r.parent != '' { '  ← ' + r.parent } else { '' }
 		leading := if d.leading > 0 { ' · ${d.leading:g}×' } else { '' }
-		card := ui.button_view('style:apply:${i}', ui.rect(8, y, w - 32, 58), ui.BoxStyle{
+		surface := $if macos {
+			ui.BoxStyle{ bg: if chosen { theme.background } else { theme.muted },
+				border_left: if chosen { 3 } else { 0 }, border_color: accent, radius: 6 }
+		} $else {
+			ui.BoxStyle{
 			bg:            theme.background
 			radius:        7
 			border_top:    1
@@ -382,9 +382,12 @@ fn (app &Desktop) style_sidebar(width f64, height f64, theme ui.ComponentTheme) 
 				1.0
 			}
 			border_color:  if chosen { accent } else { theme.border }
-		}, [
+		}
+		}
+		card := ui.button_view('style:apply:${i}', ui.rect(8, y, w - 32, 58), surface, [
 			ui.label('', d.name, ui.rect(9, 3, w - 48, 29), ui.TextStyle{
 				size:  math.min(21, math.max(11, size))
+				font_family: d.family
 				color: if title {
 					accent
 				} else {

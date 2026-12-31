@@ -1,4 +1,5 @@
 #pragma once
+#import "utility_panel_darwin.h"
 #import "macro_steps_darwin.h"
 
 // Both panels use a selectable list on the left and read-only details on the right.
@@ -29,12 +30,15 @@
 - (NSTextView *)box:(NSRect)frame identifier:(NSString *)identifier {
     NSScrollView *scroll = [[[NSScrollView alloc] initWithFrame:frame] autorelease];
     scroll.hasVerticalScroller = YES;
-    scroll.borderType = NSBezelBorder;
+    scroll.borderType = NSNoBorder;
+    scroll.wantsLayer = YES;
+    scroll.layer.cornerRadius = 10;
+    scroll.layer.masksToBounds = YES;
     NSTextView *view = [[[NSTextView alloc] initWithFrame:scroll.contentView.bounds] autorelease];
     view.identifier = identifier;
     view.editable = NO;
     view.selectable = YES;
-    view.textContainerInset = NSMakeSize(7,6);
+    view.textContainerInset = NSMakeSize(10,10);
     view.font = [NSFont systemFontOfSize:13];
     view.textColor = NSColor.labelColor;
     view.textContainer.widthTracksTextView = YES;
@@ -199,6 +203,15 @@
     [list reloadData];
     [self selectIndex:[trace[@"failure"] length] ? (NSInteger)items.count-1 : 0];
 }
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)text doCommandBySelector:(SEL)sel {
+    if (control != search || text.hasMarkedText) return NO;
+    if (sel == @selector(cancelOperation:)) { [self cancelOperation:nil]; return YES; }
+    if (sel == @selector(insertNewline:)) {
+        if (primary.enabled) [primary performClick:nil];
+        return YES;
+    }
+    return mdx_browse_results(list, sel);
+}
 - (void)controlTextDidChange:(NSNotification *)note { [self reloadItems:nil]; }
 - (void)accept:(id)sender {
     if (!primary.enabled || list.selectedRow<0) return;
@@ -269,11 +282,11 @@
     list = [[[NSTableView alloc] initWithFrame:scroll.contentView.bounds] autorelease];
     list.identifier = @"macro-rows";
     list.headerView = nil;
-    list.rowHeight = debugging ? 31 : 43;
-    list.usesAlternatingRowBackgroundColors = YES;
+    mdx_result_list(scroll, list);
     list.allowsEmptySelection = NO;
     NSTableColumn *column = [[[NSTableColumn alloc] initWithIdentifier:@"entry"] autorelease];
-    column.width = 272;
+    column.width = 258;
+    column.resizingMask = NSTableColumnAutoresizingMask;
     column.editable = NO;
     [list addTableColumn:column];
     list.dataSource = self;
@@ -282,6 +295,7 @@
     list.target = self;
     scroll.documentView = list;
     [self.contentView addSubview:scroll];
+    [list sizeToFit];
     self.initialFirstResponder = debugging ? (NSView *)list : search;
     [self reloadItems:nil];
     [self center];
@@ -304,6 +318,7 @@ static int vmd_show_macro_browser(const char *entries, const char *execution, bo
     if (!rows.count || (execution && !trace)) return -1;
     VMDMacroBrowser *panel = [[VMDMacroBrowser alloc] initWithContentRect:NSMakeRect(0,0,800,518)
         styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    panel.appearance=NSApp.appearance;
     int row = [panel present:rows trace:trace chinese:chinese];
     [panel release];
     return row;

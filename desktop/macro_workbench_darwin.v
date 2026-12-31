@@ -68,6 +68,9 @@ fn (mut window DesktopWindow) show_macro_workbench() ! {
 	zh := window.preferences.chinese()
 	mut shelf, original := read_shelf(shelf_path())!
 	mut macros := []WorkbenchMacro{}
+	for i,item in window.current().native_macros {
+		macros << WorkbenchMacro{key:'embedded.'+review_digest(window.current().path)+'.'+i.str(),name:'[文档] '+item.name,kind:5,purpose:'随文档提供 · 请先检查步骤，再决定是否运行。',target:item.plan}
+	}
 	for item in macro_templates(zh) {
 		macros << WorkbenchMacro{ key: item.key, name: item.name, kind: 4, purpose: item.purpose + '\n\n' + item.before + '\n→\n' + item.after, target: MacroPlan{ version: visual_plan_version(item.steps), steps: item.steps, message: tr(.macro_empty) } }
 	}
@@ -110,9 +113,9 @@ fn (mut window DesktopWindow) show_macro_workbench() ! {
 			macro_headings((target as MacroPlan).steps)
 		}
 		source := if zh {
-			['', '', '个人模板', '已安装的宏', '内置模板']
+			['', '', '个人模板', '已安装的宏', '内置模板', '文档宏']
 		} else {
-			['', '', 'Personal template', 'Installed macro', 'Built-in template']
+			['', '', 'Personal template', 'Installed macro', 'Built-in template', 'Document macro']
 		}
 		scope := if full {
 			if zh { '全文 · 支持批量处理' } else { 'Whole document · Batch available' }
@@ -121,7 +124,7 @@ fn (mut window DesktopWindow) show_macro_workbench() ! {
 		} else {
 			if zh { '仅单篇' } else { 'Single document' }
 		}
-		rows << WorkbenchRow{ key: m.key, kind: m.kind, name: m.name, info: source[m.kind] + '  /  ' + scope + '\n\n' + m.purpose, marked: m.key in shelf.favorites, enabled: enabled, batch: full && can_run }
+		rows << WorkbenchRow{ key: m.key, kind: m.kind, name: m.name, info: source[m.kind] + '  /  ' + scope + '\n\n' + m.purpose, marked: m.key in shelf.favorites, enabled: enabled, batch: full && can_run && !m.key.starts_with('embedded.') }
 	}
 	result := workbench_panel(rows, 0, zh)!
 	keys := rows.map(it.key)

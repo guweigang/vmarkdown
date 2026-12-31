@@ -231,31 +231,13 @@ fn test_track_changes_lives_next_to_document_modes_with_room_for_reference_retur
 		controls := app.footer(0, 0, width, theme).children
 		modes := controls.filter(it.id == 'modes')[0]
 		track := modes.children.last()
-		$if windows {
-			assert controls.all(!it.id.starts_with('toolbar-glass-'))
-		} $else {
-			background_id := $if macos { 'footer-background-editor-controls' } $else { 'toolbar-glass-editor-controls' }
-			background := controls.filter(it.id == background_id)[0]
-			$if macos {
-				assert controls.all(it.id != 'toolbar-glass-editor-controls')
-				assert background.key == background_id && !background.box.transparent
-				assert controls[0].id == background_id
-				assert controls.filter(it.id.starts_with('toolbar-glass-')).map(it.id) == ['toolbar-glass-document-actions']
-			} $else {
-				assert controls.filter(it.id.starts_with('toolbar-glass-')).len == 2
-			}
-			assert background.frame.x == modes.frame.x
-			assert background.frame.y == modes.frame.y
-			assert background.frame.height == modes.frame.height
-			assert background.frame.width == modes.frame.width
-		}
 		$if macos {
-			assert modes.children.map(it.id) == ['paper:toggle', 'read-only', 'review:track']
-			assert modes.children[0].box.transparent
-			assert modes.children[0].text_style.size == footer_mode_label_size
-		} $else {
-			assert modes.children.map(it.id) == ['read-only', 'review:track']
+			assert controls.all(!it.id.starts_with('toolbar-glass-'))
+			assert controls.all(it.id !in ['save','copy','toggle-sidebar'])
+			assert controls.any(it.id=='status')
+			assert modes.frame.height<=footer_height
 		}
+		assert modes.children.map(it.id) == ['read-only', 'review:track']
 		mut edge := 0.0
 		for button in modes.children {
 			assert button.frame.x - edge == footer_mode_gap && button.frame.width >= 31
@@ -265,7 +247,7 @@ fn test_track_changes_lives_next_to_document_modes_with_room_for_reference_retur
 		assert edge <= modes.frame.width
 		assert track.accessibility_role == 'switch'
 		assert track.children.all(it.frame.x >= 0 && it.frame.x + it.frame.width <= track.frame.width)
-		back := controls.filter(it.id == 'back')[0]
+		back := controls.filter(it.id=='back'||it.children.any(it.id=='back'))[0]
 		assert modes.frame.x + modes.frame.width <= back.frame.x
 	}
 	before := app.footer_modes(12, 610, theme).children.last()
@@ -288,7 +270,7 @@ fn test_track_changes_lives_next_to_document_modes_with_room_for_reference_retur
 	assert read_only.children[1].frame.width == locked_on.children[1].frame.width
 	assert read_only.children[2].text_style.size == locked_on.children[2].text_style.size
 	$if macos {
-		assert toggles[0].kind == .button && !toggles[0].box.transparent
+		assert toggles[0].id == 'read-only'
 		assert toggles[0].frame.height == read_only.frame.height
 	}
 	untitled := Desktop{}.footer_modes(12, 610, theme).children.last()

@@ -27,7 +27,9 @@ cp "$root/desktop/web-import/vjsx-websocket.v.in" "$scratch/modules/vjsx/host_we
 cp "$root/desktop/web-import/vmd_websocket_disabled.h" "$scratch/modules/vjsx/"
 # Keep QuickJS null pointers at the FFI boundary under the pinned V checker.
 cp "$vjsx/runtime_assets.v" "$scratch/modules/vjsx/runtime_assets.v"
-(cd "$scratch/modules/vjsx" && git apply "$root/desktop/web-import/vjsx-null-pointers.patch")
+if ! grep -q 'fn context_from_c_ctx(c_ctx &C.JSContext) ?&Context' "$vjsx/runtime_assets.v"; then
+  (cd "$scratch/modules/vjsx" && git apply "$root/desktop/web-import/vjsx-null-pointers.patch")
+fi
 
 quickjs="${VJS_QUICKJS_PATH:-}"
 if [[ -z "$quickjs" ]]; then
