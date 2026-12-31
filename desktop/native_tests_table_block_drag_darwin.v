@@ -172,7 +172,7 @@ $if desktop_ui_test ? {
 	}
 
 	fn wait_quote_block_scroll(baseline string, row int, offset f64, copy bool, tries int) {
-		after_native_test(fn [baseline, row, offset, copy, tries] () {
+		sample_native_drag(fn [baseline, row, offset, copy, tries] () {
 			mut app := (unsafe { desktop }).current()
 			frame := app.content_frame(ui.bounds())
 			mut target_row := row

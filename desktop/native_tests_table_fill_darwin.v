@@ -136,7 +136,7 @@ $if desktop_ui_test ? {
 	}
 
 	fn await_quote_fill_scroll(baseline string, row int, offset f64, tries int) {
-		after_native_test(fn [baseline, row, offset, tries] () {
+		sample_native_drag(fn [baseline, row, offset, tries] () {
 			mut app := (unsafe { desktop }).current()
 			frame := app.content_frame(ui.bounds())
 			scroll := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
@@ -156,7 +156,7 @@ $if desktop_ui_test ? {
 				}
 			}
 			if target.y < frame.y + 25 || target.y >= frame.y + frame.height - 38 || math.abs(scroll - offset) < 40 {
-				assert tries > 0, 'Fill scroll did not arrive at a continued row'
+				assert tries > 0, 'Fill scroll did not arrive at a continued row, target ${target_row}, y ${target.y}, travel ${scroll-offset}'
 				await_quote_fill_scroll(baseline, row, offset, tries - 1)
 				return
 			}

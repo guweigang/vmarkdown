@@ -223,8 +223,8 @@ for ((section = 0; section < 240; section++)); do
   printf '核验记录 %03d。采购组已核对合同、发票和付款凭证，引用 `SUM(B2:B3)`，并确认本段所有中文和数字都保留。\n\n' "$section"
 done > "$long_drag_fixture"
 for appearance in light dark; do
-  VMD_TEST_CASE=long-drag-selection run_native_test 85 -DesktopAppearance "$appearance" "$long_drag_fixture"
-  VMD_TEST_CASE=long-drag-edit run_native_test 85 -DesktopAppearance "$appearance" "$long_drag_fixture"
+  VMD_TEST_CASE=long-drag-selection run_native_test 180 -DesktopAppearance "$appearance" "$long_drag_fixture"
+  VMD_TEST_CASE=long-drag-edit run_native_test 180 -DesktopAppearance "$appearance" "$long_drag_fixture"
 done
 command_fixture="$scratch/documents/Commands.md"
 printf '# 体验指南\n\n选择一段正文。\n' > "$command_fixture"
