@@ -1,3 +1,4 @@
+#import "pinyin_focus_darwin.h"
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #import "window_observers_darwin.h"
@@ -163,6 +164,28 @@ API_AVAILABLE(macos(14.0))
     if (self.hasMarkedText) dispatch_async(dispatch_get_main_queue(), restore);
     else restore();
     [original release];
+}
+
+- (void)insertText:(id)value replacementRange:(NSRange)range {
+    if (!vmd_cancel_pinyin_flush(self, value)) {
+        [super insertText:value replacementRange:range];
+        return;
+    }
+    NSRange marked = self.markedRange;
+    NSAttributedString *original = objc_getAssociatedObject(self, &VMDVisualCompositionTextKey);
+    objc_setAssociatedObject(self, &VMDVisualCancellingCompositionKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [super unmarkText];
+    if (original) {
+        [self.textStorage setAttributedString:original];
+        [self setSelectedRange:[objc_getAssociatedObject(self, &VMDVisualCompositionSelectionKey) rangeValue]];
+    } else {
+        [self.textStorage deleteCharactersInRange:marked];
+        [self setSelectedRange:NSMakeRange(marked.location, 0)];
+    }
+    objc_setAssociatedObject(self, &VMDVisualCompositionTextKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(self, &VMDVisualCompositionSelectionKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(self, &VMDVisualCancellingCompositionKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self vmdRefreshReaderInk];
 }
 
 - (void)unmarkText {
@@ -547,6 +570,8 @@ static void vmd_observe_visual_selection(void *object, double scrollEdge,
         return nil;
     });
     vmd_add_window_notification(window, NSWindowDidResignKeyNotification, ^(NSNotification *note) {
+        NSResponder *responder = [(NSWindow *)note.object firstResponder];
+        if ([responder isKindOfClass:NSTextView.class]) vmd_suspend_pinyin((NSTextView *)responder);
         if (documentEditor.length) documentDrag(documentEditor.UTF8String, VMDDragCancel, anchor, 0, 0);
         if (pointerTarget.length) pointer(pointerTarget.UTF8String, VMDDragCancel, 0, 0, false, false);
         [documentEditor setString:@""];

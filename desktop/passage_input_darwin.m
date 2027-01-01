@@ -1,3 +1,4 @@
+#import "pinyin_focus_darwin.h"
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 
@@ -33,13 +34,18 @@ static const char VMDResumedPassageComposition;
 }
 
 - (void)insertText:(id)value replacementRange:(NSRange)range {
+    if (vmd_cancel_pinyin_flush(self, value)) {
+        [super insertText:@"" replacementRange:range];
+        if (VMDCommitPassageInput) VMDCommitPassageInput(self.identifier.UTF8String, NULL);
+        return;
+    }
     if (!self.window.isKeyWindow || self.window.firstResponder != self) {
         [super insertText:@"" replacementRange:range];
         return;
     }
     NSString *text = [value isKindOfClass:NSAttributedString.class] ? [value string] : value;
     NSEvent *event = NSApp.currentEvent;
-    NSString *key = event.charactersIgnoringModifiers;
+    NSString *key = event.type == NSEventTypeKeyDown ? event.charactersIgnoringModifiers : nil;
     BOOL choosing = event.type == NSEventTypeKeyDown &&
         !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption)) &&
         key.length == 1 && [@" 0123456789" containsString:key];
