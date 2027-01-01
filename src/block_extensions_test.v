@@ -34,8 +34,11 @@ fn test_block_registry_and_fallback() ! {
 }
 
 fn test_composition_rejects_unbalanced_trees_and_invalid_numbers() {
-	p := ComponentNode{ kind: 'columns', label: '天', points: [ChartDatum{'甲', '0'},
-		ChartDatum{'乙', '12.50'}] }
+	p := ComponentNode{
+		kind:   'columns'
+		label:  '天'
+		points: [ChartDatum{'甲', '0'}, ChartDatum{'乙', '12.50'}]
+	}
 	root := ComponentNode{ kind: 'row', count: 2 }
 	valid := BlockView{ typ: 'composition', version: 1, nodes: [root, p, p] }
 	assert valid.valid()

@@ -15,11 +15,11 @@ pub:
 
 pub struct Reading {
 pub mut:
-	speaker_notes map[int]string @[skip]
+	speaker_notes  map[int]string @[skip]
 	component_keys map[int]string @[skip]
-	blocks  []ReadingBlock
-	missing int
-	fields  []ReadingField
+	blocks         []ReadingBlock
+	missing        int
+	fields         []ReadingField
 }
 
 pub struct ReadingField {
@@ -70,8 +70,8 @@ pub fn (field ReadingField) locate(start int, end int) ?SourceSpan {
 
 struct ReadingBuilder {
 	presentation bool
-	views map[string]BlockView
-	src string
+	views        map[string]BlockView
+	src          string
 mut:
 	out     Reading
 	parts   []string
@@ -176,7 +176,7 @@ fn (mut b ReadingBuilder) raw(content string, span SourceSpan, kind string) ! {
 			tag := raw[i..stop + 3]
 			if b.presentation && !b.toc && b.opaque == '' && tag.starts_with('<!-- speaker:') && b.out.blocks.len > 0 {
 				at := b.out.blocks.len - 1
-				note := tag['<!-- speaker:'.len..tag.len-3].trim_space()
+				note := tag['<!-- speaker:'.len..tag.len - 3].trim_space()
 				if note != '' {
 					b.out.speaker_notes[at] = (b.out.speaker_notes[at] + '\n' + note).trim_space()
 				}
@@ -252,7 +252,7 @@ fn (mut b ReadingBuilder) walk(nodes []BlockNode, context string) ! {
 		if b.toc || b.opaque != '' { continue }
 		match n {
 			HorizontalRuleNode {
-				if b.presentation { b.out.blocks << ReadingBlock{ kind:'hr' } }
+				if b.presentation { b.out.blocks << ReadingBlock{ kind: 'hr' } }
 			}
 			HeadingNode {
 				kind := 'h${n.level}'
@@ -324,11 +324,11 @@ pub fn reading_projection(source string) !Reading {
 }
 
 pub fn reading_with_blocks(source string, views map[string]BlockView) !Reading {
-	return project_reading(source,views,false)
+	return project_reading(source, views, false)
 }
 
 pub fn presentation_projection(source string, views map[string]BlockView) !Reading {
-	return project_reading(source,views,true)
+	return project_reading(source, views, true)
 }
 
 fn project_reading(source string, views map[string]BlockView, presentation bool) !Reading {
