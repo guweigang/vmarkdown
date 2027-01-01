@@ -77,6 +77,7 @@ fn (mut app Desktop) prepare_reader_pages(width f64) {
 	}
 	app.resolve_images()
 	app.resolve_mermaid()
+	$if macos { app.resolve_block_views() }
 	had_pages := app.reader_pages.pages.len > 0
 	mut anchor := app.reader_pages.anchor(app.preview_y)
 	doc := app.reader_page_document()
@@ -475,6 +476,7 @@ fn (app &Desktop) reader_page_document() ui.TextViewDocument {
 	} else {
 		ui.TextViewDocument{ ...app.preview.doc, root: app.preview.empty_items.root }
 	}
+	if app.cards.len > 0 { doc = ui.TextViewDocument{ ...doc, root: card_root(doc.root, app.cards) } }
 	if app.images.len > 0 {
 		doc = ui.TextViewDocument{ ...doc, root: size_preview_images(doc.root, app.images) }
 	}

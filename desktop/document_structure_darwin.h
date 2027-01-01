@@ -102,3 +102,34 @@ static int vmd_field_form(const char *raw,bool zh) {
     NSInteger code=[a runModal]-NSAlertFirstButtonReturn;
     return (code==0 || code==2 || code==3) ? (int)(popup.indexOfSelectedItem*4+code) : -1;
 }
+
+// Keep AppKit's original mouse-down view alive until mouseUp. Rebuilding the
+// outline mid-gesture detaches the grip that owns subsequent drag events.
+static NSView *vmd_chapter_grip(NSView *view, NSString *identifier) {
+    if ([view.identifier isEqualToString:identifier]) return view;
+    for (NSView *child in view.subviews) {
+        NSView *grip = vmd_chapter_grip(child, identifier);
+        if (grip) return grip;
+    }
+    return nil;
+}
+
+static void vmd_chapter_marker(void *handle, int from, int target) {
+    static NSBox *marker;
+    [marker removeFromSuperview];
+    if (target < 0 || target == from) return;
+    NSWindow *window = (NSWindow *)handle;
+    NSView *grip = vmd_chapter_grip(window.contentView,
+        [NSString stringWithFormat:@"chapter:%d", target]);
+    if (!grip) return;
+    if (!marker) {
+        marker = [[NSBox alloc] init];
+        marker.boxType = NSBoxCustom;
+        marker.borderWidth = 0;
+        marker.fillColor = NSColor.controlAccentColor;
+    }
+    BOOL top = (target < from) == grip.superview.isFlipped;
+    CGFloat y = top ? NSMinY(grip.frame) : NSMaxY(grip.frame) - 2;
+    marker.frame = NSMakeRect(12, y, MAX(1, NSMaxX(grip.frame)-12), 2);
+    [grip.superview addSubview:marker];
+}

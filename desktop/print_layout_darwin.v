@@ -17,6 +17,7 @@ fn C.vmd_bookmark(voidptr, &char, int, int, f64, f64)
 fn C.vmd_internal_link(voidptr, &char, f64, f64, f64, f64)
 fn C.vmd_pdf_target(voidptr, &char, f64, f64)
 fn C.vmd_paper_end(voidptr)
+fn C.mdx_plot_context(voidptr) voidptr
 fn C.vmd_paper_draw(voidptr, int, int, &char, f64, f64, f64, f64, f64, int)
 fn C.vmd_insert_break(voidptr, &char) bool
 fn C.vmd_show_paper(voidptr, voidptr, voidptr, &char, &char, &char, bool, bool, bool) &char
@@ -141,7 +142,29 @@ fn draw_paper(snapshot voidptr, writer voidptr, width f64, height f64) bool {
 					C.vmd_paper_draw(writer, 1, color, c'', x, y, w, frame.height, 0, 0)
 				}
 				.plugin {
-					if diagram := paper.diagrams[item.block] {
+					if card := paper.cards[item.block] {
+						if card.typ=='composition' {
+							for m in component_canvas(card,w,false).marks {
+								if m.size<0 {
+									$if swift_charts ? {
+										C.mdx_swift_plot(m.text.str,m.w,m.h,C.mdx_plot_context(writer),x+m.x,y+m.y)
+									}
+								} else if m.text=='' {
+									C.vmd_paper_draw(writer,1,int(m.color),c'',x+m.x,y+m.y,m.w,m.h,0,0)
+								} else {
+									C.vmd_paper_draw(writer,0,int(m.color),m.text.str,x+m.x,y+m.y+m.size+2,m.w,0,m.size,int(m.bold))
+								}
+							}
+							continue
+						}
+						accent_color := int(card_color(card,false))
+						C.vmd_paper_draw(writer, 1, 0xf4f6fa, c'', x, y, w, frame.height, 0, 0)
+						C.vmd_paper_draw(writer, 1, accent_color, c'', x, y, 3, frame.height, 0, 0)
+						for j, row in card_lines(card,w) {
+							ink := if row.bold { accent_color } else { 0x161c27 }
+							C.vmd_paper_draw(writer,0,ink,row.text.str,x+14,y+26+22*j,w-26,0,14,int(row.bold))
+						}
+					} else if diagram := paper.diagrams[item.block] {
 						dw := math.min(w, diagram.width)
 						C.vmd_paper_draw(writer, 2, 0, diagram.path.str, x + (w - dw) / 2, y, dw, frame.height, 0, 0)
 					}
@@ -224,6 +247,7 @@ fn (mut window DesktopWindow) page_action(action string) ! {
 	before := app.source
 	id := app.id
 	path := app.path
+	app.prepare_block_output(window.preferences.chinese())!
 	mut session := app.paper_session()!
 	key := app.sheet_key()
 	saved := C.vmd_show_paper(voidptr(&session), voidptr(draw_paper), voidptr(paper_modify), app.title().str, key.str, app.paper_options.str, window.preferences.chinese(), app.review.tracking || app.read_only, action == 'paper:preview')

@@ -115,6 +115,7 @@ struct ReaderLayout {
 fn (mut app Desktop) preview_layout(width f64) ui.TextViewLayout {
 	app.resolve_images()
 	app.resolve_mermaid()
+	$if macos { app.resolve_block_views() }
 	blank := app.current_blank()
 	active_preview := if current := blank { current.preview } else { app.preview }
 	blank_source := if blank != none { active_preview.doc.source } else { '' }
@@ -176,6 +177,7 @@ fn (mut app Desktop) preview_layout(width f64) ui.TextViewLayout {
 	} else {
 		ui.TextViewDocument{ ...app.preview.doc, root: app.preview.empty_items.root }
 	}
+	if app.cards.len > 0 { doc = ui.TextViewDocument{ ...doc, root: card_root(doc.root, app.cards) } }
 	if app.images.len > 0 {
 		if app.image_layout_doc.source != doc.source {
 			app.image_layout_doc = ui.TextViewDocument{ ...doc, root: size_preview_images(doc.root, app.images) }
@@ -221,11 +223,7 @@ fn (mut app Desktop) preview_layout(width f64) ui.TextViewLayout {
 fn (app &Desktop) reader_layout_config(width f64) ui.TextViewLayoutConfig {
 	images := app.images
 	return ui.TextViewLayoutConfig{
-		plugins: if app.mermaid_images.len > 0 {
-			[mermaid_plugin(app.mermaid_images)]
-		} else {
-			[]ui.TextViewBlockPlugin{}
-		}
+		plugins: document_block_plugins(app.mermaid_images, app.cards, if app.paged {app.sheets.scale} else {1.0},ComponentLinks{blocks:app.binding_index.blocks})
 		images:  fn [images] (url string, _ string) ui.TextViewImage {
 			return ui.TextViewImage{ path: (images[url] or { ui.TextViewImage{} }).path }
 		}
@@ -406,11 +404,7 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 		id:            preview_id
 		frame:         ui.rect(inset, 0, lay.width, math.max(1.0, lay.height))
 		layout:        visible
-		plugins:       if app.mermaid_images.len > 0 {
-			[mermaid_plugin(app.mermaid_images)]
-		} else {
-			[]ui.TextViewBlockPlugin{}
-		}
+		plugins: document_block_plugins(app.mermaid_images, app.cards, if app.paged {app.sheets.scale} else {1.0},app.component_links())
 		colors:        colors
 		highlights:    review_marks
 		copied_blocks: copied_blocks
@@ -936,11 +930,7 @@ fn (app &Desktop) outline_content(width f64, height f64, theme ui.ComponentTheme
 				rows<<ui.with_tooltip(ui.draggable_view('chapter:${i}',ui.rect(12+row_width-grip,y,grip,27),ui.BoxStyle{transparent:true},[
 					ui.label('', '⠿',ui.rect(0,2,grip,22),ui.TextStyle{color:theme.muted_foreground,align:.center,size:15}),
 				]),if (unsafe {desktop}).preferences.chinese() {'拖动调整同级章节顺序'}else{'Drag to reorder sibling chapters'})
-				if drag:=app.chapter_drag {
-					if drag.target==i && i!=drag.index {
-						rows<<ui.view('',ui.rect(12,y+if i>drag.index {26.0}else{0.0},row_width,2),ui.BoxStyle{bg:theme.primary},[])
-					}
-				}
+
 			}
 		}
 	}

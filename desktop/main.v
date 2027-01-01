@@ -78,6 +78,9 @@ fn main() {
 		$if macos && desktop_ui_test ? {
 			run_macos_ui_test()
 		}
+		$if macos && workflow_ui_test ? {
+			ui.after(1.0, fn () { workflow_gui(0, 0) })
+		}
 	})
 	$if !macos {
 		ui.on_pointer_move(update_table_pointer)
@@ -177,6 +180,14 @@ fn on_action(action string) {
 	mut window := unsafe { desktop }
 	if !window.current().permits_document_action(action) { return }
 	$if macos {
+		if action.starts_with('chart:') {
+   window.chart_action(action) or { ui.alert('MarkDocX',err.msg()) }
+   return
+  }
+  if action.starts_with('binding:') {
+			window.binding_action(action) or { ui.alert('MarkDocX',err.msg()) }
+			return
+		}
 		if action == 'close' && C.mdx_close_key_share() { return }
 		if action.starts_with('chrome:') {
 			if !visual_has_marked_text() { window.toolbar_action(action) }

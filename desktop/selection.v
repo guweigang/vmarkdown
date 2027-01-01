@@ -196,6 +196,12 @@ fn link_at_item(lay ui.TextViewLayout, item ui.TextViewItem, x f64, y f64) ?stri
 
 fn (mut window DesktopWindow) handle_visual_pointer(action string) bool {
 	event := ui.parse_pointer_event(action) or { return false }
+	$if macos {
+		if event.action.starts_with('plot:') {
+			if event.phase=='up' {window.click_chart(event)}
+			return true
+		}
+	}
 	return window.handle_visual_pointer_event(event)
 }
 

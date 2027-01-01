@@ -30,7 +30,8 @@ fn (mut window DesktopWindow) share_current() ! {
 		return error(if window.preferences.chinese() { '请先完成正文输入，再分享文稿。' } else { 'Finish entering text before sharing this document.' })
 	}
 	// Freeze the selected tab in memory. Never export review sidecars or macros.
-	data := MarkdownHost{}.share_snapshot(app.source, app.path)!
+	app.prepare_block_output(window.preferences.chinese())!
+	data := share_with_blocks(app.source, app.path, app.block_views)!
 	binding := if app.path == '' { '' } else { online_binding(app.path, app.source) + '.p2' }
 	C.mdx_open_share(data.data, data.len, binding.str, online_receive, window.preferences.chinese())
 }
@@ -153,7 +154,7 @@ fn (mut window DesktopWindow) import_online(batch OnlineDiscussion) !string {
 	mut entries := before.entries.clone()
 	mut added := 0
 	mut skipped := 0
-	view := vmarkdown.reading_projection(app.source)!
+	view := vmarkdown.reading_with_blocks(app.source, app.block_views)!
 	same := batch.binding == online_binding(app.path, app.source) + '.p2'
 	for t in batch.threads {
 		id := 'online-' + t.id

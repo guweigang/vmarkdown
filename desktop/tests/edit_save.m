@@ -1594,3 +1594,14 @@ static bool vmd_test_studio_hint(const char *expected, const char *active) {
     return range.location != NSNotFound && [label.attributedStringValue
         attribute:NSBackgroundColorAttributeName atIndex:range.location effectiveRange:NULL] != nil;
 }
+
+static bool mdx_binding_hit(void *handle,const char *name) {
+    NSView *root=((NSWindow *)handle).contentView;
+    NSView *v=vmd_test_view(root,@(name));
+    if(!v)return false;
+    NSPoint center=[v convertPoint:NSMakePoint(NSMidX(v.bounds),NSMidY(v.bounds)) toView:root.superview];
+    NSView *hit=[root hitTest:center];
+    if(hit==v || [hit isDescendantOf:v]) return true;
+    NSLog(@"binding %@ intercepted by %@ %@",@(name),hit.class,hit.identifier);
+    return false;
+}

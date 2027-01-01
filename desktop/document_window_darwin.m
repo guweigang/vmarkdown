@@ -361,6 +361,11 @@ static NSUndoManager *vmd_text_history(NSResponder *responder) {
     return [responder isKindOfClass:[NSTextView class]] ? responder.undoManager : nil;
 }
 
+// A draft with an empty history still owns Undo. Never fall back to document edits.
+static BOOL vmd_chat_focused(NSResponder *responder) {
+    return [responder respondsToSelector:@selector(mdxDraftHistory)];
+}
+
 static bool vmd_run_text_history(NSResponder *responder, bool redo) {
 #ifdef MDX_SCI
     if (mdx_focused()) return mdx_history(redo,true);
@@ -382,29 +387,37 @@ static bool vmd_run_text_history(NSResponder *responder, bool redo) {
 
 @implementation VMDEditHistoryMenu
 - (void)undo:(id)sender {
+    if (vmd_chat_focused(NSApp.keyWindow.firstResponder)) {
+        vmd_run_text_history(NSApp.keyWindow.firstResponder, false);
+        return;
+    }
     if ((!VMDRunEditHistory || !VMDRunEditHistory(false))
         && !vmd_run_text_history(NSApp.keyWindow.firstResponder, false)) {
         [NSApp sendAction:@selector(undo:) to:nil from:sender];
     }
 }
 - (void)redo:(id)sender {
+    if (vmd_chat_focused(NSApp.keyWindow.firstResponder)) {
+        vmd_run_text_history(NSApp.keyWindow.firstResponder, true);
+        return;
+    }
     if ((!VMDRunEditHistory || !VMDRunEditHistory(true))
         && !vmd_run_text_history(NSApp.keyWindow.firstResponder, true)) {
         [NSApp sendAction:@selector(redo:) to:nil from:sender];
     }
 }
 - (void)cut:(id)sender {
-    if (!VMDRunPassageEdit || !VMDRunPassageEdit('x', false)) {
+    if (vmd_chat_focused(NSApp.keyWindow.firstResponder) || !VMDRunPassageEdit || !VMDRunPassageEdit('x', false)) {
         [NSApp sendAction:@selector(cut:) to:nil from:sender];
     }
 }
 - (void)copy:(id)sender {
-    if (!VMDRunPassageEdit || !VMDRunPassageEdit('c', false)) {
+    if (vmd_chat_focused(NSApp.keyWindow.firstResponder) || !VMDRunPassageEdit || !VMDRunPassageEdit('c', false)) {
         [NSApp sendAction:@selector(copy:) to:nil from:sender];
     }
 }
 - (void)paste:(id)sender {
-    if (!VMDRunPassageEdit || !VMDRunPassageEdit('v', false)) {
+    if (vmd_chat_focused(NSApp.keyWindow.firstResponder) || !VMDRunPassageEdit || !VMDRunPassageEdit('v', false)) {
         [NSApp sendAction:@selector(paste:) to:nil from:sender];
     }
 }
@@ -419,7 +432,7 @@ static bool vmd_run_text_history(NSResponder *responder, bool redo) {
 #ifdef MDX_SCI
     if (mdx_focused()) return mdx_history(item.action == @selector(redo:),false);
 #endif
-    int state = VMDGetEditHistoryState ? VMDGetEditHistoryState(item.action == @selector(redo:)) : -1;
+    int state = !vmd_chat_focused(NSApp.keyWindow.firstResponder) && VMDGetEditHistoryState ? VMDGetEditHistoryState(item.action == @selector(redo:)) : -1;
     if (state >= 0) {
         return state == 1;
     }
@@ -576,6 +589,14 @@ static void vmd_observe_document_keys(void *object, void *handler, void *reviewH
             && [(id<NSTextInputClient>)responder hasMarkedText];
         bool shift = (event.modifierFlags & NSEventModifierFlagShift) != 0;
         NSEventModifierFlags held = event.modifierFlags & modifiers;
+        if (vmd_chat_focused(responder)) {
+            if (!composing && held == NSEventModifierFlagControl && event.keyCode == 48 && cycleTab(shift)) return nil;
+            if (!composing && held == NSEventModifierFlagCommand && (key == 'z' || key == 'Z')) {
+                vmd_run_text_history(responder, shift);
+                return nil;
+            }
+            return event;
+        }
         if (held) {
             if (held == NSEventModifierFlagCommand && !shift && !composing &&
                 (event.keyCode == 36 || event.keyCode == 76) &&

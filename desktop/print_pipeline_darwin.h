@@ -216,6 +216,7 @@ static void vmd_paper_end(void *ptr) {
     [w->links removeAllObjects];
     CGPDFContextEndPage(pdf);
 }
+static void *mdx_plot_context(void *ptr) { return ((VMDPaperWriter *)ptr)->pdf; }
 static void vmd_paper_draw(void *ptr,int kind,int color,const char *text,double x,double y,
                            double w,double h,double size,int flags) {
     @autoreleasepool {

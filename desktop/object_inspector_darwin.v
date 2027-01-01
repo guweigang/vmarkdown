@@ -107,7 +107,8 @@ fn grid_inspector_at(source string, s &EditStructure, pos int) ?(GridSpec, int, 
 }
 
 fn (mut p ObjectPanel) grid_panel(app &Desktop, ctx PropertyContext) {
-	page := app.inspect_grid_page
+	if app.chart_panel_active() {p.chart_panel(app.chart_draft) return}
+ page := app.inspect_grid_page
 	p.choices('tab:grid', ['表格', '单元格', '排列'], ['Table', 'Cell', 'Arrange'], page)
 	mut spec := GridSpec{}
 	mut row := 0
@@ -115,6 +116,17 @@ fn (mut p ObjectPanel) grid_panel(app &Desktop, ctx PropertyContext) {
 		spec = data
 		row = r
 		p.value('当前位置', 'Cell', grid_address(r, c))
+  if page==0 {p.action('chart:new','从表格创建图表…','Create Chart from Table…')}
+		links:=app.component_links()
+		if links.active!='' {
+			mut ids:=links.blocks.keys()
+			ids.sort()
+			for index in ids {
+				if links.active in links.blocks[index].targets {
+					p.action('binding:back:${index}','查看看板 · ${index+1}','Show dashboard · ${index+1}')
+				}
+			}
+		}
 	}
 	match page {
 		0 {

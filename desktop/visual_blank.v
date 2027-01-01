@@ -195,7 +195,7 @@ fn (mut app Desktop) accept_visual_source(source string, preview DesktopPreview,
 
 fn (mut app Desktop) install_visual_source(source string, preview DesktopPreview, caret int) {
 	app.visual.pending_lines = 0
-	if app.source != source { app.grid_failure = none }
+	if app.source != source { app.grid_failure = none app.chart_draft=TableChartDraft{} }
 	app.source = source
 	app.review.target = none
 	app.replace_preview(preview)

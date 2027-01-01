@@ -202,8 +202,8 @@ fn (mut g Grid) apply_command(r int, c int, cmd GridCommand) ! {
 			}
 		}
 		'asc', 'desc' {
-			if g.spec.spans.len > 0 || g.spec.formulas.len > 0 {
-				return error('请先拆分并将公式转为值 / Split merged cells and convert formulas to values first')
+			if g.spec.spans.len > 0 {
+				return error('请先拆分合并单元格 / Split merged cells first')
 			}
 			mut keys := []GridKey{}
 			for i in 1 .. g.cells.len {
@@ -216,15 +216,13 @@ fn (mut g Grid) apply_command(r int, c int, cmd GridCommand) ! {
 			} else {
 				keys.sort_with_compare(grid_descending)
 			}
-			mut rows := [g.cells[0].clone()]
-			mut heights := []int{len: g.spec.rows}
-			heights[0] = g.spec.heights[0] or { 0 }
-			for k in keys {
-				heights[rows.len] = g.spec.heights[k.i] or { 0 }
-				rows << g.cells[k.i].clone()
-			}
-			g.cells = rows
-			g.spec.heights = heights
+			mut order := [0]
+			for k in keys { order << k.i }
+			mut destinations := []int{len: order.len}
+			for i, old in order { destinations[old] = i }
+			sorted := g.reordered(GridPermutation{GridMove{row: true}, order, destinations})!
+			g.cells = sorted.cells
+			g.spec = sorted.spec
 		}
 		'sum' {
 			if g.cells.len < 2 { return error('没有数据行 / No data rows') }
@@ -307,7 +305,7 @@ fn grid_structure(src string, start int, cell VisualTableCell, action TableEditA
 	if stored.rows != cell.rows.len || stored.cols != cell.columns {
 		return none
 	}
-	if !action.inserts() && (stored.spans.len > 0 || stored.formulas.len > 0) { return none }
+	if !action.inserts() && stored.spans.len > 0 { return none }
 	mut spec := stored
 	if action.inserts() {
 		row := action in [.row_above, .row_below]
@@ -315,14 +313,18 @@ fn grid_structure(src string, start int, cell VisualTableCell, action TableEditA
 			if action == .row_below { cell.row + 1 } else { cell.row }
 		} else if action == .column_right { cell.column + 1 } else { cell.column }
 		spec = stored.with_grid_insertion(row, index)?
-	}
-	match action {
-		.delete_row {
-			if cell.row < spec.heights.len { spec.heights.delete(cell.row) }
-			spec.rows--
+	} else {
+		row := action == .delete_row
+		index := if row { cell.row } else { cell.column }
+		size := if row { stored.rows } else { stored.cols }
+		mut order := []int{}
+		mut destinations := []int{len: size, init: -1}
+		for i in 0 .. size {
+			if i == index { continue }
+			destinations[i] = order.len
+			order << i
 		}
-		.delete_column { spec.cols-- }
-		else {}
+		spec = stored.reordered(GridPermutation{GridMove{row: row}, order, destinations}) or { return none }
 	}
 	if !spec.valid() { return none }
 	meta := grid_prefix + base64.encode_str(json2.encode(spec)) + ' -->'

@@ -213,7 +213,8 @@ fn test_grid_refresh_paste_and_structure() ! {
 	if _ := table_paste(s, pos, cell, '1\t2\t3') {
 		assert false, 'Invalid rectangle was accepted'
 	}
-	assert table_edit_source(s, pos, cell, .delete_row) == none
+	assert table_edit_source(s, pos, cell, .delete_row) != none
+	assert table_edit_source(s, pos, cell, .delete_column) == none
 	g.execute(1, 3, GridCommand{ op: 'clear' })!
 	g.execute(1, 1, GridCommand{ op: 'height', height: 70 })!
 	src, at := g.store(grid_sample, 1, 1)!
@@ -267,4 +268,19 @@ fn test_grid_visual_edit_and_erase_refresh_totals() ! {
 	total := app.source.index('18 |') or { panic('total') }
 	assert app.focus_table_position(total)
 	assert !app.erase_visual_block(app.preview.visual_blocks[app.visual.active])
+}
+
+fn test_grid_sort_and_delete_preserve_formula_identity() ! {
+	mut g := sample_grid()!
+	g.execute(1, 3, GridCommand{ op: 'formula', formula: '=B2*C2+1' })!
+	g.execute(2, 3, GridCommand{ op: 'formula', formula: '=B3*C3' })!
+	g.execute(1, 3, GridCommand{ op: 'asc' })!
+	assert g.cells[1] == ['B', '2', '4', '8']
+	assert g.spec.formulas['D3'] == '=B3*C3+1'
+	s, pos := g.store(grid_sample, 1, 1)!
+	cell := visual_table_cell(s, pos) or { panic('cell') }
+	change := table_edit_source(s, pos, cell, .delete_row) or { panic('delete') }
+	assert change.source.contains('A | 10 | 3 | 31')
+	_, spec := grid_metadata(change.source, change.source.index('| Name') or { panic('header') })!
+	assert spec.formulas == {'D2': '=B2*C2+1'}
 }

@@ -3,6 +3,7 @@ module main
 import ui
 import math
 import strings
+import vmarkdown
 
 const page_break_marker = '<!-- pagebreak -->'
 
@@ -214,6 +215,7 @@ struct PaperSnapshot {
 	code      CodeLayoutProjection
 	empty     EmptyEditLayout
 	diagrams  map[int]ui.TextViewImage
+	cards map[int]vmarkdown.BlockView
 	blocks    []VisualBlock
 	doc       ui.TextViewDocument
 	images    map[string]ui.TextViewImage
@@ -247,8 +249,10 @@ fn (app &Desktop) paper_snapshot() !PaperSnapshot {
 			}
 		}
 	}
-	root := size_preview_images(mermaid_display_node(preview.empty_items.root, diagrams), images)
-	return PaperSnapshot{anchors:preview.anchors,figure_captions:preview.figure_captions,headings:preview.headings,sections:section_notes(source), code: preview.code_layout, empty: preview.empty_items, diagrams: diagrams, blocks: preview.visual_blocks, doc: ui.TextViewDocument{ ...preview.doc, root: root }, images: images, center: preview.center_images, underline: preview.underlines, marker: marker, breaks: count }
+	if app.blocks_loading { return error('正在渲染扩展块，请稍后重试 / Rendering document blocks. Please retry.') }
+	cards := card_index(preview.doc.code_blocks, app.block_views)
+	root := size_preview_images(card_root(mermaid_display_node(preview.empty_items.root, diagrams),cards), images)
+	return PaperSnapshot{cards:cards,anchors:preview.anchors,figure_captions:preview.figure_captions,headings:preview.headings,sections:section_notes(source), code: preview.code_layout, empty: preview.empty_items, diagrams: diagrams, blocks: preview.visual_blocks, doc: ui.TextViewDocument{ ...preview.doc, root: root }, images: images, center: preview.center_images, underline: preview.underlines, marker: marker, breaks: count }
 }
 
 fn paper_fit_images(node ui.TextViewNode, height f64) ui.TextViewNode {
@@ -265,11 +269,7 @@ fn (paper &PaperSnapshot) layout(width f64, height f64) ui.TextViewLayout {
 	layout := ui.text_view_layout(doc,
 		paragraphs:paragraph_styles(doc)
 		width:       width
-		plugins:     if paper.diagrams.len > 0 {
-			[mermaid_plugin(paper.diagrams)]
-		} else {
-			[]ui.TextViewBlockPlugin{}
-		}
+		plugins: document_block_plugins(paper.diagrams, paper.cards, 1)
 		code_header: false
 		images:      fn [images] (url string, _ string) ui.TextViewImage {
 			return ui.TextViewImage{ path: (images[url] or { ui.TextViewImage{} }).path }

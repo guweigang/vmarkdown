@@ -81,6 +81,7 @@ $if desktop_ui_test ? {
 	fn C.vmd_test_window_ready(voidptr) bool
 	fn C.vmd_test_run_plugin(&char) bool
 	fn C.vmd_test_click_studio_button(voidptr, &char) bool
+	fn C.mdx_binding_hit(voidptr,&char) bool
 	fn C.vmd_test_view_command(&char, &char) bool
 	fn C.vmd_test_click_mode(voidptr, &char) bool
 	fn C.vmd_test_press_command(voidptr, &char, u16)
@@ -146,7 +147,219 @@ $if desktop_ui_test ? {
 		run_native_test_callback()
 	}
 
+	fn check_composite_render() {
+		mut window:=unsafe{desktop}
+		mut app:=window.current()
+		app.switch_mode(.edit)
+		wanted:=os.getenv('VMD_TEST_FORMAT_PAGED')=='1'
+		if app.paged!=wanted {window.page_action('paper:toggle') or {panic(err)}}
+		app.resolve_block_views()
+		ui.refresh()
+		after_native_test(capture_composite_render)
+	}
+
+	fn series_test(stage int) {
+  mut app:=(unsafe{desktop}).current()
+  if app.blocks_loading {after_native_test(fn [stage](){series_test(stage)}) return}
+  path:=os.getenv('VMD_COMPONENT_CAPTURE')
+  handle:=ui.native_window_handle()
+  assert app.cards.len==if stage in [6,8,9] {3} else {2},app.cards.len.str()
+  println('series '+stage.str())
+  match stage {
+   0 {
+    assert C.vmd_test_snapshot(handle,path.str)
+    assert C.vmd_test_click_studio_button(handle,c'chart:edit:0')
+   }
+   1 {
+    assert app.chart_draft.kind=='dual',app.chart_draft.str()
+    assert C.vmd_test_snapshot(handle,(path+'.panel.png').str)
+    assert C.vmd_test_click_studio_button(handle,c'chart:field:2')
+    assert C.vmd_test_click_studio_button(handle,c'chart:column:2')
+    assert C.vmd_test_click_studio_button(handle,c'chart:forest')
+    assert C.vmd_test_click_studio_button(handle,c'chart:lines')
+    assert !app.dirty()
+    assert C.vmd_test_click_studio_button(handle,c'chart:apply')
+   }
+   2,3,4 {
+    assert app.cards[0].nodes[0].theme==if stage==3 {'ocean'} else {'forest'}
+    assert app.cards[0].nodes[0].series[1]==if stage==3 {'交期'} else {'单价'}
+    assert app.dirty()==(stage!=3)
+    if stage==2 {assert C.vmd_test_snapshot(handle,(path+'.lines.png').str)}
+    if stage<4 {app.undo_visual_edit(stage==3) or {panic(err)}} else {
+     assert C.vmd_test_click_studio_button(handle,c'binding:jump:0:2:quotes.D3')
+    }
+   }
+   5 {
+    assert app.component_links().active=='quotes.D3'
+    assert C.vmd_test_click_studio_button(handle,c'chart:new')
+    assert C.vmd_test_click_studio_button(handle,c'chart:apply')
+   }
+   6,7 {app.undo_visual_edit(stage==7) or {panic(err)}}
+   8 {
+    app.save_document() or {panic(err)}
+    app.install_block_views([], {})
+    app.open_document(app.path) or {panic(err)}
+   }
+   else {
+    assert !app.dirty()
+    assert app.cards[0].nodes[0].value=='grouped'
+    assert app.cards[1].nodes[0].theme=='forest'
+    println('PASS series')
+    exit(0)
+   }
+  }
+  ui.refresh()
+  after_native_test(fn [stage](){series_test(stage+1)})
+ }
+
+ fn capture_composite_render() {
+		mut window:=unsafe{desktop}
+		mut app:=window.current()
+		if app.blocks_loading {after_native_test(capture_composite_render) return}
+		if os.getenv('VMD_TEST_CASE')=='series-render' {series_test(0) return}
+  expected:=if os.getenv('VMD_TEST_CASE')=='series-data' {2} else if window.local_plugins.len==0 {0} else if os.getenv('VMD_TEST_CASE') in ['bound-render','interactive-render'] {2} else {3}
+		assert app.cards.len==expected,app.cards.str()
+		assert !app.dirty()
+		assert C.vmd_test_snapshot(ui.native_window_handle(),os.getenv('VMD_COMPONENT_CAPTURE').str)
+		if os.getenv('VMD_TEST_CASE')=='interactive-render' && expected==2 {
+			assert app.binding_index.blocks.len==2,app.binding_index.str()
+			assert C.mdx_binding_hit(ui.native_window_handle(),c'binding:jump:0:0:quotes.D2')
+		assert C.vmd_test_click_studio_button(ui.native_window_handle(),c'binding:jump:0:0:quotes.D2')
+			after_native_test(check_dashboard_metric)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') in ['bound-render','series-data'] && expected==2 {
+   if os.getenv('VMD_TEST_CASE')=='series-data' {
+    assert app.cards[0].nodes[0].points[0].value=='1200'
+    assert C.vmd_test_click_studio_button(ui.native_window_handle(),c'chart:edit:0')
+    assert C.vmd_test_click_studio_button(ui.native_window_handle(),c'chart:forest')
+    assert C.vmd_test_click_studio_button(ui.native_window_handle(),c'chart:cancel')
+    assert !app.dirty() && app.chart_draft.source==''
+   } else {assert app.cards[0].summary().contains('1200 元')}
+			pos:=app.source.index('10 | 120') or {panic('missing price')}
+			cell:=visual_table_cell(app.source,pos) or {panic('missing table')}
+			edit:=table_paste(app.source,pos,cell,'10\t137') or {panic(err)}
+			assert app.install_table_edit(edit)
+			ui.refresh()
+			after_native_test(check_bound_change)
+			return
+		}
+		println('PASS composite render '+app.cards.len.str())
+		exit(0)
+	}
+
+	fn check_dashboard_metric() {
+		app:=(unsafe{desktop}).current()
+		assert app.component_links().active=='quotes.D2',app.component_links().active
+		assert C.vmd_test_snapshot(ui.native_window_handle(),(os.getenv('VMD_COMPONENT_CAPTURE')+'.jump.png').str)
+		assert C.vmd_test_click_studio_button(ui.native_window_handle(),c'binding:back:0')
+		after_native_test(check_dashboard_chart)
+	}
+
+	fn check_dashboard_chart() {
+		mut app:=(unsafe{desktop}).current()
+		if app.cards[0].nodes.any(it.kind=='chart'){
+			frame:=app.content_frame(ui.bounds())
+			layout:=app.reader_display_layout(frame)
+			item:=layout.items.filter(it.kind==.plugin && it.block==0)[0]
+			scale:=if app.paged {app.sheets.scale} else {1.0}
+			canvas:=component_canvas(app.cards[0],item.frame.width/scale,desktop_is_dark())
+			plot:=canvas.plots[0].frame
+			x:=frame.x+reader_inset(frame.width)-app.horizontal_offset()+item.frame.x+(plot.x+0.5*plot.width)*scale
+			y:=frame.y-ui.scroll_offset(ui.text_view_scroll_id(preview_id))+item.frame.y+(plot.y+0.5*plot.height)*scale
+			assert C.mdx_binding_hit(ui.native_window_handle(),c'plot:0:0')
+			on_action('pointer:up:plot:0:0:${x}:${y}')
+			after_native_test(check_dashboard_column)
+			return
+		}
+		assert C.mdx_binding_hit(ui.native_window_handle(),c'binding:jump:0:4:quotes.D3')
+		assert C.vmd_test_click_studio_button(ui.native_window_handle(),c'binding:jump:0:4:quotes.D3')
+		after_native_test(check_dashboard_column)
+	}
+
+	fn check_dashboard_column() {
+		app:=(unsafe{desktop}).current()
+		assert app.component_links().active=='quotes.D3',app.component_links().active
+		assert C.mdx_binding_hit(ui.native_window_handle(),c'binding:jump:0:8:quotes.E4')
+		assert C.vmd_test_click_studio_button(ui.native_window_handle(),c'binding:jump:0:8:quotes.E4')
+		after_native_test(check_dashboard_form)
+	}
+
+	fn check_dashboard_form() {
+		app:=(unsafe{desktop}).current()
+		assert app.component_links().active=='quotes.E4',app.component_links().active
+		assert !app.dirty()
+		assert C.mdx_binding_hit(ui.native_window_handle(),c'binding:edit:0')
+		assert C.vmd_test_click_studio_button(ui.native_window_handle(),c'binding:edit:0')
+		after_native_test(check_dashboard_update)
+	}
+
+	fn check_dashboard_update() {dashboard_stage(0,check_dashboard_update,check_dashboard_undo)}
+	fn check_dashboard_undo() {dashboard_stage(1,check_dashboard_undo,check_dashboard_redo)}
+	fn check_dashboard_redo() {dashboard_stage(2,check_dashboard_redo,check_dashboard_reopen)}
+	fn check_dashboard_reopen() {dashboard_stage(3,check_dashboard_reopen,check_dashboard_reopen)}
+	fn dashboard_stage(stage int,retry fn (),next fn ()) {
+		mut app:=(unsafe{desktop}).current()
+		if app.blocks_loading {after_native_test(retry) return}
+		assert app.source.contains('budget=1700')==(stage!=1)
+		assert app.source.contains('@table quotes')==(stage==1)
+		assert app.cards[0].summary().contains(if stage==1 {'1200 元'} else {'1490 元'})
+		assert app.cards[1].summary().contains(if stage==1 {'110 元'} else {'210 元'})
+		assert app.dirty()==(stage==0 || stage==2)
+		println('PASS dashboard stage '+stage.str())
+		if stage==0 {assert C.vmd_test_snapshot(ui.native_window_handle(),(os.getenv('VMD_COMPONENT_CAPTURE')+'.updated.png').str)}
+		if stage<2 {
+			app.undo_visual_edit(stage==1) or {panic(err)}
+		} else if stage==2 {
+			app.save_document() or {panic(err)}
+			app.install_block_views([], {})
+			app.open_document(app.path) or {panic(err)}
+		} else {exit(0)}
+		ui.refresh()
+		after_native_test(next)
+	}
+
+	fn check_bound_change() { bound_stage(0, check_bound_change, check_bound_undo) }
+	fn check_bound_undo() { bound_stage(1, check_bound_undo, check_bound_redo) }
+	fn check_bound_redo() { bound_stage(2, check_bound_redo, check_bound_reopen) }
+	fn check_bound_reopen() { bound_stage(3, check_bound_reopen, check_bound_reopen) }
+
+	fn bound_stage(stage int, retry fn (), next fn ()) {
+		mut window:=unsafe{desktop}
+		mut app:=window.current()
+		if app.blocks_loading {after_native_test(retry) return}
+		expected:=if stage==1 {'1200'} else {'1370'}
+		assert app.source.contains(expected),app.source
+		if os.getenv('VMD_TEST_CASE')=='series-data' {
+   assert app.cards[0].nodes[0].points[0].value==expected
+   assert app.cards[1].nodes[0].points[1].value=='1192'
+   assert app.cards[0].nodes[0].theme=='ocean'
+  } else {
+   assert app.cards[0].summary().contains(expected+' 元'),app.cards.str()
+   assert app.cards[1].summary().contains('1490 元')
+  }
+		assert app.dirty()==(stage==0 || stage==2)
+		println('PASS binding stage '+stage.str()+' '+expected)
+		if stage==0 {
+			dest:=os.getenv('VMD_COMPONENT_CAPTURE')+'.changed.png'
+			assert C.vmd_test_snapshot(ui.native_window_handle(),dest.str)
+		}
+		if stage<2 {
+			app.undo_visual_edit(stage==1) or {panic(err)}
+		} else if stage==2 {
+			app.save_document() or {panic(err)}
+			app.install_block_views([], {})
+			app.open_document(app.path) or {panic(err)}
+		} else {exit(0)}
+		ui.refresh()
+		after_native_test(next)
+	}
+
 	fn run_macos_ui_test() {
+		if os.getenv('VMD_TEST_CASE') in ['composite-render','bound-render','interactive-render','series-render','series-data'] {
+			after_native_test(check_composite_render)
+			return
+		}
 		if os.getenv('VMD_TEST_CASE') == 'editor-polish' {
 			after_native_test(check_editor_polish)
 			return

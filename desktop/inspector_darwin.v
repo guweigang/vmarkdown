@@ -153,7 +153,10 @@ fn (app &Desktop) properties(zh bool) PropertyContext {
 	}
 	icon := app.property_icon()
 	if icon == 'tablecells' {
-		return PropertyContext{
+  if app.chart_panel_active() {
+   return PropertyContext{title:if zh {'图表'} else {'Chart'},icon:'chart.bar',detail:'grid:edit'}
+  }
+  return PropertyContext{
 			title:  if zh { '表格' } else { 'Table' }
 			icon:   icon
 			tools:  [

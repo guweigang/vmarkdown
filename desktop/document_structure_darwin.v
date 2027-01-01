@@ -6,6 +6,7 @@ import json2
 
 #include "@VMODROOT/desktop/document_structure_darwin.h"
 
+fn C.vmd_chapter_marker(voidptr, int, int)
 fn C.vmd_structure_input(&char, bool) &char
 fn C.vmd_structure_pick(&char, bool) int
 
@@ -203,6 +204,7 @@ fn (mut window DesktopWindow) chapter_pointer(action string) bool {
 	if !event.action.starts_with('chapter:') { return false }
 	mut app := window.current()
 	i := event.action.all_after(':').int()
+	if event.phase != 'drag' || !app.can_edit_structure() { C.vmd_chapter_marker(ui.native_window_handle(), i, -1) }
 	if !app.can_edit_structure() {
 		app.chapter_drag = none
 		return true
@@ -219,8 +221,10 @@ fn (mut window DesktopWindow) chapter_pointer(action string) bool {
 	}
 	target := i + int(math.round((event.y - drag.y) / outline_row_height))
 	if event.phase == 'drag' {
-		app.chapter_drag = ChapterDrag{ ...drag, target: target }
-		ui.refresh()
+		if target != drag.target {
+			app.chapter_drag = ChapterDrag{ ...drag, target: target }
+			C.vmd_chapter_marker(ui.native_window_handle(), i, target)
+		}
 	} else if event.phase == 'up' {
 		app.chapter_drag = none
 		defer { ui.refresh() }

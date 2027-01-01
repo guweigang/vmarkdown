@@ -253,6 +253,13 @@ enum DesktopMode {
 @[heap]
 struct Desktop {
 mut:
+	blocks_loading bool
+	block_generation int
+	binding_index BindingIndex
+	block_source string
+	block_inputs []ui.TextViewCodeBlock
+	block_views map[string]vmarkdown.BlockView
+	cards map[int]vmarkdown.BlockView
     format_hint_hidden bool
 	native_layout NativeLayout
 	native_macros []PersonalMacro
@@ -318,6 +325,7 @@ mut:
 	inspect_document        bool
 	inspect_spacing         bool
 	inspect_grid_page       int
+ chart_draft TableChartDraft
 	inspect_image_page      int = 1
 	inspect_paper_page      int
 	navigation DocumentNavigation
@@ -400,7 +408,8 @@ fn (mut app Desktop) open_document(path string) ! {
 
 fn (mut app Desktop) load_document(absolute string, original vmarkdown.MarkdownFile) ! {
 	preview := build_preview(original.text)!
-	app.path = absolute
+	app.chart_draft=TableChartDraft{}
+ app.path = absolute
 	app.reader_pages = ReaderPages{}
 	app.original = original
 	app.visual.history = VisualEditHistory{}
@@ -449,7 +458,7 @@ fn (mut app Desktop) update_preview() ! {
 }
 
 fn (mut app Desktop) replace_preview(preview DesktopPreview) {
-	cached := if app.paged {
+	cached := if app.paged || app.cards.len > 0 {
 		?ReaderLayout(none)
 	} else if old := app.reader_layout {
 		if patch := preview.layout_patch {
@@ -492,6 +501,9 @@ fn (mut app Desktop) install_preview(preview DesktopPreview) {
 	app.source_vertical = none
 	app.visual.selection = VisualSelection{}
 	app.search_highlight = none
+	if app.block_views.len > 0 {
+		app.reindex_cards(preview.doc.code_blocks)
+	}
 	app.preview = preview
 	app.visual.blank = none
 	app.blank_reader_layout = none
