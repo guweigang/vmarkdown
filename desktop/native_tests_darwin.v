@@ -355,7 +355,37 @@ $if desktop_ui_test ? {
 		after_native_test(next)
 	}
 
+	// Exercise the actual polling receiver with a recorded owner response on a disposable copy.
+	fn check_online_opinions() {
+		mut window := unsafe { desktop }
+		mut app := window.current()
+		dir := os.getenv('MDX_D3_QA')
+		assert dir != '' && app.path == os.join_path(dir, 'D3-test.mdocx')
+		raw := os.read_file(os.join_path(dir, 'pull.json')) or { panic(err) }
+		data := json2.decode[OnlineDiscussion](raw) or { panic(err) }
+		before := app.source
+		batch := OnlineDiscussion{ ...data, binding: online_binding(app.path, before) + '.p2', automatic: true }
+		window.show_review_tab(mut app)
+		app.select_review_section(.revisions)
+		assert app.review.entries[0].ai_votes.len == 0
+		for _ in 0 .. 2 {
+			window.import_online(batch) or { panic(err) }
+			assert app.source == before
+			assert app.review.entries[0].ai_votes.len == 2
+			assert app.review.entries[0].divided()
+		}
+		_, saved := native_read(app.path) or { panic(err) }
+		assert saved.text == before && saved.entries == app.review.entries
+		assert revision_choices(before, app.batch_candidates())[0].divided
+		println('D3 native review sync passed')
+		ui.refresh()
+	}
+
 	fn run_macos_ui_test() {
+		if os.getenv('VMD_TEST_CASE') == 'online-opinions' {
+			after_native_test(check_online_opinions)
+			return
+		}
 		if os.getenv('VMD_TEST_CASE') in ['composite-render','bound-render','interactive-render','series-render','series-data'] {
 			after_native_test(check_composite_render)
 			return

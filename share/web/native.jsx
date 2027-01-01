@@ -157,7 +157,7 @@ function Pair({ initial, done }) {
 function Publish({ row, draft, account, done }) {
   const [locked, protect] = useState(row?.locked ?? true),
     [days, expire] = useState(7),
-    [review, allow] = useState(!!row?.review)
+    [review, allow] = useState(!!row?.review), [include, setInclude] = useState(false)
   async function publish() {
     if (
       !locked &&
@@ -178,7 +178,7 @@ function Publish({ row, draft, account, done }) {
       code,
       days,
       review,
-      ...(row ? { revision: row.revision } : { doc: draft.doc }),
+      ...(row ? { revision: row.revision } : { doc: {...draft.doc,suggestions: review && include ? draft.doc.suggestions : undefined} }),
     })
     done({ ...result, id, code, review })
   }
@@ -222,8 +222,15 @@ function Publish({ row, draft, account, done }) {
           </div>
           <label className="flex items-center justify-between">
             {t('允许登录用户批注', 'Allow signed-in readers to comment')}
-            <Switch checked={review} onCheckedChange={allow} />
+            <Switch checked={review} onCheckedChange={v=>{allow(v);if(!v)setInclude(false)}} />
           </label>
+          {review && !!draft?.doc.suggestions?.length && <>
+            <label className="flex items-center justify-between">
+              {t('附带 AI 建议','Include AI suggestions')} ({draft.doc.suggestions.length})
+              <Switch checked={include} onCheckedChange={setInclude}/>
+            </label>
+            <p className="hint">{t('建议值将包含在阅读快照中。登录后可表态，由你最终决定。','Readers can see proposed values. Signed-in readers may vote. You decide.')}</p>
+          </>}
           {review && (
             <p className="hint">
               {t(
@@ -243,6 +250,12 @@ function Publish({ row, draft, account, done }) {
                   'Check the preview. Later edits stay private. Save untitled documents first to enable sync.',
                 )}
           </p>
+          {draft?.omittedSuggestions && (
+            <p className="hint">{t(
+              '建议超出分享限制或无法定位，本次只分享原稿。',
+              'Suggestions exceed limits or cannot be located. Only the original will be shared.',
+            )}</p>
+          )}
           {!!draft?.missing && (
             <p role="alert">
               {t(

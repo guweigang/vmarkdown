@@ -31,12 +31,19 @@ fn (mut window DesktopWindow) share_current() ! {
 	}
 	// Freeze the selected tab in memory. Never export review sidecars or macros.
 	app.prepare_block_output(window.preferences.chinese())!
-	data := share_with_blocks(app.source, app.path, app.block_views)!
+	mut records := []ReviewEntry{}
+	if native_path(app.path) && app.native_round == '' && !app.dirty() {
+		snapshot := window.review_store.load(app.path)!
+		records = snapshot.entries.clone()
+	}
+	data := share_with_blocks(app.source, app.path, app.block_views, ...records)!
 	binding := if app.path == '' { '' } else { online_binding(app.path, app.source) + '.p2' }
 	C.mdx_open_share(data.data, data.len, binding.str, online_receive, window.preferences.chinese())
 }
 
 struct OnlineDiscussion {
+	link string
+	votes []OnlineVote
 	automatic bool
 	binding   string
 	threads   []OnlineThread
@@ -193,18 +200,28 @@ fn (mut window DesktopWindow) import_online(batch OnlineDiscussion) !string {
 		}
 		entries[idx].replies = replies
 	}
-	if entries != before.entries && batch.automatic {
+	votes_only := batch.votes.len > 0 && entries == before.entries
+	mut imported := 0
+	if native_path(app.path) && app.native_round == '' {
+		count, missed := merge_online_votes(mut entries, app.source, batch.link, batch.votes)
+		imported = count
+		skipped += missed
+	}
+	if entries != before.entries && (batch.automatic || votes_only) {
 		commit_decision(window.review_store, app.path, app.original, snapshot, DecisionPoint{ text: app.source, entries: entries })!
+		if votes_only {
+			app.review.decisions.sync_ballots(app.path, before, entries)
+		}
 		app.review.entries = entries
 		ui.refresh()
 	} else if entries != before.entries {
 		window.apply_decision(mut app, 'online-review', '', app.path, app.original, before, snapshot, DecisionPoint{ text: app.source, entries: entries })!
 	}
-	if batch.automatic { return '新增 ${added} 条，未定位 ${skipped} 条' }
+	if batch.automatic { return '新增 ${added + imported} 条，未定位 ${skipped} 条' }
 	app.review.clear_filters()
 	window.show_review_tab(mut app)
-	app.select_review_section(.comments)
-	return '新增 ${added} 条批注或回复，未定位 ${skipped} 条讨论'
+	app.select_review_section(if batch.votes.len > 0 { ReviewSection.revisions } else { ReviewSection.comments })
+	return '新增 ${added} 条批注或回复，${imported} 条建议意见，跳过 ${skipped} 条'
 }
 
 fn C.mdx_review_watch(fn () &char, fn (&char) &char, fn (&char, &char, &char))

@@ -13,6 +13,10 @@ export async function snapshot(content) {
     Uint8Array.from(atob(content), (c) => c.charCodeAt(0)),
     picture,
   )
+  if (result.doc.suggestions && new Blob([JSON.stringify(result.doc)]).size > 700000) {
+    delete result.doc.suggestions
+    result.omittedSuggestions = true
+  }
   if (new Blob([JSON.stringify(result.doc)]).size > 700000)
     throw Error(
       local(

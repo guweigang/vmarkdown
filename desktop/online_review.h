@@ -19,6 +19,7 @@ static NSString *mdx_review_apply(NSMutableDictionary *result,NSString *link,BOO
     NSString *name=[@"ShareReview." stringByAppendingString:link];
     NSString *binding=mdx_share_read(name)?:@"";
     result[@"binding"]=binding;
+    result[@"link"]=link;
     result[@"automatic"]=@(automatic);
     NSString *json=[[[NSString alloc]initWithData:[NSJSONSerialization dataWithJSONObject:result options:0 error:nil] encoding:NSUTF8StringEncoding]autorelease];
     NSString *summary=[NSString stringWithUTF8String:mdx_sync_review(json.UTF8String)];
@@ -59,7 +60,7 @@ static void mdx_review_pull(NSString *link,NSString *path){
     NSUInteger generation=mdx_review_generation;
     mdx_review_api(@{@"op":@"pull",@"id":link},^(NSInteger status,NSMutableDictionary *r){
         [mdx_inflight removeObject:link];
-        if(status==200 && generation==mdx_review_generation && [path isEqual:mdx_review_path()] && [r[@"threads"] count])
+        if(status==200 && generation==mdx_review_generation && [path isEqual:mdx_review_path()] && ([r[@"threads"] count] || [r[@"votes"] count]))
             mdx_review_apply(r,link,YES);
     });
 }

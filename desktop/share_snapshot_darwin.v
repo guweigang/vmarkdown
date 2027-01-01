@@ -23,6 +23,7 @@ fn snapshot_component(canvas ComponentCanvas, width f64) ![]u8 {
 struct ShareProjection {
 	version int = 1
 mut:
+	suggestions []OnlineSuggestion @[omitempty]
 	blocks  []vmarkdown.ReadingBlock
 	assets  map[string]string
 	charts map[string][]vmarkdown.ComponentNode @[omitempty]
@@ -60,10 +61,11 @@ fn (_ MarkdownHost) share_snapshot(source string, path string) ![]u8 {
 	return share_with_blocks(source, path, map[string]vmarkdown.BlockView{})
 }
 
-fn share_with_blocks(source string, path string, views map[string]vmarkdown.BlockView) ![]u8 {
+fn share_with_blocks(source string, path string, views map[string]vmarkdown.BlockView, records ...ReviewEntry) ![]u8 {
 	view := vmarkdown.reading_with_blocks(source, views)!
 	mut b := ShareBuilder{ path: path }
 	b.output.missing = view.missing
+	b.output.suggestions = online_suggestions(source, view, records)
 	mut rendered := map[string]string{}
 	mut addresses:=map[string]int{}
 	if views.values().any(it.nodes.any(it.kind=='chart')) {

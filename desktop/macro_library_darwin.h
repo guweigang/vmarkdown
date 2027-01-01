@@ -296,7 +296,7 @@
     scroll.documentView = list;
     [self.contentView addSubview:scroll];
     [list sizeToFit];
-    self.initialFirstResponder = debugging ? (NSView *)list : search;
+    self.initialFirstResponder = (debugging || !search) ? (NSView *)list : search;
     [self reloadItems:nil];
     [self center];
     [NSApp runModalForWindow:self];

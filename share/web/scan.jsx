@@ -32,7 +32,9 @@ export function Scan({
     status('loading')
     const cancel = () => request('cancelPair', { verifier }).catch(() => {})
     async function check() {
-      if (stopped || running || !verifier || claimed || document.hidden) return
+      // Switching to the browser can fully occlude the Mac pairing window.
+      // Keep claiming there until the request expires or the window closes.
+      if (stopped || running || !verifier || claimed || (!mac && document.hidden)) return
       clearTimeout(timer)
       running = true
       try {
