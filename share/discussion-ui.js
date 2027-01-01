@@ -2,6 +2,7 @@ import { reviewViewport } from './review-viewport.js'
 export function discussionUI({
   paper,
   tools,
+  suggestions = [],
   btn,
   node,
   random,
@@ -188,6 +189,34 @@ export function discussionUI({
       const card = node('div', list, null, 'thread')
       card.dataset.id = t.id
       card.classList.toggle('active', current?.id === t.id)
+      if(t.ai){
+        card.classList.add('ai-change')
+        const title=node('div',card,null,'ai-head')
+        node('b',title,'AI 建议 · '+t.label)
+        btn(title,'定位',()=>focus(t.id,false),'respond').title='定位原文'
+        node('div',card,'−  '+t.quote,'ai-before')
+        node('div',card,'+  '+t.replacement,'ai-after')
+        const split=t.ballots.some(v=>v.approve)&&t.ballots.some(v=>!v.approve)
+        if(split)node('strong',card,'意见分歧 · 由作者决定','ai-split')
+        if(t.ballots.length)node('div',card,t.ballots.map(v=>(v.mine?'我':v.author)+' '+(v.approve?'赞成':'反对')).join(' · '),'ai-summary')
+        if(!t.resolved){
+          const buttons=node('div',card,null,'ai-actions')
+          let busy=false
+          for(const approve of [true,false])btn(buttons,approve?'赞成':'反对',async()=>{
+            if(busy||!me)return
+            busy=true
+            try{
+              await call('vote',{key:t.key,approve,expected:me})
+              await refresh()
+            }catch(e){
+              if(e.status===409)await refresh()
+              status.classList.add('problem')
+              status.textContent=e.status===409?'已有意见或建议已变化，请核对。':e.message
+            }finally{busy=false}
+          },approve?'primary':'respond')
+        }
+        continue
+      }
       btn(card, t.quote, () => focus(t.id, false), 'excerpt').title = '定位原文'
       for (const m of [t, ...t.replies]) {
         node(
@@ -246,6 +275,13 @@ export function discussionUI({
     const seq = ++serial
     try {
       const data = await call('threads')
+      if(Array.isArray(data.votes))data.threads=[
+        ...suggestions.map(s=>{
+          const ballots=data.votes.filter(v=>v.key===s.key)
+          return {...s,id:'ai-'+s.key,ai:true,start:0,end:s.quote.length,ballots,resolved:ballots.some(v=>v.mine)?'voted':''}
+        }),
+        ...data.threads
+      ]
       if (closed || seq !== serial) return
       if (
         !me ||
@@ -270,7 +306,7 @@ export function discussionUI({
         threads = data.threads
         draw()
       }
-      status.textContent = '讨论对所有获准的登录用户可见'
+      status.textContent = suggestions.length?'每项可表态一次，正文由作者确认后修改。':'讨论对所有获准的登录用户可见'
       status.classList.remove('problem')
     } catch (e) {
       if (closed || seq !== serial) return

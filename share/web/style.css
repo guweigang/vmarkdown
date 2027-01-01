@@ -906,3 +906,15 @@ article blockquote[data-tone="warning"] { --callout: #895300; }
 .dark article blockquote[data-tone] { --callout: #90c9ff; }
 .dark article blockquote[data-tone="danger"] { --callout: #ffa39b; }
 .dark article blockquote[data-tone="warning"] { --callout: #ffcd83; }
+
+.review[data-ai] {position:relative}
+.review[data-ai]::after {content:attr(data-ai);position:absolute;top:-4px;right:-4px;min-width:16px;text-align:center;font:600 11px/16px system-ui;background:#0769d7;color:white;border-radius:10px;pointer-events:none}
+.discussion .ai-head,.discussion .ai-actions {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.discussion .ai-head b {font-size:13px}
+.ai-before,.ai-after {font-size:14px;line-height:1.5;padding:5px 9px;white-space:pre-wrap;overflow-wrap:anywhere;border-left:3px solid #d14a55;background:#e54d5c18}
+.ai-after {border-color:#259863;background:#1fa0641b}
+.ai-actions {margin-top:9px}
+.discussion .ai-actions button {flex:1;min-height:35px}
+.ai-summary,.ai-split {display:block;font-size:12px;margin-top:7px;line-height:1.6;overflow-wrap:anywhere}
+.ai-split {color:light-dark(#a85600,#ffc376)}
+@media(max-width:900px){.discussion .ai-actions button{min-height:42px}}

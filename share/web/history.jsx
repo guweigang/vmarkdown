@@ -35,7 +35,7 @@ export function History({ row, account, request, english = false }) {
           })
           if (!result.owner || result.account !== account)
             throw Error(english ? 'Account changed' : '账号已变化，请重新打开')
-          set(result.threads)
+          set([...result.threads,...(result.votes||[]).map(v=>({...v,quote:'AI · '+v.label,text:v.approve?'赞成':'反对',replies:[]}))])
         }}
       >
         <MessageSquareText />

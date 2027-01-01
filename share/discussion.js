@@ -36,9 +36,29 @@ export async function discussion(data,{q,native,broker,account,author,display,fo
       const row=(await list.json()).rows.find(x=>x.id===id)
       if(!row||row.revoked||row.expires<=Date.now())return fail(410)
     }
-    const check=direct?null:await forward({op:op==='post'&&!parent?'read':'check',id,code})
+    const check=direct?null:await forward({op:op==='vote'||op==='post'&&!parent?'read':'check',id,code})
     if(check&&!check.ok)return fail(check.status)
     if(!direct&&op!=='threads'&&data.expected!==author)return fail(409)
+    if(op==='vote'){
+      const {key,approve}=data
+      if(!valid(key)||typeof approve!=='boolean'||parent!==null)return fail(400)
+      const item=(await check.json()).doc?.suggestions?.find(s=>s.key===key)
+      if(!item)return fail(409)
+      const voter=await hash(['voter',id,account].join('/'))
+      const ballot=await hash(['vote',id,key,account].join('/'))
+      const anchor=JSON.stringify({vote:key,voter,label:item.label,approve})
+      await q(`INSERT OR IGNORE INTO discussion_messages
+        SELECT ?,?,?,?,?,?,unixepoch() WHERE EXISTS (SELECT 1 FROM discussion_access WHERE link=? AND enabled=1)
+        AND (SELECT count(*) FROM discussion_messages WHERE link=?)<300`,
+        ballot,id,null,display||author,approve?'赞成':'反对',anchor,id,id).run()
+      const saved=await q('SELECT anchor FROM discussion_messages WHERE link=? AND id=?',id,ballot).first()
+      return saved?.anchor===anchor?reply({id:ballot}):fail(409)
+    }
+    if(parent!==null){
+      if(!valid(parent))return fail(400)
+      const root=await q('SELECT anchor FROM discussion_messages WHERE link=? AND id=? AND parent IS NULL',id,parent).first()
+      if(!root || JSON.parse(root.anchor).vote)return fail(400)
+    }
     if(op==='resolve'){
       const {version,count}=data
       // Objective-C boxes C comparisons as numeric NSNumber values.
@@ -79,10 +99,15 @@ export async function discussion(data,{q,native,broker,account,author,display,fo
      coalesce(s.resolved,'') AS resolved,coalesce(s.version,0) AS version
      FROM discussion_messages m LEFT JOIN discussion_state s ON s.root=m.id
      WHERE m.link=? ORDER BY m.rowid`,id).all()
-  const threads=new Map()
+  const threads=new Map(), votes=[]
+  const voter=await hash(['voter',id,account].join('/'))
   for(const {parent,anchor,...m} of results){
     if(parent)threads.get(parent)?.replies.push(m)
-    else threads.set(m.id,{...m,...JSON.parse(anchor),replies:[]})
+    else {
+      const a=JSON.parse(anchor)
+      if(a.vote)votes.push({id:m.id,key:a.vote,author:m.author,approve:a.approve,mine:a.voter===voter,label:a.label,created:m.created})
+      else threads.set(m.id,{...m,...a,replies:[]})
+    }
   }
-  return reply({threads:[...threads.values()],account:author,owner:account===owner})
+  return reply({threads:[...threads.values()],votes,account:author,owner:account===owner})
 }

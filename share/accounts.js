@@ -56,7 +56,9 @@ export async function accountAPI(request, env, ctx, forward) {
       'SELECT enabled FROM discussion_access WHERE link=?',
       id,
     ).first('enabled'))
-    return reply({ ...(await r.json()), review })
+    const payload=await r.json()
+    if(!review && payload.doc)delete payload.doc.suggestions
+    return reply({ ...payload, review })
   }
   const token = native
     ? request.headers.get('authorization')?.replace(/^Bearer /, '')
@@ -240,7 +242,7 @@ export async function accountAPI(request, env, ctx, forward) {
   if (op === 'history' && data.expected !== view(account).account)
     return fail(409)
   if (
-    ['threads', 'post', 'pull', 'history', 'ownerReply', 'resolve'].includes(op)
+    ['threads', 'vote', 'post', 'pull', 'history', 'ownerReply', 'resolve'].includes(op)
   )
     return discussion(data, {
       q,
@@ -295,6 +297,7 @@ export async function accountAPI(request, env, ctx, forward) {
       rev,
     ).run()
   if (op === 'create') {
+    if (doc?.suggestions && data.review!==true) return fail(400)
     if (!doc || !Array.isArray(doc.blocks) || !doc.blocks.length)
       return fail(400)
     const row = await q(

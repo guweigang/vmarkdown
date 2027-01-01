@@ -1,3 +1,4 @@
+import {validSuggestions} from './suggestions.mjs'
 import {validCharts} from './charts.mjs'
 import fs from 'node:fs'
 import {object,digest} from './storage.js'
@@ -70,7 +71,8 @@ export default async function handle(ctx, trusted=false) {
        !doc.blocks.length||doc.blocks.length>3000||!doc.blocks.every(validBlock)||
        ![1,7,30].includes(days)||!(code===''||valid(code)))return fail(400)
     if(doc.charts && !validCharts(doc.charts,doc.blocks))return fail(400)
-    const raw=JSON.stringify({title:doc.title,blocks:doc.blocks,...(doc.charts?{charts:doc.charts}:{})})
+    if(doc.suggestions && !validSuggestions(doc.suggestions,doc.blocks))return fail(400)
+    const raw=JSON.stringify({title:doc.title,blocks:doc.blocks,...(doc.suggestions?{suggestions:doc.suggestions}:{}),...(doc.charts?{charts:doc.charts}:{})})
     if(Buffer.byteLength(raw)>700000)return fail(413)
     if(fs.existsSync(file)||fs.existsSync(file+'.upload'))return fail(409)
     fs.writeFileSync(file+'.upload','1',{flag:'wx'})

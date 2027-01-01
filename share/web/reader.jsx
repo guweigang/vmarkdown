@@ -119,7 +119,7 @@ function Restricted({ label, icon }) {
   )
 }
 // Keep native DOM Range boundaries stable while menus, zoom and outline change.
-function useDiscussion(ref, code, review) {
+function useDiscussion(ref, code, review, suggestions) {
   useEffect(() => {
     if (!review) return
     const paper = ref.current.querySelector('article'),
@@ -191,6 +191,7 @@ function useDiscussion(ref, code, review) {
       return b
     }
     return discussionUI({
+      suggestions,
       paper,
       tools,
       node,
@@ -211,7 +212,7 @@ function useDiscussion(ref, code, review) {
       },
       call: (op, args) => api(op, { id, code, ...args }),
     })
-  }, [code, review])
+  }, [code, review, suggestions])
 }
 // Keep the original block indexes for text anchors, even with duplicate headings.
 function Outline({ blocks, jump }) {
@@ -256,7 +257,7 @@ function Reader({ doc, expires, review, code }) {
   const ref = useRef(),
     [outline, toggle] = useState(false),
     [note, say] = useState('')
-  useDiscussion(ref, code, review)
+  useDiscussion(ref, code, review, doc.suggestions)
   function style(key, value) {
     ref.current.querySelector('article').style.setProperty(key, value)
   }
@@ -296,7 +297,7 @@ function Reader({ doc, expires, review, code }) {
           <Restricted label="插入文本" icon={TextCursorInput} />
           <Restricted label="插入图片" icon={Image} />
         </div>
-        <div className={'pill review' + (review ? ' enabled' : '')}>
+        <div className={'pill review' + (review ? ' enabled' : '')} data-ai={review && doc.suggestions?.length || undefined}>
           {review ? (
             <Tool label="审阅" icon={MessageSquareText} />
           ) : (

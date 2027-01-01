@@ -1,3 +1,4 @@
+import {validSuggestions} from './suggestions.mjs'
 import {validCharts} from './charts.mjs'
 // Same block limits as server.js. Never interpret the host text as Markdown or HTML.
 export async function hostSnapshot(bytes, picture) {
@@ -39,5 +40,9 @@ export async function hostSnapshot(bytes, picture) {
   const title = (blocks.find(([kind]) => kind === 'h1')?.[1] || '当前文稿').slice(0,120)
   const doc={title,blocks}
   if(raw.charts && validCharts(raw.charts,blocks) && Object.keys(raw.charts).length) doc.charts=raw.charts
+  if(raw.suggestions?.length){
+    if(!validSuggestions(raw.suggestions,blocks))return {doc,missing,omittedSuggestions:true}
+    doc.suggestions=raw.suggestions
+  }
   return {doc,missing}
 }
