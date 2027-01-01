@@ -4,6 +4,16 @@ Changes to MarkDocX and the `vmarkdown` engine are documented here. The project 
 [Semantic Versioning](https://semver.org/); before `1.0.0`, minor releases may
 still refine public APIs with migration notes in this file.
 
+## [0.7.0-rc.1] - 2027-01-01
+
+### MarkDocX 0.7.0 RC1
+
+- Ask the Agent to inspect document objects, trace formula inputs and propose changes across text, tables and charts. Review evidence and diffs before applying selected edits.
+- Use VJSX extensions for custom blocks, presentations and data-bound charts. Adjust series, themes and axes from the inspector.
+- Keep AI proposals in MDocX, collect reviewer opinions in returned copies or optional online review, and resolve disagreements as the author.
+- Navigate batch review with arrow keys, Space and Tab. Disputed items start unchecked. Late votes on other proposals survive undo and redo.
+- This Apple Silicon candidate requires macOS 15 or later. It is ad hoc signed and not notarized. Back up originals before testing. See desktop/RELEASE_070.md.
+
 ## [0.6.0] - 2026-12-31
 
 ### Desktop

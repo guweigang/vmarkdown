@@ -4,11 +4,11 @@ set -euo pipefail
 app=$1
 mkdir -p "$2"
 out=$(cd "$2" && pwd)
-version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 root=$(cd "$(dirname "$0")/.." && pwd)
-expected=$(sed -nE "s/^[[:space:]]*version:[[:space:]]*'([^']+)'.*/\1/p" "$root/v.mod")
-[[ "$version" == "$expected" && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Failed package-macos-adhoc validation at line' "$LINENO" >&2; exit 1; }
-notes="$root/desktop/RELEASE_${version//./}.md"
+source "$root/desktop/macos-version.sh"
+[[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "$short_version" ]]
+[[ "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" == "$build_version" ]]
+notes="$root/desktop/RELEASE_${short_version//./}.md"
 grep -Fq "# MarkDocX $version " "$notes"
 arch=$(lipo -archs "$app/Contents/MacOS/MarkDocX")
 [[ "$arch" == arm64 || "$arch" == x86_64 ]] || { echo 'Failed package-macos-adhoc validation at line' "$LINENO" >&2; exit 1; }

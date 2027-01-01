@@ -95,9 +95,9 @@ bash desktop/stage-macos-semantic.sh "$compiler" "$app_path" "$resources_tmp/sem
 cp assets/MarkDocX.icns assets/markdocx.png "$app_path/Contents/Resources/"
 bash desktop/stage-macos-rg.sh "$app_path/Contents/MacOS" "$app_path/Contents/Resources/ripgrep"
 cp desktop/Info.plist "$app_path/Contents/Info.plist"
-version="$(sed -nE "s/^[[:space:]]*version:[[:space:]]*'([^']+)'.*/\1/p" v.mod)"
-/usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $version" \
-  -c "Add :CFBundleVersion string $version" \
+source desktop/macos-version.sh
+/usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $short_version" \
+  -c "Add :CFBundleVersion string $build_version" \
   -c "Add :LSMinimumSystemVersion string $linked_minimum" "$app_path/Contents/Info.plist"
 codesign --force --sign - "$app_path" >&2
 printf '%s\n' "$app_path"
