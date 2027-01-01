@@ -10,7 +10,7 @@ From the repository root, use an empty output directory and a fresh production b
 npm ci --prefix share --ignore-scripts --no-audit --no-fund
 bash desktop/build-macos.sh v "$HOME/.vmodules/ui" "$PWD/dist/MarkDocX.app"
 bash desktop/package-macos-adhoc.sh "$PWD/dist/MarkDocX.app" "$PWD/dist/rc"
-bash desktop/verify-macos-dmg.sh "$PWD/dist/rc/MarkDocX-0.7.0-rc.1-macos-arm64-adhoc.dmg"
+bash desktop/verify-macos-dmg.sh "$PWD/dist/rc/MarkDocX-0.7.0-rc.2-macos-arm64-adhoc.dmg"
 ```
 
 If your local Magpie gateway requires authentication, supply `MARKDOCX_MAGPIE_TOKEN` to the application at launch. Release binaries contain no shared gateway token.

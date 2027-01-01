@@ -4,6 +4,10 @@ Changes to MarkDocX and the `vmarkdown` engine are documented here. The project 
 [Semantic Versioning](https://semver.org/); before `1.0.0`, minor releases may
 still refine public APIs with migration notes in this file.
 
+## [0.7.0-rc.2] - 2027-01-01
+
+- Restore macOS review regression coverage after the addition of the AI proposals section. No document format changes.
+
 ## [0.7.0-rc.1] - 2027-01-01
 
 ### MarkDocX 0.7.0 RC1
