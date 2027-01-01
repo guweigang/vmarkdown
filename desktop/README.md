@@ -1,6 +1,6 @@
 # MarkDocX for macOS
 
-## 0.7.0 RC1 for macOS
+## 0.7.0 for macOS
 
 See [installation, upgrade and release notes](RELEASE_070.md). The Apple Silicon DMG uses
 ad hoc signing. Developer ID signing and notarization are deferred to 1.0.
@@ -10,10 +10,26 @@ From the repository root, use an empty output directory and a fresh production b
 npm ci --prefix share --ignore-scripts --no-audit --no-fund
 bash desktop/build-macos.sh v "$HOME/.vmodules/ui" "$PWD/dist/MarkDocX.app"
 bash desktop/package-macos-adhoc.sh "$PWD/dist/MarkDocX.app" "$PWD/dist/rc"
-bash desktop/verify-macos-dmg.sh "$PWD/dist/rc/MarkDocX-0.7.0-rc.2-macos-arm64-adhoc.dmg"
+bash desktop/verify-macos-dmg.sh "$PWD"/dist/rc/MarkDocX-*-macos-arm64-adhoc.dmg
 ```
 
 If your local Magpie gateway requires authentication, supply `MARKDOCX_MAGPIE_TOKEN` to the application at launch. Release binaries contain no shared gateway token.
+
+### Foreground regression tests
+
+On an unlocked Mac with Simplified Pinyin enabled, reserve the keyboard and mouse for the test run.
+The optional cases switch to Finder and send physical input events. Run them with
+`VMD_TEST_FOCUS_LOSS=1 VMD_TEST_SYSTEM_PINYIN=1 bash desktop/test-macos.sh v "$HOME/.vmodules/ui"`.
+The focus tests interrupt a fill drag and a text selection at the viewport edge and
+check that the document stays unchanged and scrolling stops. An unexpected focus
+loss during an ordinary fill or long selection gets one retry in a fresh process.
+Other failures and repeated interruptions fail the run.
+
+Run the regular Pinyin suite with per-app input switching paused. Separately, on
+a Mac that switches the test app back to ABC on activation, run with
+`VMD_TEST_PINYIN_RESET=1` instead of `VMD_TEST_SYSTEM_PINYIN=1`. This checks
+that a forced input-source change cannot commit raw Pinyin at the caret or
+overwrite a selected phrase or passage. Neither suite changes system preferences.
 
 ## Download
 

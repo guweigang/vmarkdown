@@ -42,6 +42,11 @@ static bool vmd_test_pinyin_is_selected(void) {
 }
 
 static void vmd_test_ime_key(CGKeyCode code, uint64_t flags) {
+    // Never type into another application if the test window loses focus.
+    if (!(code == kVK_Tab && (flags & kCGEventFlagMaskCommand)) && (!NSApp.isActive || !NSApp.keyWindow)) {
+        fprintf(stderr, "Pinyin input interrupted: test window lost focus.\n");
+        exit(1);
+    }
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStatePrivate);
     for (int press = 1; press >= 0; press--) {
         CGEventRef event = CGEventCreateKeyboardEvent(source, code, press);
@@ -179,9 +184,16 @@ static void vmd_test_log_pinyin_escape(void *handle) {
 static bool vmd_test_ime_click_view(void *handle, const char *identifier) {
     NSWindow *window = handle;
     NSView *view = vmd_test_view(window.contentView, [NSString stringWithUTF8String:identifier]);
-    if (!view || NSIsEmptyRect(view.visibleRect)) return false;
-    NSPoint center = NSMakePoint(NSMidX(view.visibleRect), NSMidY(view.visibleRect));
+    if (!view || !NSApp.isActive || !window.isKeyWindow) return false;
+    // An unclipped view can report the entire window in its visibleRect.
+    NSRect target = NSIntersectionRect(view.bounds, view.visibleRect);
+    if (NSIsEmptyRect(target)) return false;
+    NSPoint center = NSMakePoint(NSMidX(target), NSMidY(target));
     NSPoint screen = [window convertPointToScreen:[view convertPoint:center toView:nil]];
+    NSView *content = window.contentView;
+    NSPoint point = [content.superview convertPoint:[window convertPointFromScreen:screen] fromView:nil];
+    NSView *hit = [content hitTest:point];
+    if (hit != view && ![hit isDescendantOf:view]) return false;
     CGPoint pointer = CGPointMake(screen.x, NSMaxY(NSScreen.screens.firstObject.frame) - screen.y);
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStatePrivate);
     for (int press = 1; press >= 0; press--) {

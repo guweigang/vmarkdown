@@ -121,6 +121,16 @@ $if desktop_ui_test ? {
 			after_native_test(fn [round, attempts] () { finish_pinyin_passage_input(round, attempts - 1) })
 			return
 		}
+		if os.getenv('VMD_TEST_PINYIN_RESET') == '1' {
+			assert !C.vmd_test_pinyin_is_selected()
+			assert !visual_has_marked_text()
+			app := (unsafe { desktop }).current()
+			assert_dirty_tab_state(app, round.fixture.saved)
+			assert app.visual.history.undo.len == 0
+			assert_pinyin_passage_selection(round)
+			println('PASS: Input source reset preserved the passage.')
+			exit(0)
+		}
 		assert_pinyin_command_document(round.fixture, round.fixture.saved, .edit)
 		assert visual_has_marked_text()
 		if round.index % 2 == 0 {

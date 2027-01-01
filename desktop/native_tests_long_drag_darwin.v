@@ -101,7 +101,40 @@ $if desktop_ui_test ? {
 
 	// Observe each completed edge-scroll step. A wall-clock poll can jump
 	// over the entire visible target on a short, busy hosted display.
-	const long_drag_observer = &NativeTestTimer{}
+	struct DragScrollObserver {
+	mut:
+		callback fn () = unsafe { nil }
+		deactivating bool
+		source string
+		losses u64
+	}
+
+	const long_drag_observer = &DragScrollObserver{}
+
+	fn check_interrupted_drag_scroll() {
+		mut observer := unsafe { long_drag_observer }
+		if observer.callback == unsafe { nil } { return }
+		observer.callback = unsafe { nil }
+		focused := C.vmd_test_pinyin_window_has_focus(ui.native_window_handle())
+		eprintln('Drag scroll interrupted: case=${os.getenv("VMD_TEST_CASE")} focused=${focused}')
+		if focused { exit(1) }
+		if !observer.deactivating {
+			// Only a lost foreground window is eligible for an isolated rerun.
+			exit(75)
+		}
+		// The drag owner clears its state after invalidating the timer.
+		offset := ui.scroll_offset(ui.text_view_scroll_id(preview_id))
+		after_native_test(fn [offset] () {
+			window := unsafe { desktop }
+			app := window.current()
+			assert C.vmd_test_focus_losses(ui.native_window_handle()) > long_drag_observer.losses
+			assert window.drag_scroll.timer == 0 && !app.visual.selection.pressed
+			assert app.table_block_drag == none && app.source == long_drag_observer.source
+			assert ui.scroll_offset(ui.text_view_scroll_id(preview_id)) == offset
+			println('PASS: focus loss cancelled the drag without a write or further scrolling.')
+			exit(0)
+		})
+	}
 
 	fn sample_completed_drag_scroll() {
 		mut observer := unsafe { long_drag_observer }
@@ -109,6 +142,13 @@ $if desktop_ui_test ? {
 		callback := observer.callback
 		observer.callback = unsafe { nil }
 		callback()
+		if observer.callback != unsafe { nil } && !observer.deactivating
+			&& os.getenv('VMD_TEST_DRAG_DEACTIVATE') == '1' {
+			observer.deactivating = true
+			observer.source = (unsafe { desktop }).current().source
+			observer.losses = C.vmd_test_focus_losses(ui.native_window_handle())
+			assert C.vmd_test_pinyin_activate_finder()
+		}
 	}
 
 	fn await_long_drag_scroll(test LongDragTest, tick int) {

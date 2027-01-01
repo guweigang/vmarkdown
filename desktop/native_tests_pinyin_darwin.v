@@ -214,7 +214,6 @@ $if desktop_ui_test ? {
 		doc.switch_mode(.edit)
 		window.restore_active()
 		fixture := PinyinCommandFixture{ id: doc.id, path: doc.path, saved: doc.original.text.clone() }
-		assert C.vmd_test_select_pinyin()
 		C.vmd_test_observe_pinyin_escape(handle)
 		C.vmd_test_ime_watch_for_modal(handle)
 		test_case := os.getenv('VMD_TEST_CASE')
@@ -225,13 +224,21 @@ $if desktop_ui_test ? {
 			assert C.vmd_test_pinyin_finder_is_active()
 			C.vmd_test_window_ready(ui.native_window_handle())
 			after_pinyin_command(fn [fixture, test_case] () {
-				match test_case {
-					'system-pinyin-replace' { pinyin_replace_round(fixture, 0) }
-					'system-pinyin-passage' { prepare_pinyin_passage(os.dir(fixture.path), 0) }
-					'system-pinyin-resume' { pinyin_resume_round(fixture, 0) }
-					else { pinyin_app_switch_round(fixture, 0, fixture.saved) }
-				}
+				assert C.vmd_test_pinyin_window_has_focus(ui.native_window_handle())
+				assert C.vmd_test_select_pinyin()
+				start_pinyin_rounds(fixture, test_case)
 			})
+		})
+	}
+
+	fn start_pinyin_rounds(fixture PinyinCommandFixture, test_case string) {
+		after_pinyin_command(fn [fixture, test_case] () {
+			match test_case {
+				'system-pinyin-replace' { pinyin_replace_round(fixture, 0) }
+				'system-pinyin-passage' { prepare_pinyin_passage(os.dir(fixture.path), 0) }
+				'system-pinyin-resume' { pinyin_resume_round(fixture, 0) }
+				else { pinyin_app_switch_round(fixture, 0, fixture.saved) }
+			}
 		})
 	}
 
@@ -323,6 +330,12 @@ $if desktop_ui_test ? {
 			assert attempts > 0, 'Cmd-Tab did not return to MarkDocX'
 			after_native_test(fn [round, attempts] () { finish_pinyin_replacement_input(round, attempts - 1) })
 			return
+		}
+		if os.getenv('VMD_TEST_PINYIN_RESET') == '1' {
+			assert_pinyin_reset(round.fixture, round.baseline)
+			assert_pinyin_replacement_selection(round, 'after input source reset')
+			println('PASS: Input source reset preserved the replacement selection.')
+			exit(0)
 		}
 		assert_pinyin_replacement_candidate(round, false)
 		C.vmd_test_type_split_pinyin(round.china, true)
@@ -589,6 +602,15 @@ $if desktop_ui_test ? {
 		assert (os.read_file(fixture.path) or { panic(err) }) == fixture.saved
 	}
 
+	fn assert_pinyin_reset(fixture PinyinCommandFixture, baseline string) {
+		assert !C.vmd_test_pinyin_is_selected()
+		assert !visual_has_marked_text()
+		doc := (unsafe { desktop }).current()
+		assert_dirty_tab_state(doc, baseline)
+		assert ui.text(doc.visual_id()) == doc.visual_text()
+		assert (os.read_file(fixture.path) or { panic(err) }) == fixture.saved
+	}
+
 	fn escape_after_pinyin_app_return(fixture PinyinCommandFixture, round int, baseline string, attempts int) {
 		handle := ui.native_window_handle()
 		if !C.vmd_test_pinyin_window_has_focus(handle) {
@@ -597,6 +619,11 @@ $if desktop_ui_test ? {
 				escape_after_pinyin_app_return(fixture, round, baseline, attempts - 1)
 			})
 			return
+		}
+		if os.getenv('VMD_TEST_PINYIN_RESET') == '1' {
+			assert_pinyin_reset(fixture, baseline)
+			println('PASS: Input source reset discarded raw unconfirmed Pinyin.')
+			exit(0)
 		}
 		assert_pinyin_command_document(fixture, baseline, .edit)
 		println('Cmd-Tab round ${round + 1}: marked candidate on return=${visual_has_marked_text()}')

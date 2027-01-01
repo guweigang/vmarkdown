@@ -59,6 +59,12 @@ fn (mut window DesktopWindow) stop_drag_scroll() {
 	if window.drag_scroll.timer != 0 {
 		ui.cancel_timer(window.drag_scroll.timer)
 	}
+	$if desktop_ui_test ? {
+		// A queued mouse-down may reset an idle timer before the first drag event.
+		if window.drag_scroll.document_id != '' {
+			check_interrupted_drag_scroll()
+		}
+	}
 	window.drag_scroll = VisualDragScroll{}
 }
 

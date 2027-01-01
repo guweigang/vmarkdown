@@ -79,6 +79,24 @@ for ((section = 1; section <= 80; section++)); do
 done
 
 run_native_test() {
+  local result=0
+  run_native_once "$@" || result=$?
+  if [[ $result == 75 && "${VMD_TEST_DRAG_DEACTIVATE:-}" != 1 ]] &&
+     grep -q '^Drag scroll interrupted: .* focused=false$' "$scratch/native-render.log"; then
+    case "${VMD_TEST_CASE:-}" in
+      table-fill|long-drag-selection)
+        echo "Lost focus during $VMD_TEST_CASE. Retrying once with a fresh plugin directory." >&2
+        local retry_plugins
+        retry_plugins=$(mktemp -d "$scratch/retry-plugins.XXXXXX") || return 1
+        VMD_TEST_PLUGINS="$retry_plugins" run_native_once "$@"
+        return $?
+        ;;
+    esac
+  fi
+  return "$result"
+}
+
+run_native_once() {
   local timeout="$1"
   local result=0
   shift
@@ -224,6 +242,12 @@ for ((section = 0; section < 240; section++)); do
   fi
   printf '核验记录 %03d。采购组已核对合同、发票和付款凭证，引用 `SUM(B2:B3)`，并确认本段所有中文和数字都保留。\n\n' "$section"
 done > "$long_drag_fixture"
+# Opt in locally because this moves focus to Finder.
+if [[ "${VMD_TEST_FOCUS_LOSS:-}" == 1 ]]; then
+  VMD_TEST_DRAG_DEACTIVATE=1 VMD_TEST_CASE=long-drag-selection run_native_test 45 "$long_drag_fixture"
+  VMD_TEST_DRAG_DEACTIVATE=1 VMD_TEST_TABLE_FILL_PAGED=1 VMD_TEST_PLUGINS="$scratch/focus-fill" \
+    VMD_TEST_CASE=table-fill run_native_test 45 "$quote_fixture"
+fi
 for appearance in light dark; do
   VMD_TEST_CASE=long-drag-selection run_native_test 180 -DesktopAppearance "$appearance" "$long_drag_fixture"
   VMD_TEST_CASE=long-drag-edit run_native_test 180 -DesktopAppearance "$appearance" "$long_drag_fixture"
@@ -255,6 +279,16 @@ VMD_TEST_CASE=read-only-editor run_native_test 45 -DesktopAppearance light "$rea
 paged_read_only_fixture="$scratch/documents/Paged Read Only.md"
 cp "$read_only_fixture" "$paged_read_only_fixture"
 VMD_TEST_READ_ONLY_PAGED=1 VMD_TEST_CASE=read-only-editor run_native_test 45 -DesktopAppearance dark "$paged_read_only_fixture"
+# Run separately on Macs configured to switch away from Pinyin on reactivation.
+if [[ "${VMD_TEST_PINYIN_RESET:-}" == 1 ]]; then
+  printf '拼音候选测试。\n' > "$dirty_tab_dir/拼音测试.md"
+  printf '核对🙂旧版报价与交付日期，保留其他正文。\n' > "$dirty_tab_dir/拼音替换.md"
+  printf '拼音段落测试。\n' > "$dirty_tab_dir/拼音选区.md"
+  VMD_TEST_CASE=system-pinyin-app-switch run_native_test 45 "$dirty_tab_dir/拼音测试.md"
+  VMD_TEST_CASE=system-pinyin-replace run_native_test 50 "$dirty_tab_dir/拼音替换.md"
+  VMD_TEST_CASE=system-pinyin-passage run_native_test 55 "$dirty_tab_dir/拼音选区.md"
+  unset VMD_TEST_PINYIN_RESET
+fi
 if [[ "${VMD_TEST_SYSTEM_PINYIN:-}" == 1 ]]; then
   printf '拼音候选测试。\n' > "$dirty_tab_dir/拼音测试.md"
   VMD_TEST_CASE=system-pinyin run_native_test 40 "$dirty_tab_dir/拼音测试.md"

@@ -256,7 +256,8 @@ $if desktop_ui_test ? {
 		assert doc.visual.pending_lines == 0
 		dirty := expected != doc.original.text
 		assert doc.dirty() == dirty
-		assert C.vmd_test_has_view(ui.native_window_handle(), ('document-dirty-tab:' + doc.id).str) == dirty, 'Wrong yellow dot for ${doc.id}: expected ${dirty}'
+		dot := if (unsafe { desktop }).documents.len == 1 { 'title-dirty' } else { 'document-dirty-tab:' + doc.id }
+		assert C.vmd_test_has_view(ui.native_window_handle(), dot.str) == dirty, 'Wrong yellow dot for ${doc.id}: expected ${dirty}'
 	}
 
 	fn check_dirty_document_tab() {
