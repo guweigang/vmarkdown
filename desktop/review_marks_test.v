@@ -157,7 +157,7 @@ fn test_review_cards_show_distinct_icons_and_fit_actions_in_a_narrow_sidebar() {
 	for kind in [ReviewKind.underline, .block_mark, .comment, .replacement] {
 		app.review.entries << ReviewEntry{ id: kind.str(), kind: kind, anchor: anchor }
 	}
-	for section in [ReviewSection.marks, .comments, .revisions] {
+	for section in [ReviewSection.marks, .comments, .revisions, .proposals] {
 		app.review.section = section
 		panel := app.review_content(outline_min_width, 600, desktop_theme())
 		assert !panel.children.any(it.id == 'review:reload')
@@ -167,6 +167,11 @@ fn test_review_cards_show_distinct_icons_and_fit_actions_in_a_narrow_sidebar() {
 			.marks { ['symbol:underline', 'symbol:bookmark'] }
 			.comments { ['symbol:text.bubble'] }
 			.revisions { ['symbol:arrow.2.squarepath'] }
+			.proposals {
+				// Ordinary review entries must not leak into the AI section.
+				assert !cards.any(it.id.starts_with('review-card:'))
+				continue
+			}
 		}
 		assert cards.map(it.children.filter(it.image_path != '')[0].image_path) == icons
 		for card in cards {
