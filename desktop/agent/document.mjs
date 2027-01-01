@@ -1,5 +1,7 @@
-import { calculate } from './calculate.mjs'
-import { tools, instructions as skillInstructions, parseCall } from './skills.mjs'
+import { workflowStep } from './workflow.mjs'
+import { proposeChanges } from './changes.mjs'
+import { calculate, analyzeTable } from './calculate.mjs'
+import { tools, instructions as skillInstructions, parseSelection } from './skills.mjs'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import { AssistantEntry, Harness, createRegistry, defineTool, defineExtension } from '@earendil-works/pi-durable'
@@ -14,18 +16,18 @@ async function selectTool() {
   try {
     if (mode !== 0 || input.direct || !Number.isInteger(port) || port < 1024 || port > 65535)
       throw Error('Invalid selector scope')
-    const body = JSON.stringify({model:id,temperature:0,max_tokens:300,stream:false,
-      chat_template_kwargs:{enable_thinking:false},tools,tool_choice:'auto',parallel_tool_calls:false,
+    const body = JSON.stringify({model:id,temperature:0,max_tokens:900,stream:false,
+      chat_template_kwargs:{enable_thinking:false},tools,tool_choice:'auto',
       messages:[{role:'system',content:skillInstructions},
         {role:'user',content:JSON.stringify({previousQuestion:input.previous||undefined,question:prompt})}]})
     const result = await postCompletion(body)
     if (result.status === 429) return console.log(JSON.stringify({error:'quota'}))
-    if (!result.ok) throw Error('Tool request failed')
+    if (!result.ok) return console.log(JSON.stringify({error:'unavailable'}))
     const response = await result.json()
     const calls = response.choices[0].message.tool_calls
-    if (calls?.length !== 1) return console.log(JSON.stringify({error:'unsupported'}))
-    console.log(JSON.stringify(parseCall(calls[0])))
-  } catch { console.log('{}') }
+    if (response.choices[0].finish_reason === 'length') return console.log(JSON.stringify({error:'split'}))
+    console.log(JSON.stringify(parseSelection(calls)))
+  } catch { console.log(JSON.stringify({error:'unavailable'})) }
 }
 
 async function postCompletion(body) {
@@ -68,12 +70,14 @@ const instruction = (input.tool==='read_section' ? 'These are sampled passages. 
 // Do not expose the snapshot as instructions or register mutation tools.
 const registry = createRegistry()
 const tool = input.tool
+const workflow = tool==='workflow_step'
+const computing = workflow || tool==='propose_changes' || tool==='calculate' || tool==='analyze_table'
 const direct = input.direct === true
 if ((mode === 3) !== (tool === 'plan_task')) throw Error('Invalid planner scope')
-if (tool==='calculate' && (mode!==0 || direct || outline)) throw Error('Invalid calculation scope')
+if (computing && (mode!==0 || direct || outline)) throw Error('Invalid calculation scope')
 let called = false
 if (tool) {
-  if (tool === 'unsupported' || (tool !== 'plan_task' && !tools.some(t=>t.function.name===tool))) throw Error('Unknown tool')
+  if (tool === 'unsupported' || (!workflow && tool !== 'plan_task' && !tools.some(t=>t.function.name===tool))) throw Error('Unknown tool')
   registry.install(defineExtension({
     name:'document',
     tools:[defineTool({
@@ -84,8 +88,8 @@ if (tool) {
       async execute(args) {
         if (called) throw Error('Duplicate tool call')
         called = true
-        if(tool==='calculate') {
-          const result=await calculate(rows,prompt,id,postCompletion)
+        if(computing) {
+          const result=workflow ? await workflowStep(input,postCompletion) : tool==='propose_changes' ? await proposeChanges(input,postCompletion) : tool==='analyze_table' ? await analyzeTable(input.cells??[],prompt,id,postCompletion) : await calculate(rows,prompt,id,postCompletion)
           return {output:[{type:'text',text:JSON.stringify(result)}]}
         }
         if (outline) {
@@ -141,7 +145,7 @@ const models = {
         return stream
       }
       const evidence = JSON.parse(result.content[0].text)
-      if (tool==='calculate') {
+      if (computing) {
         stream.push({type:'done',reason:'stop',message:{...base,usage:emptyUsage,content:[{type:'text',text:JSON.stringify(evidence)}],stopReason:'stop'}})
         return stream
       }
@@ -259,7 +263,7 @@ try {
     const line = Number(parsed.line)
     const text = String(parsed.answer ?? '').trim()
     const supported = grounded(parsed)
-    const result = supported || direct || tool==='calculate' ? {line, answer:text} :
+    const result = computing ? {line,answer:text,refs:parsed.refs,citations:parsed.citations,calculation:parsed.calculation,changes:parsed.changes,receipt:parsed.receipt} : supported || direct ? {line, answer:text} :
       {line:rows[0].line,answer:rows[0].text,excerpt:true}
     console.log(JSON.stringify(tool ? {...result,tool} : supported ? result : {}))
   } else {

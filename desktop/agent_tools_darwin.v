@@ -9,6 +9,14 @@ struct AgentRow {
 }
 
 struct AgentRequest {
+	prior_status string @[omitempty]
+	remaining_ids []string @[omitempty]
+	applied_ids []string @[omitempty]
+	flow string @[omitempty]
+	records []WorkflowReceipt @[omitempty]
+	targets []ProposalItem @[omitempty]
+	calculation string @[omitempty]
+	cells []AnalysisCell @[omitempty]
 	mode    int
 	tool    string
 	prompt  string
@@ -28,6 +36,11 @@ struct AgentRequest {
 }
 
 struct AgentReply {
+	receipt WorkflowReceipt
+	changes []ProposalItem @[omitempty]
+	calculation string @[omitempty]
+	citations []string @[omitempty]
+	refs []int @[omitempty]
 	steps   []string
 	tool    string
 	line    int
@@ -56,9 +69,10 @@ fn (call DocumentCall) valid() bool {
 	if call.error != '' || call.section.runes().len > 120 || call.compare.runes().len > 120
 		|| call.keyword.runes().len > 120 || call.keyword.contains_any('\r\n') { return false }
 	match call.tool {
+        'propose_changes', 'analyze_table' { return call.scope=='' && call.compare=='' && call.operation=='' && call.kind=='' && call.level==0 && call.state=='' && call.keyword=='' && call.query=='' }
 		'calculate' { return (call.scope == 'question' && call.section == '' && call.compare == '')
 			|| (call.scope == 'document' && (call.compare == '' || (call.section != '' && call.section != call.compare))) }
-		'list_objects' { return call.kind in object_labels && (call.state in ['', 'all'] || (call.kind == 'task' && call.state in ['open', 'done'])) && call.operation in ['list', 'count'] }
+		'list_objects' { return call.kind in object_labels && call.kind !in ['heading','formula'] && (call.state in ['', 'all'] || (call.kind == 'task' && call.state in ['open', 'done'])) && call.operation in ['list', 'count'] }
 		'find_text' { return call.keyword.trim_space() != '' && call.operation in ['list', 'count'] }
 		'read_section' { return call.compare == '' || (call.section != '' && call.section != call.compare) }
 		'check_consistency' { return true }
@@ -114,48 +128,33 @@ fn collect_agent_rows(source string, entries []ReviewEntry, tool string, prompt 
 			// Use the editor AST for both tool scopes. Only a complete outline
 			// bypasses the relevance budget, and it stays in the local runtime.
 			full := mode == 0 && prompt == ''
-			mut offset := 0
-			mut line := 1
-			for h in source_headings(source)! {
-				if h.source_offset < offset || h.source_offset > source.len { continue }
-				line += source[offset..h.source_offset].count('\n')
-				offset = h.source_offset
-				text := '#'.repeat(h.level) + ' ' + h.label
-				rows << AgentRow{line, text, if full { 0 } else { agent_score(h.label, prompt) }}
-			}
-			if full { return rows }
-		}
-		'read_table', 'list_formulas' {
-			for i, grid in return_grids(source)! {
-				// Grid.start may point to its metadata. Resolve the actual header.
-				region := source[grid.start..grid.end]
-				at := region.index('|') or { continue }
-				first := source[..grid.start + at].count('\n') + 1
-				for r, cells in grid.cells {
-					if r == 0 && tool == 'read_table' { continue }
-					line := first + r + if r == 0 { 0 } else { 1 }
-					mut values := []string{}
-					mut score := agent_score(cells.join(' '), prompt)
-					for c, value in cells {
-						address := grid_address(r, c)
-						formula := grid.spec.formulas[address]
-						if tool == 'list_formulas' && formula == '' { continue }
-						if prompt.to_upper().contains(address) { score += 100 }
-						caption := grid.cells[0][c]
-						values << '${address} ${caption} ${value}' + if formula != '' {
-							' (' + formula + ')'
-						} else {
-							''
-						}
-					}
-					if exhaustive && tool == 'list_formulas' {
-						for value in values { rows << AgentRow{line, 'T${i + 1} · ' + value, 0} }
-					} else if values.len > 0 {
-						rows << AgentRow{line, 'T${i + 1} · ' + values.join(' | '), score}
-					}
-				}
-			}
-		}
+            inv:=MarkdownHost{}.inventory(source,['heading'])!
+            for h in inv.items {
+                text:='#'.repeat(h.level)+' '+h.label
+                rows<<AgentRow{h.line,text,if full {0} else {agent_score(h.label,prompt)}}
+            }
+            if full {return rows}
+        }
+        'read_table','list_formulas' {
+            kind:=if tool=='list_formulas' {'formula'} else {'cell'}
+            inv:=MarkdownHost{}.inventory(source,[kind])!
+            mut last:=-1
+            upper:=prompt.to_upper()
+            for item in inv.items {
+                if exhaustive && kind=='formula' {
+                    rows<<AgentRow{item.line,item.label,0}
+                    continue
+                }
+                score:=agent_score(item.value,prompt)+if upper.contains(item.address) {100} else {0}
+                if item.line==last {
+                    prev:=rows.last()
+                    rows[rows.len-1]=AgentRow{item.line,prev.text+' | '+item.label.all_after(' · '),prev.score+score}
+                } else {
+                    rows<<AgentRow{item.line,item.label,score}
+                }
+                last=item.line
+            }
+        }
 		'read_reviews' {
 			for e in entries {
 				r := e.anchor.locate(source) or { continue }
@@ -214,6 +213,10 @@ fn ranked_agent_rows(input []AgentRow, mode int, tool string) []AgentRow {
 
 fn agent_reply(source string, request AgentRequest, reply AgentReply, version string) !AgentTurn {
 	if reply.tool != request.tool || request.rows.len == 0 { return error('Invalid document tool') }
+	if request.tool == 'propose_changes' { return proposal_turn(source,request,reply,version)! }
+	if request.tool == 'analyze_table' {
+		return analysis_turn(request, reply, version)!
+	}
 	mut line := reply.line
 	mut answer := if request.tool == 'calculate' { reply.answer } else { agent_clip(reply.answer, 1800) }
 	mut edits := []WorkEdit{}
@@ -236,7 +239,11 @@ fn agent_reply(source string, request AgentRequest, reply AgentReply, version st
 			answer = '没有可定位的新建议 / No grounded edits'
 		}
 	}
-	return AgentTurn{ model_name: if request.direct { '' } else { request.model }, question: request.prompt, answer: answer, tool: request.tool, version: version, line: line, edits: edits, model: !request.direct }
+	if reply.refs.len > 80 { return error('Invalid source references') }
+	for ref in reply.refs {
+		if ref < 1 || !request.rows.any(it.line == ref) { return error('Invalid source reference') }
+	}
+	return AgentTurn{ refs: reply.refs, model_name: if request.direct { '' } else { request.model }, question: request.prompt, answer: answer, tool: request.tool, version: version, line: line, edits: edits, model: !request.direct }
 }
 
 // Pi returns a receipt for the full result. Render the exact immutable rows
@@ -297,5 +304,61 @@ fn document_outline_turn(req AgentRequest, reply AgentReply, version string, zh 
 		question: req.prompt
 		answer: lines.join('\n')
 		line: reply.line
+	}
+}
+
+// A plan is local to one in-flight job. Never serialize prior results into the
+// next tool request, or commit a prefix of an interrupted inventory.
+struct InventoryPlan {
+	calls []DocumentCall
+}
+
+fn (p InventoryPlan) valid() bool {
+	if p.calls.len < 2 || p.calls.len > 6 { return false }
+	for i, c in p.calls {
+		if !c.valid() || c.tool !in ['list_headings', 'list_objects', 'find_text', 'list_formulas']
+			|| c.operation !in ['list', 'count'] || c in p.calls[..i] || c.scope != '' || c.compare != ''
+			|| (c.tool != 'list_headings' && c.level != 0)
+			|| (c.tool != 'list_objects' && (c.kind != '' || c.state != ''))
+			|| c.query != '' { return false }
+	}
+	return true
+}
+
+fn (p InventoryPlan) combine(parts []AgentTurn, version string, zh bool) !AgentTurn {
+	if !p.valid() || parts.len != p.calls.len { return error('Incomplete inventory') }
+	mut answers := []string{}
+	mut refs := []int{}
+	for i, part in parts {
+		c := p.calls[i]
+		if !part.outline || part.version != version || part.tool != c.tool || part.edits.len != 0
+			|| part.question != parts[0].question { return error('Inventory changed') }
+		mut filters := []string{}
+		if c.section != '' { filters << c.section }
+		if c.keyword != '' { filters << c.keyword }
+		if c.state == 'open' { filters << if zh { '未完成' } else { 'Open' } }
+		if c.state == 'done' { filters << if zh { '已完成' } else { 'Done' } }
+		suffix := if filters.len == 0 { '' } else { ' · ' + filters.join(' · ') }
+		answers << if part.answer.contains('\n') {
+			part.answer.replace_once('\n', suffix + '\n')
+		} else {
+			part.answer + suffix
+		}
+		if part.line > 0 && part.line !in refs { refs << part.line }
+	}
+	for part in parts {
+		for line in part.refs {
+			if refs.len < 10 && line !in refs { refs << line }
+		}
+	}
+	return AgentTurn{
+		question: parts[0].question
+		answer: answers.join('\n\n')
+		version: version
+		tool: 'inventory'
+		plan: p.calls.map(it.tool)
+		outline: true
+		line: if refs.len > 0 { refs[0] } else { 0 }
+		refs: refs
 	}
 }

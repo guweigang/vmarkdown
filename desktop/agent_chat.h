@@ -70,7 +70,10 @@ static NSImageView *mdxIcon(NSView *v,NSString *name,NSRect frame,CGFloat size,N
     NSBezierPath *path=[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:_radius yRadius:_radius];
     if(_base){[_base setFill];[path fill];}
     if(self.enabled&&(_hover||self.highlighted)){[mdxShade(self.highlighted?.14:.075) setFill];[path fill];}
-    [super drawRect:dirty];
+    // Borderless AppKit buttons otherwise pin trailing symbols to the hover edge.
+    if(self.imagePosition==NSImageTrailing && self.image){
+        [self.cell drawInteriorWithFrame:NSInsetRect(self.bounds,9,0) inView:self];
+    }else [super drawRect:dirty];
 }
 @end
 static MDXAction *mdxButton(NSView *v,id target,SEL action,NSString *key,NSString *title,NSString *icon,NSRect rect,NSColor *bg,NSColor *ink) {
@@ -119,12 +122,15 @@ static void mdxChoose(NSDictionary *p) {
 }
 #include "agent_models.h"
 #include "agent_markdown.h"
+#include "agent_diff.h"
 
 typedef void (*MDXChatCallback)(const char *,const char *,const char *);
 @interface MDXComposer:NSTextView
 @property(nonatomic,assign) id receiver;
+@property(nonatomic,retain) NSUndoManager *mdxDraftHistory;
 @end
 @implementation MDXComposer
+- (void)dealloc {[_mdxDraftHistory release];[super dealloc];}
 - (void)keyDown:(NSEvent*)e {
     if((e.keyCode==36||e.keyCode==76)&&!self.hasMarkedText&&!(e.modifierFlags&NSEventModifierFlagShift)){
         [_receiver performSelector:@selector(submit:) withObject:self];return;
@@ -153,6 +159,57 @@ static const CGFloat mdxAnswerFooter=29+34+17;
 }
 - (void)update:(NSDictionary*)newState callback:(MDXChatCallback)event;
 @end
+// A receipt describes a particular transition, never an arbitrary later edit.
+// Build the visible summary and the clipboard representation together.
+static NSDictionary *mdxProposalReceipt(NSDictionary *turn,NSString *version,BOOL zh){
+    NSArray *rows=turn[@"proposal_rows"];
+    NSUInteger n=[turn[@"changes"] count];
+    if(![turn[@"applied_version"] length]||!n||n>8||rows.count<n)return nil;
+    BOOL restored=[version isEqual:turn[@"version"]];
+    BOOL historical=!restored&&![version isEqual:turn[@"applied_version"]];
+    unsigned mask=restored?0:[turn[@"applied_mask"] unsignedIntValue];
+    unsigned blocked=restored?0:[turn[@"blocked_mask"] unsignedIntValue];
+    NSUInteger skipped=__builtin_popcount(blocked);
+    NSUInteger count=__builtin_popcount(mask & ((1u<<n)-1));
+    NSString *title=[NSString stringWithFormat:zh?@"已应用 %lu 项 · 未应用 %lu 项":@"%lu applied · %lu skipped",(unsigned long)count,(unsigned long)(n-count)];
+    if(skipped)title=[NSString stringWithFormat:zh?@"已应用 %lu · 待选 %lu · 跳过 %lu":@"%lu applied · %lu left · %lu skipped",(unsigned long)count,(unsigned long)(n-count-skipped),(unsigned long)skipped];
+    if(restored)title=zh?@"已恢复原文 · 全部未应用":@"Restored · None applied";
+    if(historical)title=zh?@"历史记录 · 文稿已变化":@"History · Document changed";
+    NSMutableArray *labels=[NSMutableArray array],*copyRows=[NSMutableArray arrayWithObject:title];
+    NSString *answer=turn[@"answer"];
+    NSRange start=[answer rangeOfString:rows.firstObject];
+    NSString *proof=start.location==NSNotFound?@"":[[answer substringToIndex:start.location] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if(proof.length)[copyRows addObject:proof];
+    for(NSUInteger j=0;j<n;j++){
+        BOOL used=mask&(1u<<j)?YES:NO;
+        NSString *status=used?(zh?@"已应用":@"Applied"):(zh?@"未应用":@"Skipped");
+        if(blocked&(1u<<j))status=zh?@"已跳过":@"Skipped";
+        if(historical)status=used?(zh?@"当时已应用":@"Applied then"):(zh?@"当时未应用":@"Skipped then");
+        NSArray *parts=[rows[j] componentsSeparatedByString:@"\n"];
+        NSString *label=parts.firstObject;
+        if([label hasPrefix:@"T"]&&parts.count==3&&[parts[1] length]>2&&[parts[2] length]>2)
+            label=[NSString stringWithFormat:@"%@   %@ → %@",[label componentsSeparatedByString:@" "].firstObject,[parts[1] substringFromIndex:2],[parts[2] substringFromIndex:2]];
+        else if([label hasPrefix:@"L"])label=[label stringByAppendingString:zh?@" · 正文":@" · Text"];
+        [labels addObject:@[label,status,@(used)]];
+        [copyRows addObject:[NSString stringWithFormat:@"[%@] %@",status,rows[j]]];
+    }
+    NSArray *actual=restored?@[]:turn[@"actual_formulas"];
+    NSMutableArray *results=[NSMutableArray array];
+    if(actual.count)[results addObject:[actual componentsJoinedByString:@"\n\n"]];
+    for(NSUInteger j=n;j<rows.count;j++){
+        NSArray *parts=[rows[j] componentsSeparatedByString:@"\n"];
+        if(parts.count!=3||[parts[1] length]<=2)continue;
+        NSString *prefix=[parts.firstObject stringByAppendingString:@"\n"];
+        BOOL changed=NO;
+        for(NSString *entry in actual)if([entry hasPrefix:prefix]){changed=YES;break;}
+        if(!changed)[results addObject:[NSString stringWithFormat:@"%@   %@%@",
+            [parts.firstObject componentsSeparatedByString:@" "].firstObject,[parts[1] substringFromIndex:2],
+            restored?@"":(zh?@" · 未变化":@" · Unchanged")]];
+    }
+    if(results.count)[results insertObject:restored?(zh?@"原始公式值":@"Original values"):historical?(zh?@"应用时的公式值":@"Values at application"):(zh?@"实际重算结果":@"Formula results") atIndex:0];
+    [copyRows addObjectsFromArray:results];
+    return @{@"title":title,@"labels":labels,@"proof":proof,@"results":[results componentsJoinedByString:@"\n"],@"text":[copyRows componentsJoinedByString:@"\n\n"]};
+}
 @implementation MDXChat
 - (instancetype)init {
     if((self=[super initWithFrame:NSZeroRect])){
@@ -170,11 +227,14 @@ static const CGFloat mdxAnswerFooter=29+34+17;
         editor.textContainer.widthTracksTextView=YES;editor.textContainer.lineFragmentPadding=0;
         editor.autoresizingMask=NSViewWidthSizable;editor.automaticQuoteSubstitutionEnabled=NO;
         editor.automaticDashSubstitutionEnabled=NO;editor.automaticTextReplacementEnabled=NO;
-        editor.allowsUndo=NO;input.documentView=editor;[composer addSubview:input];
+        editor.mdxDraftHistory=MDXAuto(NSUndoManager);
+        editor.mdxDraftHistory.levelsOfUndo=100;
+        editor.allowsUndo=YES;input.documentView=editor;[composer addSubview:input];
     }
     return self;
 }
-- (void)dealloc {editor.delegate=nil;editor.receiver=nil;[expanded release];[state release];[super dealloc];}
+- (NSUndoManager*)undoManagerForTextView:(NSTextView*)view {return editor.mdxDraftHistory;}
+- (void)dealloc {[editor.mdxDraftHistory removeAllActions];editor.delegate=nil;editor.receiver=nil;[expanded release];[state release];[super dealloc];}
 - (void)emit:(NSString*)action {
     if(!state||!callback||editor.hasMarkedText)return;
     callback([state[@"id"]UTF8String],action.UTF8String,editor.string.UTF8String);
@@ -229,7 +289,7 @@ static const CGFloat mdxAnswerFooter=29+34+17;
     if([key hasPrefix:@"copy:"]){
         NSInteger i=[key substringFromIndex:5].integerValue;
         if(i<[state[@"turns"]count]){
-            [NSPasteboard.generalPasteboard clearContents];[NSPasteboard.generalPasteboard setString:state[@"turns"][i][@"answer"] forType:NSPasteboardTypeString];
+            [NSPasteboard.generalPasteboard clearContents];[NSPasteboard.generalPasteboard setString:(mdxProposalReceipt(state[@"turns"][i],state[@"version"],zh)[@"text"]?:state[@"turns"][i][@"answer"]) forType:NSPasteboardTypeString];
             [sender setImage:mdxSymbol(@"checkmark",13)];
         }
         return;
@@ -242,6 +302,8 @@ static const CGFloat mdxAnswerFooter=29+34+17;
         if([key hasPrefix:@"agent:retry:"]||[key hasPrefix:@"agent:example:"])forceBottom=YES;
         if([key hasPrefix:@"agent:follow:"]||[key hasPrefix:@"agent:mode:"])[self.window makeFirstResponder:editor];
         if([key isEqual:@"agent:new"]||[key hasPrefix:@"agent:history:"]){
+            [editor breakUndoCoalescing];
+            [editor.mdxDraftHistory removeAllActions];
             forceBottom=YES;[expanded removeAllObjects];
         }
         [self emit:key];return;
@@ -313,12 +375,17 @@ static const CGFloat mdxAnswerFooter=29+34+17;
         if(i+1==turns.count&&[turn[@"outline"]boolValue]&&!busy)outlineTop=MAX(0,y-12);
         NSString *tool=turn[@"tool"];
         BOOL plan=[tool isEqual:@"task:plan"],step=[tool hasPrefix:@"task:"]&&!plan;
+        NSDictionary *receipt=mdxProposalReceipt(turn,state[@"version"],zh);
         BOOL current=[turn[@"version"]isEqual:state[@"version"]];
         if(!step)y=[self bubble:turn[@"question"] y:y width:w];
         if(!step){
             mdxIcon(feed,@"sparkles",MDXRect(14,y,19,19),14,MDXBlue);
             NSString *caption=[turn[@"outline"]boolValue]?[(zh?@"已调用 · ":@"Called · ") stringByAppendingString:tool]:(zh?@"文档助手":@"Assistant");
-            mdxLabel(feed,caption,MDXRect(39,y+1,w-85,19),12,NSFontWeightSemibold,MDXText);
+            if ([turn[@"changes"] count]) caption=zh?@"修改提案 · 待确认":@"Proposed edits · Pending";
+            if ([tool isEqual:@"inventory"]) {
+                caption=[NSString stringWithFormat:zh?@"已核对 %lu 项查询":@"Verified %lu queries",(unsigned long)[turn[@"plan"] count]];
+            }
+            mdxLabel(feed,receipt[@"title"]?:caption,MDXRect(39,y+1,w-85,19),12,NSFontWeightSemibold,MDXText);
 
             y+=28;
         }
@@ -335,14 +402,18 @@ static const CGFloat mdxAnswerFooter=29+34+17;
             }
             NSInteger total=[latest[@"plan"]count],done=[latest[@"done"]integerValue];
             BOOL ended=[latest[@"tool"]isEqual:@"task:end"];
+            BOOL flow=[turn[@"flow"] length]>0;
             NSString *status=ended?(zh?@"已结束":@"Ended"):[latest[@"ask"]length]?(zh?@"等待答复":@"Waiting for reply"):
-                done>=total?(zh?@"核查完成":@"Completed"):!current?(zh?@"旧版本":@"Previous version"):
+                !flow&&done>=total?(zh?@"核查完成":@"Completed"):!current?(zh?@"旧版本":@"Previous version"):
                 busy?(zh?@"正在执行":@"Running"):(zh?@"已暂停":@"Paused");
             BOOL open=[expanded containsObject:expand];
             MDXSurface *panel=mdxBox(feed,MDXRect(15,y,w-30,54),11,mdxShade(.035),mdxShade(.09));
             mdxIcon(panel,open?@"chevron.down":@"chevron.right",MDXRect(9,10,16,18),11,MDXMuted);
             mdxLabel(panel,status,MDXRect(30,10,w-146,21),13,NSFontWeightSemibold,MDXText);
-            if(total){
+            if(flow){
+                NSString *count=[NSString stringWithFormat:zh?@"已完成 %ld 步":@"%ld steps done",(long)done];
+                mdxLabel(panel,count,MDXRect(30,29,w-55,17),11,0,MDXMuted);
+            }else if(total){
                 NSTextField *counter=mdxLabel(panel,[NSString stringWithFormat:@"%ld / %ld",(long)done,(long)total],MDXRect(w-115,10,72,21),12,NSFontWeightMedium,MDXMuted);
                 counter.alignment=NSTextAlignmentRight;
                 CGFloat span=(w-54-4*(total-1))/total;
@@ -353,14 +424,14 @@ static const CGFloat mdxAnswerFooter=29+34+17;
             if(open)y+=mdxParagraph(feed,answer,16,y,w-32,13,MDXMuted)+9;
         }
         if(step){
-            NSString *caption=turn[@"question"];
+            NSString *caption=receipt[@"title"]?:turn[@"question"];
             if([caption rangeOfString:@"^[0-9]+/[0-9]+ · " options:NSRegularExpressionSearch].location==0){
                 caption=[NSString stringWithFormat:@"%02ld   %@",(long)[turn[@"done"]integerValue],[caption componentsSeparatedByString:@" · "].lastObject];
             }
             BOOL adjustment=[tool isEqual:@"task:adjust"];
             if(adjustment&&lines.count&&[lines[0]length])caption=lines[0];
             BOOL resolved=[turn[@"ask"]length]&&i+1<turns.count&&([turns[i+1][@"tool"]isEqual:@"task:answer"]||[turns[i+1][@"tool"]isEqual:@"task:end"]);
-            BOOL issue=[answer containsString:@"不一致"]||[turn[@"ask"]length];
+            BOOL issue=[answer containsString:@"不一致"]||[answer containsString:@"依据不足"]||[answer containsString:@"缺少"]||[turn[@"ask"]length];
             BOOL detail=![turn[@"edits"]count]&&(![turn[@"ask"]length]||resolved)&&![tool isEqual:@"task:end"];
             folded=detail&&![expanded containsObject:expand];
             mdxIcon(feed,issue?@"exclamationmark.circle":[tool isEqual:@"task:adjust"]?@"arrow.triangle.branch":@"checkmark.circle",MDXRect(15,y+3,18,18),13,issue?NSColor.systemOrangeColor:MDXMuted);
@@ -371,12 +442,37 @@ static const CGFloat mdxAnswerFooter=29+34+17;
             }
             y+=30;
         }
-        BOOL rich=!step&&!plan&&([turn[@"model"]boolValue]||[turn[@"outline"]boolValue])&&![turn[@"edits"]count]&&![tool hasPrefix:@"audit:"]&&![answer hasPrefix:@"原文 · "];
+        BOOL proposal=[tool isEqual:@"propose_changes"]||[turn[@"changes"] count]>0;
+        BOOL rich=!proposal&&!step&&!plan&&([turn[@"model"]boolValue]||[turn[@"outline"]boolValue])&&![turn[@"edits"]count]&&![tool hasPrefix:@"audit:"]&&![answer hasPrefix:@"原文 · "];
         if(rich){
             feed.taskTarget=busy?nil:self;
             feed.turnIndex=i;
             y=mdxMarkdown(feed,answer,y,w-30,zh);
             feed.taskTarget=nil;
+        }
+        if(proposal&&!folded){
+            if(receipt){
+                BOOL open=[expanded containsObject:expand];
+                NSString *toggle=open?(zh?@"收起差异":@"Hide differences"):(zh?@"查看逐项差异":@"Show differences");
+                mdxIcon(feed,open?@"chevron.down":@"chevron.right",MDXRect(15,y,18,20),11,MDXMuted);
+                mdxLabel(feed,toggle,MDXRect(38,y,w-60,20),12,0,MDXMuted);
+                [self button:feed key:expand label:toggle symbol:nil rect:MDXRect(10,y-2,w-20,24)];
+                y+=26;
+                if(open&&[receipt[@"proof"]length])y=mdxDiffBlock(feed,receipt[@"proof"],y,w-30);
+                NSUInteger j=0;
+                for(NSArray *item in receipt[@"labels"]){
+                    BOOL used=[item[2]boolValue];
+                    NSColor *ink=used?NSColor.systemGreenColor:MDXMuted;
+                    mdxIcon(feed,used?@"checkmark.circle.fill":@"minus.circle",MDXRect(15,y,18,21),13,ink);
+                    mdxLabel(feed,item[0],MDXRect(38,y,w-148,21),12,NSFontWeightMedium,used?MDXText:MDXMuted).toolTip=turn[@"proposal_rows"][j];
+                    mdxLabel(feed,item[1],MDXRect(w-105,y,90,21),12,NSFontWeightMedium,ink).alignment=NSTextAlignmentRight;
+                    y+=26;
+                    if(open)y=mdxDiffBlock(feed,turn[@"proposal_rows"][j],y,w-30);
+                    j++;
+                }
+                if([receipt[@"results"]length])y=mdxDiffBlock(feed,receipt[@"results"],y+6,w-30);
+            }else y=mdxDiffBlock(feed,answer,y,w-30);
+            lines=@[];
         }
         if(plan||rich)lines=@[];
         NSMutableOrderedSet *refs=[NSMutableOrderedSet orderedSet];
@@ -417,15 +513,9 @@ static const CGFloat mdxAnswerFooter=29+34+17;
                     if([body isEqual:pair]){edit=candidate;break;}
                 }
                 if(edit){
-                    MDXSurface *diff=mdxBox(feed,MDXRect(15,y,w-30,10),9,mdxShade(.035),mdxShade(.09));
-                    CGFloat dy=8;
-                    for(NSString *field in @[@"before",@"after"]){
-                        BOOL before=[field isEqual:@"before"];
-                        NSColor *ink=before?NSColor.systemRedColor:NSColor.systemGreenColor;
-                        mdxLabel(diff,before?@"−":@"+",MDXRect(9,dy,16,20),14,NSFontWeightSemibold,ink);
-                        dy+=mdxParagraph(diff,edit[field],27,dy,w-66,13,before?MDXMuted:MDXText)+4;
-                    }
-                    [diff setFrameSize:NSMakeSize(w-30,dy+4)];y+=dy+11;continue;
+                    NSString *pair=[NSString stringWithFormat:@"− %@\n+ %@",edit[@"before"],edit[@"after"]];
+                    y=mdxDiffBlock(feed,pair,y,w-30);
+                    continue;
                 }
             }
             if(warning||summary){
@@ -439,7 +529,18 @@ static const CGFloat mdxAnswerFooter=29+34+17;
             if([turn[@"line"]intValue]>0)[refs addObject:turn[@"line"]];
             [refs addObjectsFromArray:turn[@"refs"]?:@[]];
         }
-        if(!current&&!step){mdxLabel(feed,zh?@"旧版本 · 仅供查看":@"Previous version",MDXRect(15,y,w-30,20),11,0,MDXMuted);y+=23;}
+        if(!current&&!step&&!receipt){mdxLabel(feed,zh?@"旧版本 · 仅供查看":@"Previous version",MDXRect(15,y,w-30,20),11,0,MDXMuted);y+=23;}
+        if(current && !folded && [turn[@"citations"] count]){
+            CGFloat x=15;
+            for(NSString *key in turn[@"citations"]){
+                CGFloat width=ceil([key sizeWithAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12]}].width)+24;
+                if(x+width>w-12){x=15;y+=28;}
+                mdxButton(feed,self,@selector(press:),[NSString stringWithFormat:@"agent:cell:%@:%ld",key,(long)i],key,nil,MDXRect(x,y,width,23),mdxShade(.055),MDXMuted);
+                x+=width+5;
+            }
+            y+=29;
+            if(![turn[@"flow"] length]||![turn[@"changes"] count])[refs removeAllObjects];
+        }
         if(current&&refs.count){
             CGFloat x=15;
             for(NSNumber *ref in refs){
@@ -456,6 +557,26 @@ static const CGFloat mdxAnswerFooter=29+34+17;
                 if(!b.enabled)b.toolTip=zh?@"请先保存并关闭只读和修订":@"Save and disable read-only and tracking";
                 y+=41;
             }
+        }
+        NSInteger target=i;
+        if(current&&[turn[@"resume_version"] isEqual:state[@"version"]]){
+            while(--target>=0&&![turns[target][@"changes"] count]){}
+        }
+        NSDictionary *origin=target>=0?turns[target]:nil;
+        BOOL original=[origin[@"version"] isEqual:state[@"version"]];
+        BOOL appliedNow=[origin[@"applied_version"] isEqual:state[@"version"]];
+        NSInteger left=[origin[@"changes"] count]-(original?0:__builtin_popcount([origin[@"applied_mask"] unsignedIntValue]));
+        if(appliedNow)left-=__builtin_popcount([origin[@"blocked_mask"] unsignedIntValue]);
+        BOOL canRelocate=[origin[@"anchors"] count]==[origin[@"changes"] count]&&left>0;
+        if(receipt&&!original&&!appliedNow&&left>0&&!canRelocate){
+            y=mdxDiffBlock(feed,zh?@"文稿已变化，剩余修改已暂停。请重新核查，避免覆盖手动修改。":@"Document changed. Recheck remaining edits before applying.",y,w-30);
+        }
+        if((proposal||target!=i)&&left>0&&(original||appliedNow||canRelocate)){
+            NSString *prompt=original?(zh?@"审阅修改…":@"Review changes…"):[NSString stringWithFormat:zh?@"继续处理剩余 %ld 项…":@"Review %ld remaining…",(long)left];
+            if(!original&&!appliedNow)prompt=zh?@"核对当前文稿与冲突…":@"Review against current document…";
+            MDXAction *review=mdxButton(feed,self,@selector(press:),[NSString stringWithFormat:@"agent:preview:%ld",(long)target],prompt,nil,MDXRect(15,y,w-30,30),mdxTint(.11),MDXBlue);
+            review.enabled=!busy&&[state[@"writable"]boolValue];
+            y+=36;
         }
         if(!step){
             [self button:feed key:[NSString stringWithFormat:@"copy:%ld",(long)i] label:zh?@"复制回答":@"Copy Markdown" symbol:@"doc.on.doc" rect:MDXRect(10,y,29,28)];
@@ -483,7 +604,9 @@ static const CGFloat mdxAnswerFooter=29+34+17;
         spinner.style=NSProgressIndicatorStyleSpinning;spinner.controlSize=NSControlSizeSmall;
         spinner.frame=MDXRect(16,y+2,16,16);[feed addSubview:spinner];[spinner startAnimation:nil];
         NSString *progress=[state[@"step"]intValue]==30?@"正在调整计划…":[state[@"step"]intValue]==10?@"正在规划…":@"正在处理…";
-        liveStatus=mdxLabel(feed,draft.length?(zh?@"生成中 · 未核验":@"Generating…"):(zh?progress:@"Working…"),MDXRect(40,y+1,w-60,21),13,0,MDXMuted);
+        NSString *inventory=state[@"inventory_progress"];
+        if(inventory.length) progress=[NSString stringWithFormat:zh?@"正在核对 %@":@"Checking %@",inventory];
+        liveStatus=mdxLabel(feed,draft.length?(zh?@"生成中 · 未核验":@"Generating…"):((zh||inventory.length)?progress:@"Working…"),MDXRect(40,y+1,w-60,21),13,0,MDXMuted);
         y+=28;
         live=MDXAuto(MDXLiveAnswer);live.frame=MDXRect(0,y,w,0);[feed addSubview:live];
         [live renderDraft:draft?:@"" chinese:zh];
@@ -526,7 +649,9 @@ static const CGFloat mdxAnswerFooter=29+34+17;
     top.frame=MDXRect(0,0,w,44);[top setSubviews:@[]];
     NSString *heading=zh?@"文档助手":@"Assistant";
     NSDictionary *last=[state[@"turns"]lastObject];
-    if([state[@"pending"]boolValue]&&[last[@"plan"]count]){
+    if([state[@"pending"]boolValue]&&[last[@"flow"] length]){
+        heading=[NSString stringWithFormat:@"%@  ·  %@",busy?(zh?@"核查中":@"Running"):(zh?@"已暂停":@"Paused"),[NSString stringWithFormat:zh?@"已完成 %@ 步":@"%@ steps done",last[@"done"]]];
+    }else if([state[@"pending"]boolValue]&&[last[@"plan"]count]){
         NSString *status=asking?(zh?@"等待答复":@"Reply"):busy?(zh?@"执行中":@"Running"):(zh?@"已暂停":@"Paused");
         heading=[NSString stringWithFormat:@"%@  ·  %@ / %lu",status,last[@"done"],(unsigned long)[last[@"plan"]count]];
     }
@@ -559,14 +684,20 @@ static const CGFloat mdxAnswerFooter=29+34+17;
     placeholder.hidden=editor.string.length>0;
     [composer addSubview:input positioned:NSWindowAbove relativeTo:placeholder];
     editor.accessibilityLabel=hint;
-    MDXAction *modeButton=mdxButton(composer,self,@selector(press:),@"mode",asking?(zh?@"答复":@"Reply"):self.modes[mode],nil,MDXRect(8,0,67,30),mdxShade(.055),MDXText);
-    modeButton.image=mdxSymbol(@"chevron.down",9);modeButton.imagePosition=NSImageTrailing;modeButton.enabled=!asking&&!busy;
+    NSImage *chevron=mdxSymbol(@"chevron.down",9);
+    NSDictionary *metrics=@{NSFontAttributeName:[NSFont systemFontOfSize:12 weight:NSFontWeightMedium]};
+    CGFloat chrome=18+ceil(chevron.size.width)+8;
+    NSString *modeName=asking?(zh?@"答复":@"Reply"):self.modes[mode];
+    CGFloat modeWidth=MAX(64,ceil([modeName sizeWithAttributes:metrics].width)+chrome);
+    MDXAction *modeButton=mdxButton(composer,self,@selector(press:),@"mode",modeName,nil,MDXRect(8,0,modeWidth,30),mdxShade(.055),MDXText);
+    modeButton.image=chevron;modeButton.imagePosition=NSImageTrailing;modeButton.enabled=!asking&&!busy;
     NSArray *profiles=mdxProfiles();NSInteger idx=mdxActive(profiles);
     NSString *model=mdx_agent_enabled()&&idx!=NSNotFound?mdxPretty(profiles[idx]):(zh?@"选择模型":@"Select model");
     if(w<306&&[model isEqual:@"DeepSeek V4.1 Flash"])model=@"DeepSeek";
-    CGFloat mw=MIN(w-150,ceil([model sizeWithAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12]}].width)+31);
-    MDXAction *modelButton=mdxButton(composer,self,@selector(press:),@"model",model,nil,MDXRect(79,0,mw,30),nil,MDXMuted);
-    modelButton.image=mdxSymbol(@"chevron.down",9);modelButton.imagePosition=NSImageTrailing;
+    CGFloat modelX=NSMaxX(modeButton.frame)+4;
+    CGFloat mw=MIN(w-71-modelX,ceil([model sizeWithAttributes:metrics].width)+chrome);
+    MDXAction *modelButton=mdxButton(composer,self,@selector(press:),@"model",model,nil,MDXRect(modelX,0,mw,30),nil,MDXMuted);
+    modelButton.image=chevron;modelButton.imagePosition=NSImageTrailing;
     modelButton.toolTip=zh?@"切换模型或管理配置":@"Switch or configure models";modelButton.enabled=!busy;
     send=[self button:composer key:@"send" label:busy?(zh?@"停止":@"Stop"):(zh?@"发送":@"Send") symbol:busy?@"stop.fill":@"arrow.up" rect:MDXRect(w-63,0,30,30)];
     send.base=busy?MDXText:MDXBlue;send.contentTintColor=busy?NSColor.windowBackgroundColor:NSColor.whiteColor;
@@ -605,7 +736,12 @@ static const CGFloat mdxAnswerFooter=29+34+17;
     if(changed){forceBottom=YES;[expanded removeAllObjects];}
     [state release];state=[s retain];
     self.appearance=[NSAppearance appearanceNamed:[s[@"dark"]boolValue]?NSAppearanceNameDarkAqua:NSAppearanceNameAqua];
-    if(!editor.hasMarkedText&&![editor.string isEqual:s[@"draft"]])editor.string=s[@"draft"]?:@"";
+    NSString *draft=s[@"draft"]?:@"";
+    if(changed||(!editor.hasMarkedText&&![editor.string isEqual:draft])){
+        [editor breakUndoCoalescing];
+        editor.string=draft;
+        [editor.mdxDraftHistory removeAllActions];
+    }
     [self layoutChat];
 }
 @end
@@ -689,4 +825,115 @@ static BOOL mdx_confirm_answer(const char *path,const char *old,const char *text
     [a addButtonWithTitle:zh?@"取消":@"Cancel"].keyEquivalent=@"\033";
     a.window.appearance=[NSAppearance appearanceNamed:dark?NSAppearanceNameDarkAqua:NSAppearanceNameAqua];
     return a.runModal==NSAlertFirstButtonReturn;
+}
+
+typedef const char *(*MDXRecalculate)(void *,int);
+static NSString *mdxApplyTitle(BOOL zh,int count){
+    return [NSString stringWithFormat:zh?@"应用所选修改（%d 项）":@"Apply Selected (%d)",count];
+}
+@interface MDXProposalList : MDXSurface
+@property(nonatomic,assign) NSButton *applyButton;
+@property(nonatomic,assign) void *context;
+@property(nonatomic,assign) MDXRecalculate recalculate;
+@property(nonatomic,assign) NSView *derived;
+@property(nonatomic) CGFloat listHeight;
+@property(nonatomic) BOOL zh,valid;
+@end
+@implementation MDXProposalList
+- (void)showDerived:(NSString *)diff {
+    [_derived removeFromSuperview];
+    _derived=nil;
+    _valid=diff!=nil;
+    CGFloat height=_listHeight,width=self.frame.size.width;
+    if(!_valid||diff.length){
+        NSString *title=_valid?(_zh?@"公式联动 · 自动重算":@"Formula results · Automatic"):
+            (_zh?@"当前选择无法重算，请调整勾选项":@"Cannot recalculate this selection");
+        _derived=mdxDiffText(_valid?[NSString stringWithFormat:@"%@\n%@",title,diff]:title,width-24);
+        [_derived setFrameOrigin:NSMakePoint(24,height)];
+        [self addSubview:_derived];
+        height+=NSHeight(_derived.frame)+8;
+    }
+    [self setFrameSize:NSMakeSize(width,height)];
+}
+- (void)toggle:(NSButton *)sender {
+    int mask=0;
+    for(NSView *row in self.subviews){
+        if(row==_derived)continue;
+        NSButton *check=row.subviews.firstObject;
+        BOOL selected=check.state==NSControlStateValueOn;
+        row.alphaValue=selected||[check.title containsString:@"冲突"]||[check.title containsString:@"Conflict"]?1:.55;
+        if(selected)mask|=1<<check.tag;
+    }
+    if([sender.title hasPrefix:@"T"]&&_context){
+        const char *result=_recalculate(_context,mask);
+        [self showDerived:result?@(result):nil];
+    }
+    _applyButton.title=mdxApplyTitle(_zh,__builtin_popcount(mask));
+    _applyButton.enabled=mask!=0&&_valid;
+}
+@end
+
+static int mdx_choose_proposal(const char *json,int count,int conflicts,int blocked,BOOL zh,BOOL dark,void *context,MDXRecalculate recalculate){
+    NSArray *rows=[NSJSONSerialization JSONObjectWithData:[@(json) dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    if(![rows isKindOfClass:NSArray.class]||count<1||count>8||count>rows.count)return 0;
+    NSArray *entries=[rows subarrayWithRange:NSMakeRange(0,count)];
+    BOOL hasTable=NO;
+    NSAlert *a=MDXAuto(NSAlert);
+    a.messageText=zh?@"审阅修改":@"Review Changes";
+    a.informativeText=zh?@"仅应用勾选的修改。可一次撤销，不会自动保存。":@"Only checked changes will be applied. Undo in one step. No automatic save.";
+    if(conflicts||blocked)a.informativeText=zh?@"冲突项默认保留本地内容。勾选即同意替换，灰色禁用项不会写入。":@"Conflicts keep local content unless checked. Disabled items are protected.";
+    MDXProposalList *panel=MDXAuto(MDXProposalList);
+    panel.applyButton=[a addButtonWithTitle:mdxApplyTitle(zh,count)];
+    [a addButtonWithTitle:zh?@"取消":@"Cancel"].keyEquivalent=@"\033";
+    NSMutableArray *checks=[NSMutableArray array];
+    CGFloat width=470,y=0;
+    // Keep the displayed order identical to the host selection mask.
+    for(NSString *entry in entries){
+        NSRange split=[entry rangeOfString:@"\n"];
+        if(!split.location||split.location==NSNotFound||![@"LTC" containsString:[entry substringToIndex:1]])return 0;
+        NSString *location=[entry substringToIndex:split.location];
+        NSString *body=[entry substringFromIndex:NSMaxRange(split)];
+        MDXDiffText *text=mdxDiffText(body,width-24);
+        CGFloat height=NSHeight(text.frame)+26;
+        MDXSurface *row=mdxBox(panel,MDXRect(0,y,width,height),0,nil,nil);
+        NSButton *check=[NSButton checkboxWithTitle:location target:panel action:@selector(toggle:)];
+        int bit=1<<checks.count;
+        check.enabled=!(blocked&bit);
+        check.state=((conflicts|blocked)&bit)?NSControlStateValueOff:NSControlStateValueOn;
+        if(conflicts&bit)check.contentTintColor=NSColor.systemOrangeColor;
+        check.frame=MDXRect(0,0,width,24);
+        hasTable|=[location hasPrefix:@"T"];
+        check.tag=checks.count;
+        check.toolTip=location;
+        [row addSubview:check];
+        [checks addObject:check];
+        [text setFrameOrigin:NSMakePoint(24,26)];
+        [row addSubview:text];
+        y+=height+9;
+    }
+    panel.frame=MDXRect(0,0,width,y);
+    panel.context=context;
+    panel.recalculate=recalculate;
+    panel.zh=zh;
+    panel.listHeight=y;
+    [panel showDerived:[[rows subarrayWithRange:NSMakeRange(count,rows.count-count)] componentsJoinedByString:@"\n\n"]];
+    [panel toggle:nil];
+    y=NSHeight(panel.frame);
+    CGFloat limit=MIN(380,MAX(180,NSScreen.mainScreen.visibleFrame.size.height-335));
+    if(y>limit||hasTable){
+        NSScrollView *scroll=MDXAuto(NSScrollView);
+        scroll.frame=MDXRect(0,0,width+18,MIN(y,limit));
+        scroll.drawsBackground=NO;
+        scroll.hasVerticalScroller=YES;
+        scroll.documentView=panel;
+        a.accessoryView=scroll;
+    }else a.accessoryView=panel;
+    a.window.appearance=[NSAppearance appearanceNamed:dark?NSAppearanceNameDarkAqua:NSAppearanceNameAqua];
+    NSModalResponse response=a.runModal;
+    panel.context=NULL;
+    if(response!=NSAlertFirstButtonReturn)return 0;
+    if(!panel.valid)return 0;
+    int mask=0;
+    for(NSUInteger j=0;j<checks.count;j++)if([checks[j] state]==NSControlStateValueOn)mask|=1<<j;
+    return mask;
 }

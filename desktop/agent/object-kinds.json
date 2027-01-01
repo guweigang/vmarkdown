@@ -1,0 +1,18 @@
+{
+  "image": "图片",
+  "link": "链接",
+  "table": "表格",
+  "code_block": "代码块",
+  "math": "数学公式",
+  "footnote": "脚注",
+  "quote": "引用块",
+  "list": "列表",
+  "task": "任务项",
+  "paragraph": "段落",
+  "all": "文稿对象",
+  "heading": "标题",
+  "cell": "单元格",
+  "formula": "单元格公式",
+  "chart": "图表",
+  "style": "段落样式"
+}

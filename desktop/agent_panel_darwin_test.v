@@ -459,3 +459,53 @@ fn test_calculation_scope_is_never_sampled() ! {
 	assert calculation_rows(doc, '1 + 2', DocumentCall{scope:'question'})!.len == 1
 	if _ := calculation_rows(doc.repeat(9), '合计', DocumentCall{scope:'document'}) { assert false }
 }
+
+fn test_inventory_plan_evidence_and_isolation() ! {
+	plan := json2.decode[InventoryPlan]('{"calls":[{"tool":"list_headings","operation":"list","level":2},{"tool":"list_objects","kind":"image","operation":"list"},{"tool":"list_objects","kind":"table","operation":"count"}]}')!
+	assert plan.valid()
+	src := '## 采购\n\n![甲](a.png) ![乙](b.png)\n\n~~~\n![忽略](c.png)\n~~~\n\n' + '## 项目\n'.repeat(160) + '## 末章\n'
+	app := Desktop{ source: src }
+	mut parts := []AgentTurn{}
+	for i, call in plan.calls {
+		req := app.document_request(AgentRequest{ prompt: '标题、图片、表格数量' }, call)!
+		assert req.direct && req.outline && req.history.len == 0
+		reply := AgentReply{tool: call.tool, outline_count: [162,2,0][i], line: [1,3,0][i], last_line: [169,3,0][i]}
+		parts << document_outline_turn(req, reply, 'v', true)!
+	}
+	turn := plan.combine(parts, 'v', true)!
+	assert turn.answer.contains('- 末章\n\n### 图片 (2)') && turn.answer.contains('表格 (0)')
+	assert !turn.answer.contains('c.png') && turn.refs == [1,3]
+	assert AgentPane{turns:[turn]}.context('v').len == 0
+	if _ := plan.combine(parts[..2], 'v', false) { assert false }
+	if _ := plan.combine(parts, 'changed', true) { assert false }
+	assert !InventoryPlan{ calls:[plan.calls[0],plan.calls[0]] }.valid()
+	for tool in ['suggest_edits','read_reviews','calculate','read_passages','write_file'] {
+		assert !InventoryPlan{ calls:[plan.calls[0],DocumentCall{ tool:tool, operation:'list' }] }.valid()
+	}
+}
+
+fn test_live_combined_procurement_inventory() ! {
+	helper := os.getenv('MARKDOCX_TEST_AGENT_HELPER')
+	if helper == '' { return }
+	app := Desktop{ source: '## 采购背景\n\n![包装](a.png) ![报价](b.png)\n\n### 说明\n\n| 商品 | 金额 |\n| --- | --- |\n| 茶 | 12 |\n\n## 结论\n' }
+	base := AgentRequest{ prompt: '列出所有二级标题和图片，再统计表格数量', model: os.getenv('MARKDOCX_TEST_AGENT_MODEL'), port: 3425, select_tool: true }
+	selected := os.exec(['/bin/sh', '-c', 'printf %s "\$1" | "\$2"', 'agent-test', json2.encode(base), helper])
+	assert selected.exit_code == 0
+	plan := json2.decode[InventoryPlan](selected.output)!
+	assert plan.valid() && plan.calls.len == 3, selected.output
+	assert plan.calls[0].level == 2 && plan.calls[0].operation == 'list'
+	assert plan.calls[1].kind == 'image' && plan.calls[1].operation == 'list'
+	assert plan.calls[2].kind == 'table' && plan.calls[2].operation == 'count'
+	mut parts := []AgentTurn{}
+	for call in plan.calls {
+		req := app.document_request(base, call)!
+		executed := os.exec(['/bin/sh', '-c', 'printf %s "\$1" | "\$2"', 'agent-test', json2.encode(req), helper])
+		assert executed.exit_code == 0
+		reply := json2.decode[AgentReply](executed.output)!
+		parts << document_outline_turn(req, reply, 'v', true)!
+	}
+	turn := plan.combine(parts, 'v', true)!
+	assert turn.answer.contains('- 结论') && !turn.answer.contains('说明')
+	assert turn.answer.contains('b.png') && turn.answer.contains('表格 (1)')
+	assert turn.refs == [1,3,7], turn.str()
+}

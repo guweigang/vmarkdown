@@ -11,7 +11,50 @@ struct WorkEdit {
 	reason string
 }
 
+struct ProposalItem {
+	id string
+	value string
+	kind string
+	theme string
+	series []string
+}
+
+struct WorkflowReceipt {
+	action string
+	signature string
+	summary string
+	scalar string
+	citations []string
+	paragraph string
+	result string
+	claim string
+}
+
+struct ProposalCheckpoint {
+	blocked int @[omitempty]
+	rows []string @[omitempty]
+	version string
+	mask int
+	formulas []string
+}
+
 struct AgentTurn {
+	blocked_mask int @[omitempty]
+	anchors []EditAnchor @[omitempty]
+	proof_digest string @[omitempty]
+	relocated bool @[omitempty]
+	checkpoints []ProposalCheckpoint @[omitempty]
+	resume_version string @[omitempty]
+	applied_version string @[omitempty]
+	applied_mask int @[omitempty]
+	proposal_rows []string @[omitempty]
+	actual_formulas []string @[omitempty]
+	flow string @[omitempty]
+	flow_port int @[omitempty]
+	records []WorkflowReceipt @[omitempty]
+	changes []ProposalItem @[omitempty]
+	calculation string @[omitempty]
+	citations []string @[omitempty]
 	outline    bool @[omitempty]
 	model_name string @[omitempty]
 	question   string
@@ -44,6 +87,7 @@ struct AgentHistory {
 
 struct AgentPane {
 mut:
+	inventory_progress string
 	follow    int
 	archives  []ChatThread
 	submitted string
@@ -115,7 +159,7 @@ fn (mut app Desktop) load_agent() {
 fn (pane AgentPane) context(version string) []string {
 	mut recent := []string{}
 	for turn in pane.turns {
-		if turn.version != version || turn.edits.len != 0 || turn.tool == 'read_reviews' || turn.tool.starts_with('audit:') || turn.tool.starts_with('task:') {
+		if turn.version != version || turn.edits.len != 0 || turn.tool in ['read_reviews', 'inventory'] || turn.tool.starts_with('audit:') || turn.tool.starts_with('task:') {
 			continue
 		}
 		recent << agent_clip(turn.question, 100) + ' → ' + agent_clip(turn.answer, 180)

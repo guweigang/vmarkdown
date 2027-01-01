@@ -24,6 +24,8 @@ struct AgentJob {
 	request AgentRequest
 	step    int
 	edits   []WorkEdit
+	inventory InventoryPlan
+	parts []AgentTurn
 }
 
 fn agent_text(zh string, en string) string {
@@ -31,6 +33,7 @@ fn agent_text(zh string, en string) string {
 }
 
 struct ChatSnapshot {
+	inventory_progress string
 	reply_to  string
 	writable  bool
 	history   []string
@@ -73,6 +76,7 @@ fn (app &Desktop) agent_sidebar(width f64, h f64, _ ui.ComponentTheme) ui.Elemen
 	version := if p.turns.len > 0 { review_digest(app.source) } else { '' }
 	t := current_plan(p.turns, version) or { AgentTurn{} }
 	state := ChatSnapshot{
+		inventory_progress: p.inventory_progress
 		reply_to:  if p.follow > 0 && p.follow <= p.turns.len {
 			p.turns[p.follow - 1].question
 		} else {
@@ -89,14 +93,14 @@ fn (app &Desktop) agent_sidebar(width f64, h f64, _ ui.ComponentTheme) ui.Elemen
 		id:        app.id
 		file:      os.file_name(app.path)
 		version:   version
-		turns:     p.turns
+		turns:     p.turns.map(it.at_version(version))
 		draft:     p.draft
 		mode:      p.mode
 		busy:      p.ticket != ''
 		step:      p.step
 		preview:   p.preview
 		notice:    p.notice
-		pending:   t.plan.len > 0
+		pending:   t.plan.len > 0 || workflow_pending(p.turns,version)
 		ask:       t.ask
 		alt:       'table' !in t.plan && t.ask != 'table'
 		can_add:   !app.read_only && !app.review.tracking && app.path != '' && !app.dirty()
@@ -127,6 +131,7 @@ fn agent_poll(job AgentJob) {
 		}
 		submitted := app.agent.submitted
 		app.agent.ticket = ''
+		app.agent.inventory_progress = ''
 		app.agent.submitted = ''
 		app.agent.preview = ''
 		app.agent.step = 0
@@ -150,13 +155,30 @@ fn agent_finish(mut app Desktop, job AgentJob, text string) ! {
 	if agent_key(app.path, app.id) != job.key || review_digest(app.source) != job.version || app.visual.pending_lines > 0 {
 		return error(agent_text('文档已变更，结果已丢弃', 'Document changed. Result discarded.'))
 	}
+	if job.request.tool == 'workflow_step' {
+		turn := app.workflow_result(job.request,job.version,json2.decode[AgentReply](text)!)!
+		app.store_step(turn)!
+		if turn.tool != 'task:end' { app.continue_workflow()! }
+		return
+	}
 	if job.request.select_tool {
 		call := json2.decode[DocumentCall](text) or { DocumentCall{} }
 		if call.error == 'unsupported' {
 			return error(agent_text('现有工具无法完成这项请求，请说明要查看的文稿内容。', 'No matching document tool. Please clarify your request.'))
 		}
-		if call.error == 'quota' {
+		if call.error == 'unavailable' {
+            return error(agent_text('模型连接或工具响应异常，请检查配置后重试。','Model unavailable or invalid tool response. Check settings and retry.'))
+        }
+        if call.error == 'quota' {
 			return error(agent_text('模型调用已限流或额度已用尽，请稍后重试或选择其他模型。', 'Model rate limit or quota reached. Retry later or select another model.'))
+		}
+		plan := json2.decode[InventoryPlan](text) or { InventoryPlan{} }
+		if call.error == 'split' || plan.calls.len > 0 {
+			if call.tool != '' || call.error != '' || !plan.valid() {
+				return error(agent_text('请拆分请求。一次可组合 2–6 项正文清单或统计。', 'Split your request into groups of 2–6 independent inventories.'))
+			}
+			app.next_inventory(job, plan, [])!
+			return
 		}
 		if !call.valid() {
 			return error(agent_text('模型未返回可用的工具调用。请检查模型配额和工具调用支持。', 'No valid tool call. Check model quota and tool support.'))
@@ -181,6 +203,15 @@ fn agent_finish(mut app Desktop, job AgentJob, text string) ! {
 		document_outline_turn(job.request, reply, job.version, (unsafe { desktop }).preferences.chinese())!
 	} else {
 		agent_reply(app.source, job.request, reply, job.version)!
+	}
+	if job.inventory.calls.len > 0 {
+		mut parts := job.parts.clone()
+		parts << turn
+		if parts.len < job.inventory.calls.len {
+			app.next_inventory(job, job.inventory, parts)!
+			return
+		}
+		turn = job.inventory.combine(parts, job.version, (unsafe { desktop }).preferences.chinese())!
 	}
 	if job.step > 0 {
 		mut answer := turn.answer
@@ -244,10 +275,18 @@ fn (mut app Desktop) request_answer(prompt string, mode int, retry int) ! {
 	if retry >= 0 { app.agent.draft = draft } else { app.agent.follow = 0 }
 }
 
-// Resolve the model's single read capability only after checking the document
+// Resolve each read capability only after checking the document
 // version. Enumeration is exact, while synthesis uses ranked evidence.
 fn (app &Desktop) document_request(base AgentRequest, call DocumentCall) !AgentRequest {
 	if !call.valid() { return error('Invalid document query') }
+	if call.tool == 'propose_changes' { return app.proposal_request(base)! }
+	if call.tool == 'analyze_table' {
+		if base.mode != 0 { return error('Invalid table grant') }
+		cells := analysis_cells(app.source, call.section)!
+		if json2.encode(cells).len > 120000 { return error('请缩小表格范围 / Narrow the table range') }
+		return AgentRequest{ ...base, select_tool: false, tool: call.tool, history: [],
+			cells: cells, rows: [AgentRow{0, base.prompt, 0}] }
+	}
 	if call.tool == 'calculate' {
 		return AgentRequest{ ...base, select_tool: false, tool: call.tool, history: [],
 			rows: calculation_rows(app.source, base.prompt, call)! }
@@ -314,12 +353,26 @@ fn (app &Desktop) document_request(base AgentRequest, call DocumentCall) !AgentR
 }
 
 fn (mut app Desktop) start_agent(req AgentRequest, version string, step int, edits []WorkEdit) ! {
+	app.start_agent_job(req, version, step, edits, InventoryPlan{}, [])!
+}
+
+fn (mut app Desktop) next_inventory(job AgentJob, plan InventoryPlan, parts []AgentTurn) ! {
+	base := AgentRequest{ prompt: job.request.prompt, port: job.request.port, model: job.request.model }
+	req := app.document_request(base, plan.calls[parts.len])!
+	if !req.outline || !req.direct { return error('Invalid inventory scope') }
+	draft := app.agent.draft
+	app.start_agent_job(req, job.version, 0, [], plan, parts)!
+	app.agent.draft = draft
+}
+
+fn (mut app Desktop) start_agent_job(req AgentRequest, version string, step int, edits []WorkEdit, plan InventoryPlan, parts []AgentTurn) ! {
 	ticket := rand.uuid_v4()
-	job := AgentJob{app.id, app.agent.key, ticket, version, req, step, edits}
+	job := AgentJob{app.id, app.agent.key, ticket, version, req, step, edits, plan, parts}
 	if !C.mdx_agent_start(ticket.str, json2.encode(req).str) {
 		return error(agent_text('无法启动文档助手', 'Cannot start document assistant'))
 	}
 	app.agent.ticket = ticket
+	app.agent.inventory_progress = if plan.calls.len > 0 { '${parts.len + 1}/${plan.calls.len}' } else { '' }
 	app.agent.step = step
 	if step == 0 || step == 10 {
 		app.agent.submitted = req.prompt
@@ -370,8 +423,10 @@ fn (mut window DesktopWindow) agent_action(action string) ! {
 	}
 	if app.agent.ticket != '' {
 		if action == 'agent:send' {
+			if app.agent.draft == '' { app.agent.draft = app.agent.submitted }
 			C.mdx_agent_stop(app.agent.ticket.str)
 			app.agent.ticket = ''
+			app.agent.inventory_progress = ''
 			app.agent.submitted = ''
 			app.agent.preview = ''
 			app.agent.step = 0
@@ -399,6 +454,15 @@ fn (mut window DesktopWindow) agent_action(action string) ! {
 		return error(tr(.review_save_first))
 	}
 	app.capture_view()
+	if workflow_pending(app.agent.turns,review_digest(app.source)) {
+		if action == 'agent:task' {
+			app.continue_workflow()!
+			return
+		}
+		if action == 'agent:send' || action.starts_with('agent:example:') || action.starts_with('agent:retry:') || action == 'agent:audit' {
+			return error('请继续当前任务或新建对话 / Resume or start a new chat')
+		}
+	}
 	if pending := current_plan(app.agent.turns, review_digest(app.source)) {
 		if pending.ask != '' && (action == 'agent:send' || action.starts_with('agent:gap:')) {
 			app.resolve_gap(pending, if action == 'agent:send' {
@@ -414,7 +478,7 @@ fn (mut window DesktopWindow) agent_action(action string) ! {
 			return error('请继续当前任务或新建对话')
 		}
 		if app.agent.draft.trim_space() == '' { return error('请输入任务目标') }
-		app.plan_goal(app.agent.draft.trim_space())!
+		app.begin_workflow(app.agent.draft.trim_space())!
 		return
 	}
 	if action == 'agent:task' {
@@ -452,9 +516,14 @@ fn (mut window DesktopWindow) agent_action(action string) ! {
 		return
 	}
 	turn := app.agent.turns[action.all_after_last(':').int()] or { return }
+	if action.starts_with('agent:preview:') {
+		window.preview_proposal(action.all_after_last(':').int(), turn)!
+		return
+	}
 	if turn.version != review_digest(app.source) {
 		return error(agent_text('正文已改变，请重新提问。', 'Document changed. Ask again.'))
 	}
+	if turn.tool == 'propose_changes' && !action.starts_with('agent:cell:') && !action.starts_with('agent:locate:') { return }
 	if (turn.model || turn.outline) && turn.edits.len == 0 && !turn.tool.starts_with('task:') && !turn.tool.starts_with('audit:') {
 		idx := action.all_after_last(':').int()
 		if action.starts_with('agent:follow:') {
@@ -471,6 +540,17 @@ fn (mut window DesktopWindow) agent_action(action string) ! {
 			window.write_answer(turn, action.starts_with('agent:replace:'))!
 			return
 		}
+	}
+	if action.starts_with('agent:cell:') {
+		parts := action.split(':')
+		if parts.len != 4 || (turn.flow == '' && turn.tool !in ['analyze_table','propose_changes']) || parts[2] !in turn.citations { return }
+		cell := analysis_target(app.source, parts[2])!
+		if app.mode == .edit && !app.review.tracking && !app.read_only {
+			window.follow_grid_report(app.id, app.source, cell.start, GridReportChoice{ address: cell.address }, none)!
+		} else {
+			app.show_review_target(ui.TextViewRange{ start: cell.start, end: cell.start + cell.value.len })
+		}
+		return
 	}
 	if action.starts_with('agent:locate:') {
 		parts := action.split(':')
