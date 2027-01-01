@@ -785,6 +785,8 @@ aside button {
   }
 }
 @media (max-width: 365px) {
+  article .wide table { font-size: .86em; }
+  article .wide :is(th, td) { padding-inline: 5px; }
   .reader {
     gap: 3px;
   }
@@ -888,3 +890,19 @@ aside button {
 @media (max-width: 365px) {
   .reader button.reader-account { width: 36px; height: 36px; }
 }
+
+/* Keep one text node so review offsets remain relative to the shared string. */
+article blockquote[data-tone] {
+  --callout: #165bae;
+  color: var(--color-foreground);
+  border-left-color: var(--callout);
+  background: var(--color-muted);
+  padding: .75em 1em;
+  overflow-wrap: anywhere;
+}
+article blockquote[data-tone]::first-line { color: var(--callout); font-weight: 650; }
+article blockquote[data-tone="danger"] { --callout: #ad3025; }
+article blockquote[data-tone="warning"] { --callout: #895300; }
+.dark article blockquote[data-tone] { --callout: #90c9ff; }
+.dark article blockquote[data-tone="danger"] { --callout: #ffa39b; }
+.dark article blockquote[data-tone="warning"] { --callout: #ffcd83; }

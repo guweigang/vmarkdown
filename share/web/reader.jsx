@@ -1,3 +1,5 @@
+import {Dashboard} from './chart'
+import {validCharts} from '../charts.mjs'
 import {phoneDevice} from './scan'
 import { ReaderAccount } from './reader-account'
 import { Appearance } from './appearance'
@@ -37,6 +39,7 @@ import { api, passkey, id, link, random, date, Gate } from './common'
 import { discussionUI } from '../discussion-ui'
 
 export const Paper = React.memo(function Paper({ doc, expires, review }) {
+  const charts = validCharts(doc.charts,doc.blocks) ? doc.charts : {}
   return (
     <article>
       {doc.blocks.map(([type, text], i) => {
@@ -65,12 +68,16 @@ export const Paper = React.memo(function Paper({ doc, expires, review }) {
               </table>
             </div>
           )
+        if (type === 'img' && charts[i]) return <Dashboard key={i} nodes={charts[i]}/>
         if (type === 'img') return <img alt="" key={i} src={text} />
         if (!['p', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote'].includes(type))
           return null
+        const tone = type === 'blockquote' && text.includes('\n')
+          ? { '‼ ': 'danger', '⚠ ': 'warning', 'ⓘ ': 'info' }[text.slice(0, 2)]
+          : undefined
         return React.createElement(
           type,
-          { key: i, 'data-field': [i, -1, -1].join(',') },
+          { key: i, 'data-tone': tone, 'data-field': [i, -1, -1].join(',') },
           text,
         )
       })}
@@ -388,7 +395,13 @@ export function Shared() {
     const seq = ++current.current
     if (!check) wait(true)
     try {
-      const data = await api(check ? 'check' : 'read', { id, code })
+      const data = await api(check ? 'check' : 'read', { id, code }).catch(async (e) => {
+        if (check || !([502, 503, 504].includes(e.status) ||
+            e instanceof TypeError || e.name === 'TimeoutError')) throw e
+        await new Promise(resolve => setTimeout(resolve, 500))
+        if (seq !== current.current) throw e
+        return api('read', { id, code })
+      })
       if (seq !== current.current) return
       if (check && data.review !== review) return read(code)
       if (!check) {
@@ -412,6 +425,7 @@ export function Shared() {
     }
     window.addEventListener('pageshow', restore)
     return () => {
+      ++current.current
       clearTimeout(timer.current)
       window.removeEventListener('pageshow', restore)
     }

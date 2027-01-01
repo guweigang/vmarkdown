@@ -1,3 +1,4 @@
+import {validCharts} from './charts.mjs'
 // Same block limits as server.js. Never interpret the host text as Markdown or HTML.
 export async function hostSnapshot(bytes, picture) {
   const raw = bytes instanceof Uint8Array ? JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes)) : bytes
@@ -36,5 +37,7 @@ export async function hostSnapshot(bytes, picture) {
     blocks.push(block)
   }
   const title = (blocks.find(([kind]) => kind === 'h1')?.[1] || '当前文稿').slice(0,120)
-  return { doc:{title, blocks}, missing }
+  const doc={title,blocks}
+  if(raw.charts && validCharts(raw.charts,blocks) && Object.keys(raw.charts).length) doc.charts=raw.charts
+  return {doc,missing}
 }

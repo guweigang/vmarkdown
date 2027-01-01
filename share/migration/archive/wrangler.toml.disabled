@@ -1,0 +1,7 @@
+name = "markdocx-share"
+main = "proxy.js"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "share.markdocx.app", custom_domain = true }]

@@ -1,0 +1,25 @@
+version = 2
+[engines.docshare]
+kind = "vjsx"
+entry = "./altare.mjs"
+module_root = "."
+runtime_profile = "node"
+thread_count = 1
+enable_fs = true
+resources = ["resource:db/mdxpg"]
+enable_network = true
+promise_timeout_ms = 18000
+[adapters.docshare]
+kind = "http-handler"
+engine = "engine:docshare"
+[[pipelines]]
+id = "docshare.http"
+ingress = "listener:markdocx"
+match.paths = ["/_share","/_share/api","/_share/client.js","/_share/host-v2.js"]
+egress = "adapter:docshare"
+
+[[pipelines]]
+id = "docshare.direct"
+ingress = "listener:markdocx"
+match.paths = ["/read", "/api", "/client.js", "/host-v2.js"]
+egress = "adapter:docshare"

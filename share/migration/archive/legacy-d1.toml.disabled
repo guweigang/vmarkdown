@@ -1,0 +1,11 @@
+name = "markdocx-share"
+main = "edge.js"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "share.markdocx.app", custom_domain = true }]
+[[d1_databases]]
+binding = "DB"
+database_name = "markdocx-accounts"
+database_id = "3ae5463a-d3ac-4f81-a3fd-3a19833ccfba"

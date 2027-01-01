@@ -1,0 +1,10 @@
+#!/bin/bash
+set -eu
+umask 077
+cd /opt/vhttpd-website-ops
+log=launch.log
+if (( $# )); then
+  [[ $# == 1 && $1 == probe ]] || exit 2
+  log=probe/launch.log
+fi
+/usr/bin/nohup /usr/bin/setsid /usr/bin/python3 "$PWD/guardian.py" "$@" </dev/null >>"$log" 2>&1 &

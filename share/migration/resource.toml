@@ -1,0 +1,7 @@
+[resources.db.mdxpg]
+kind="pgsql"
+host="markdocx-3289.db.altare.global"
+port=26299
+username="mdx_share"
+database="markdocx"
+pool_size=3
