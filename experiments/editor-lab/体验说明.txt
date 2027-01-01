@@ -1,0 +1,17 @@
+MarkDocX 编辑器实验室 · 仅供本机对照体验
+Apple Silicon，macOS 15 及以上，本地 ad hoc 签名，未公证。
+解压后分别打开 CodeEdit Lab 和 Scintilla Lab。无需安装到应用程序目录，无需登录。
+初次启动请使用本机可信副本。应用只操作随包示例的临时副本，不运行脚本，不自动保存。
+切换示例会保留本次打开时的修改，但重新创建编辑视图，不保留撤销栈。⌘S 可另存副本。
+
+建议按同样顺序体验两边
+1. 文档宏.ts 第 4 行，把光标分别放在左、右大括号前后。观察第 4 行和第 9 行。⌘D 切换外观。
+2. 在同一行按 ⌘L 收起，再按一次展开。⇧⌘W 切换长行折行。
+3. 在函数内部另起一行，输入 ctx. 后按 ⌘J，选 document，再按 ⌘Z。首次请求会启动本地 TypeScript 服务。
+4. 在链接工具.ts 中试 context.，在阶梯折扣.ts 中试 Math.。补全按需触发。
+5. 在中文字符串中选中“文档”，用拼音输入“报价”，先试 Esc，再试选词上屏和撤销。
+6. 下拉菜单也有生成目录.js、链接工具.js。
+
+使用经过实验适配的 CodeEditSourceEditor 0.15.2、CodeEditTextView、Scintilla 5.7.0 及 Lexilla 5.6.0。
+CodeEditLanguages 和 CodeEditSymbols 来自 github.com/CodeEditApp，依赖版本见 Licenses/pins。
+仅用于内部原型评估。未完成所有语言包的再分发许可审查，请勿公开分发。

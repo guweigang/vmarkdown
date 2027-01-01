@@ -1,0 +1,136 @@
+@import '../web/style.css';
+@source './app.jsx';
+.reader .mode {
+  width: auto;
+  gap: 5px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+.reader .mode svg {
+  width: 14px;
+}
+.save {
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+  margin-right: 4px;
+}
+.doc-outline button {
+  height: auto;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  justify-content: start;
+  padding: 6px 8px;
+}
+.cm-editor .cm-scroller {
+  font: inherit;
+  overflow: visible;
+}
+.cm-editor .cm-content {
+  padding: 0;
+  caret-color: var(--color-primary);
+  min-width: 0;
+}
+.cm-editor .cm-line {
+  padding: 0;
+}
+.cm-editor.cm-focused {
+  outline: none;
+}
+.cm-editor .cm-gap {
+  line-height: 1;
+}
+.cm-editor .md-gap {
+  line-height: 1;
+}
+.md-h1,
+.md-h2,
+.md-h3,
+.md-h4,
+.md-h5,
+.md-h6 {
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -0.025em;
+  font-size: 1.16em;
+}
+.md-h1 {
+  font-size: 2em;
+  letter-spacing: -0.035em;
+}
+.md-h2 {
+  font-size: 1.38em;
+  padding-top: 0.92em !important;
+}
+.cm-editor .md-blockquote {
+  border-left: 3px solid var(--color-primary);
+  padding-left: 16px;
+  color: var(--color-muted-foreground);
+  font-size: 0.92em;
+  line-height: 1.7;
+}
+.md-strong {
+  font-weight: 700;
+}
+.md-emphasis {
+  font-style: italic;
+}
+.md-strikethrough {
+  text-decoration: line-through;
+}
+.md-code_span,
+.md-code_block,
+.source .cm-content {
+  font:
+    0.91em/1.75 ui-monospace,
+    Menlo,
+    monospace;
+}
+.md-code_span,
+.md-code_block {
+  background: var(--color-muted);
+  border-radius: 4px;
+}
+.cm-editor .wide {
+  width: 100%;
+  min-width: 0;
+}
+.cm-editor td[tabindex],
+.cm-editor th[tabindex] {
+  cursor: text;
+}
+.cm-editor td[tabindex]:hover,
+.cm-editor th[tabindex]:hover {
+  background: var(--color-accent);
+}
+.cm-editor input {
+  outline: 2px solid var(--color-primary);
+  border-radius: 3px;
+  background: var(--color-card);
+  text-align: inherit;
+}
+@media (max-width: 980px) {
+  .save {
+    display: none;
+  }
+}
+@media (max-width: 735px) {
+  .reader select.pair {
+    display: none;
+  }
+  .md-h1 {
+    font-size: 1.74em;
+  }
+  .md-h2 {
+    font-size: 1.28em;
+  }
+}
+@media (max-width: 365px) {
+  .reader .mode {
+    padding: 0 5px;
+  }
+  .reader .mode svg {
+    display: none;
+  }
+}
