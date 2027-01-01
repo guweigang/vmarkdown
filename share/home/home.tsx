@@ -36,7 +36,7 @@ import {
 declare const REPORT: string, IMAGES: Record<string, string>
 const repo = 'https://github.com/guweigang/vmarkdown',
   share = 'https://share.markdocx.app/'
-const version = '0.6.0'
+const version = '0.7.0'
 const release = repo + '/releases/tag/v' + version
 const assets = repo + '/releases/download/v' + version + '/'
 const get = (key: string) => {
@@ -421,6 +421,7 @@ function App() {
           {modal === 'download' ? (
             <>
               <DialogTitle>MarkDocX {version}</DialogTitle>
+              <p>{t('本版新增数据联动图表和文稿演示。AI 修改建议可逐项预览，也能分享给审阅人，由作者决定是否采纳。', 'Build charts linked to document data and present your document as slides. Preview AI edits individually and collect reviewer feedback before making the final decision.')}</p>
               <DialogDescription>
                 {t('适用于 macOS 15 或更高版本。请在「关于本机」中查看芯片类型。', 'Requires macOS 15 or later. Check your chip in About This Mac.')}
               </DialogDescription>
