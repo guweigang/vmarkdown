@@ -336,6 +336,7 @@ mut:
 	sidebar_tab             SidebarTab
 	sidebar_offsets         [6]f64
 	history_key             string
+	native_round string
 	version_rows            []VersionEvent
 	version_error           string
 	agent                   AgentPane

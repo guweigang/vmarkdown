@@ -566,7 +566,7 @@ fn review_replacement_caption(entry ReviewEntry) (string, string) {
 	return prefix[left..] + before + suffix[..right], prefix[left..] + after + suffix[..right]
 }
 
-fn review_card_actions(entry ReviewEntry, can_accept bool, width f64, y f64, theme ui.ComponentTheme) []ui.Element {
+fn review_card_actions(entry ReviewEntry, voting bool, can_accept bool, width f64, y f64, theme ui.ComponentTheme) []ui.Element {
 	mut actions := []ui.Element{}
 	gap := 4.0
 	button_width := if can_accept || entry.kind == .comment {
@@ -599,13 +599,13 @@ fn review_card_actions(entry ReviewEntry, can_accept bool, width f64, y f64, the
 	if entry.state != .applying && !entry.id.starts_with('online-') {
 		reject := entry.kind == .replacement && entry.state == .pending
 		action := if reject { 'reject' } else { 'delete' }
-		label := tr(if reject { .review_reject } else { .review_delete })
+		label := if voting && reject {if (unsafe { desktop }).preferences.chinese() {'反对'}else{'No'}}else{tr(if reject { .review_reject } else { .review_delete })}
 		x := width - 12 - button_width - if can_accept { button_width + gap } else { 0.0 }
 		actions << ui.button('review:${action}:${entry.id}', label, ui.rect(x, y, button_width, 26),
 			ui.BoxStyle{ transparent: true }, ui.TextStyle{ size: size, color: theme.muted_foreground })
 	}
 	if can_accept {
-		button := ui.button('review:accept:${entry.id}', tr(.review_accept),
+		button := ui.button('review:accept:${entry.id}', if voting {if (unsafe { desktop }).preferences.chinese() {'赞成'}else{'Yes'}}else{tr(.review_accept)},
 			ui.rect(width - 12 - button_width, y, button_width, 26),
 			ui.BoxStyle{ bg: theme.background, radius: 5 },
 			ui.TextStyle{ size: size, color: theme.foreground, bold: true })
@@ -805,7 +805,12 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 				} else {
 					entry.message
 				}
-				explanation := review_card_text(reason, 12, content_y + 4, content_width, ui.TextStyle{ size: 11, color: theme.muted_foreground })
+				mut details:=[reason]
+    if entry.ai_group!='' {
+     if app.native_round!='' {details<<if (unsafe { desktop }).preferences.chinese() {'副本 · 仅记录意见'}else{'Copy · Vote only'}}
+     if entry.ai_votes.len>0 || entry.ai_decider!='' {details<<entry.opinions((unsafe { desktop }).preferences.chinese())}
+    }
+    explanation := review_card_text(details.join(' · '), 12, content_y + 4, content_width, ui.TextStyle{ size: 11, color: theme.muted_foreground })
 				children << explanation
 				content_y += explanation.frame.height + 6
 			}
@@ -849,7 +854,7 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 				content_y += 30
 			}
 		}
-		children << review_card_actions(entry, can_locate && entry.kind == .replacement, row_width,
+		children << review_card_actions(entry, app.native_round!="" && entry.ai_group!="", can_locate && entry.kind == .replacement, row_width,
 			content_y + 7, theme)
 		mut card_height := content_y + 39.0
 		if draft := app.review.draft {

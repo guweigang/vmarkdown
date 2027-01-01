@@ -151,7 +151,8 @@ fn native_review_label(e ReviewEntry) string {
 	}
 	mut lines := ['${e.author} · ${state}  「${e.anchor.exact}」',
 		if e.kind == .replacement { '→ ' + e.replacement } else { e.message }]
-	for reply in e.replies { lines << reply.author + ' · ' + reply.text }
+	if e.ai_group!='' {lines<<e.message;lines<<e.opinions(true)}
+ for reply in e.replies { lines << reply.author + ' · ' + reply.text }
 	return lines.join('\n')
 }
 
@@ -192,7 +193,10 @@ fn native_items(base NativeBook, local NativeBook, remote NativeBook) ![]NativeI
 		}
 		mut r := entry
 		mut conflict := native_content(l) != native_content(b)
-		if merged := native_thread(b, l, entry) {
+		if b.ai_group!='' || entry.ai_group!='' || l.ai_group!='' {
+   r,conflict=merge_votes(b,l,entry,base.round_id)!
+   if r==l {continue}
+  }else if merged := native_thread(b, l, entry) {
 			if native_content(merged) == native_content(l) { continue }
 			r = merged
 			conflict = false
@@ -202,7 +206,7 @@ fn native_items(base NativeBook, local NativeBook, remote NativeBook) ![]NativeI
 		} else {
 			0
 		}
-		label := if r.kind == .replacement {
+		label := if r.ai_group!='' {if r.divided() {'AI · 意见分歧'}else{'AI · 审阅意见'}}else if r.kind == .replacement {
 			'修订'
 		} else if r.kind == .comment {
 			'批注'
@@ -272,7 +276,7 @@ fn native_result(local NativeBook, remote NativeBook, items []NativeItem, choice
 		if item.layout {
 			result.layout = remote.layout
 		} else if item.review.id != '' {
-			incoming[item.review.id] = true
+			incoming[item.review.id] = item.review.ai_group==''
 			if idx := review_index(result.entries, item.review.id) {
 				result.entries[idx] = item.review
 			} else {

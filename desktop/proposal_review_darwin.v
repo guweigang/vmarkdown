@@ -47,7 +47,16 @@ fn (app &Desktop) proposal_cards(width f64, theme ui.ComponentTheme) []ui.Elemen
 		y += 37
 		rows << ui.label('', agent_clip(t.model_name.all_after_last('/'), 24) + ' · ' + pending.len.str() + agent_text(' 项待处理', ' pending'), ui.rect(12, y, w, 19), ui.TextStyle{ size: 11, color: theme.muted_foreground })
 		y += 24
-		if pending.len > 0 && can_edit {
+		if app.transferred(origin) {
+   rows << review_tool('review:section:revisions',agent_text('已加入文稿 · 查看修订','View document revisions'),'',ui.rect(12,y,w,27),theme,true)
+   y+=38
+   continue
+  }
+  if pending.len>0 && can_edit && native_path(app.path) && app.native_round=='' {
+   rows << review_tool('review:ai:transfer:'+key+':-1',agent_text('加入文稿修订','Add to document revisions'),agent_text('保存待处理建议，分享时不包含聊天记录','Save pending changes without chat history'),ui.rect(12,y,w,27),theme,true)
+   y+=33
+  }
+  if pending.len > 0 && can_edit {
 			rows << review_tool('review:ai:apply:' + key + ':-1', agent_text('审阅修改…', 'Review…'), agent_text('勾选并确认', 'Choose changes'), ui.rect(12, y, w / 2 - 3, 27), theme, true)
 			rows << review_tool('review:ai:reject:' + key + ':-1', agent_text('批量拒绝…', 'Reject…'), agent_text('保留原文', 'Keep original'), ui.rect(15 + w / 2, y, w / 2 - 3, 27), theme, false)
 			y += 34
@@ -137,7 +146,9 @@ fn (mut window DesktopWindow) proposal_action(action string) ! {
 		return
 	}
 	if app.agent.ticket != '' { return }
-	if p[2] == 'restore' && j >= 0 {
+	if p[2]=='transfer' && j == -1 {
+  window.transfer_review(mut app,t)!
+ }else if p[2] == 'restore' && j >= 0 {
 		app.record_rejection(i, t, 1 << j, false)!
 		ui.refresh()
 	} else if p[2] in ['apply', 'reject'] {

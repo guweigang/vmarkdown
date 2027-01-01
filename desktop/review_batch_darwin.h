@@ -7,6 +7,7 @@
     NSButton *toggle;
     NSTextField *scope;
     NSArray *picked;
+    BOOL voting;
 }
 @end
 @implementation VMDDecisionPanel
@@ -39,6 +40,10 @@
         (unsigned long)items.count,(unsigned long)ids.count,(unsigned long)conflicts];
     scope.stringValue = reject ? (zh?@"拒绝只更新审阅记录，保留正文和讨论。":@"Reject keeps the original text and discussion.") :
         (zh?@"接受会立即保存正文，可用「撤销审阅」恢复。":@"Accept saves the file immediately. Use Undo Review to restore it.");
+    if (voting) {
+        scope.stringValue = zh?@"只记录意见，不改正文。回传后由原稿作者决定。":@"Records opinions only. The author makes the final decision.";
+        primary.title = [NSString stringWithFormat:@"%@ %lu", [filter labelForSegment:filter.selectedSegment], (unsigned long)ids.count];
+    }
     toggle.enabled = row && ![self blocked:row];
     if (!row) return;
     toggle.title = [excluded containsObject:row[@"id"]] ? (zh?@"勾选":@"Include") : (zh?@"取消勾选":@"Exclude");
@@ -87,11 +92,17 @@
     items = [entries retain];
     visibleRows = [NSMutableArray new];
     excluded = [NSMutableSet set];
+    voting = [entries.firstObject[@"vote"] boolValue];
+    for (NSDictionary *row in entries) if ([row[@"divided"] boolValue]) [excluded addObject:row[@"id"]];
     self.releasedWhenClosed = NO;
     self.hidesOnDeactivate = NO;
     self.title = zh ? @"批量审阅 · 当前筛选中的待审修订" : @"Review Pending Changes in Current Filter";
     filter = [NSSegmentedControl segmentedControlWithLabels:zh?@[@"接受",@"拒绝"]:@[@"Accept",@"Reject"]
         trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(reloadItems:)];
+    if (voting) {
+        [filter setLabel:zh?@"赞成":@"Agree" forSegment:0];
+        [filter setLabel:zh?@"反对":@"Disagree" forSegment:1];
+    }
     filter.selectedSegment = 0;
     filter.identifier = @"decision-mode";
     filter.frame = NSMakeRect(18,464,296,32);

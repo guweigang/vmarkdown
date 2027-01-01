@@ -9,6 +9,8 @@ fn C.vmd_revision_batch(&char, bool) &char
 fn C.vmd_reanchor(&char, &char, &char, bool) bool
 
 struct RevisionChoice {
+	divided bool
+	vote bool
 	reason   string
 	id       string
 	author   string
@@ -35,7 +37,8 @@ fn revision_choices(base string, entries []ReviewEntry) []RevisionChoice {
 	for entry in entries {
 		r := entry.anchor.locate(base) or { ui.TextViewRange{ start: max_int, end: max_int } }
 		choices << RevisionChoice{
-			reason:   if entry.ai_suggestion() { entry.message } else { '' }
+			divided: entry.divided()
+			reason:   if entry.ai_suggestion() { entry.message + if entry.ai_votes.len>0 {" · "+entry.opinions((unsafe {desktop}).preferences.chinese())}else{""} } else { '' }
 			id:       entry.id
 			author:   entry.author
 			position: r.start
@@ -90,7 +93,10 @@ fn (mut window DesktopWindow) manage_decision(mut app Desktop, action string) ! 
 	} else if action == 'review:batch' {
 		candidates := app.batch_candidates()
 		if candidates.len == 0 { return error(tr(.revision_empty)) }
-		choices := revision_choices(before.text, candidates)
+		mut choices := revision_choices(before.text, candidates)
+  if app.native_round!="" && candidates.all(it.ai_group!="") {
+   choices=choices.map(RevisionChoice{...it,vote:true})
+  }
 		data := json2.encode(choices)
 		raw := C.vmd_revision_batch(data.str, zh)
 		if isnil(raw) { return }
@@ -99,7 +105,7 @@ fn (mut window DesktopWindow) manage_decision(mut app Desktop, action string) ! 
 		allowed := choices.filter(answer.reject || !it.blocked).map(it.id)
 		if answer.ids.any(it !in allowed) { return error(tr(.review_changed)) }
 		if !answer.reject { validate_check(before,answer.ids)! }
-		after = before.decide(answer.ids, !answer.reject)!
+		after = before.portable_decide(answer.ids, !answer.reject, app.native_round, window.author_name())!
 	} else if action.starts_with('review:reanchor:') {
 		id := action.all_after('review:reanchor:')
 		entry := before.entries[review_index(before.entries, id)!]
@@ -117,14 +123,18 @@ fn (mut window DesktopWindow) manage_decision(mut app Desktop, action string) ! 
 	} else {
 		id := action.all_after_last(':')
 		if action.starts_with('review:accept:') { validate_check(before,[id])! }
-		after = before.decide([id], action.starts_with('review:accept:'))!
+		after = before.portable_decide([id], action.starts_with('review:accept:'), app.native_round,window.author_name())!
 		if app.review.section == .revisions {
 			if candidate := next_review(app.review_rows(), id, false) {
 				if candidate != id { next_id = candidate }
 			}
 		}
 	}
-	window.apply_decision(mut app,action,next_id,path,file,before,snapshot,after,...transitions)!
+	if native_path(path) && before.entries.any(it.ai_group!='') {
+  _,book:=native_read(path)!
+  if book.round_id!=app.native_round {return error(tr(.review_changed))}
+ }
+ window.apply_decision(mut app,action,next_id,path,file,before,snapshot,after,...transitions)!
 }
 
 fn (mut window DesktopWindow) apply_decision(mut app Desktop, action string, next_id string, path string, file vmarkdown.MarkdownFile, before DecisionPoint, snapshot ReviewSnapshot, after DecisionPoint, transitions ...NativeTransition) ! {

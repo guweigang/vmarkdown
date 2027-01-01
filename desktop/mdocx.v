@@ -232,6 +232,7 @@ fn (mut app Desktop) native_load() ! {
 		}
 	}
 	app.history_key = book.history_id
+	app.native_round = book.round_id
 	app.paper_options = book.layout.paper
 	app.paged = book.layout.paged
 	app.native_layout = book.layout

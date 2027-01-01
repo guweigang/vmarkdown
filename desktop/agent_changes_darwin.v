@@ -240,6 +240,7 @@ fn (app &Desktop) check_proposal(turn AgentTurn) ! {
 }
 
 fn (app &Desktop) guard_proposal(turn AgentTurn) ! {
+ if app.transferred(turn) {return error(agent_text('已转入文稿，请在修订中处理。','Already in document revisions.'))}
 	if (turn.tool != 'propose_changes' && !(turn.tool == 'task:end' && turn.flow != '' && turn.changes.len > 0)) || app.read_only || app.review.tracking || app.review.draft != none || app.visual.pending_lines > 0 || app.active_table_axis_selection() != none {
 		return error('请检查只读、修订、选区或文稿版本 / Check document version and editing state')
 	}

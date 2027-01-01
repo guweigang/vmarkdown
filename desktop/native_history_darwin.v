@@ -100,7 +100,10 @@ fn version_author(base NativeBook, remote NativeBook) !string {
 	mut names := []string{}
 	for e in remote.entries {
 		b := before[e.id]
-		if b.id == '' && e.author != '' && e.author !in names { names << e.author }
+		for vote in e.ai_votes {
+   if vote !in b.ai_votes && vote.who != '' && vote.who !in names { names << vote.who }
+  }
+  if b.id == '' && e.author != '' && e.author !in names { names << e.author }
 		for r in e.replies {
 			if r !in b.replies && r.author != '' && r.author !in names { names << r.author }
 		}

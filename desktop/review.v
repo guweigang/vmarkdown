@@ -53,7 +53,30 @@ struct ReviewReply {
 	text   string
 }
 
+struct ReviewVote {
+ id string
+ round string
+ who string
+ approve bool
+}
+
+fn (e ReviewEntry) divided() bool {
+ return e.ai_votes.any(it.approve) && e.ai_votes.any(!it.approve)
+}
+
+fn (e ReviewEntry) opinions(zh bool) string {
+ mut lines:=[]string{}
+ if e.divided() {lines<<if zh {'意见分歧'}else{'Disagreement'}}
+ for v in e.ai_votes {
+  lines<<v.who+' · '+if v.approve {if zh {'赞成'}else{'Agree'}}else{if zh {'反对'}else{'Disagree'}}
+ }
+ if e.ai_decider!='' {lines<<(if zh {'决定人 · '}else{'Decided by · '})+e.ai_decider}
+ return lines.join(' · ')
+}
+
 struct ReviewEntry {
+ ai_group string @[omitempty]
+ ai_spec string @[omitempty]
 	id          string
 	author      string
 	kind        ReviewKind
@@ -61,7 +84,9 @@ struct ReviewEntry {
 	message     string
 	replacement string
 mut:
-	resolved_by string @[omitempty]
+	ai_votes []ReviewVote @[omitempty]
+ ai_decider string @[omitempty]
+ resolved_by string @[omitempty]
 	state       ReviewState
 	apply_after string
 	replies     []ReviewReply
