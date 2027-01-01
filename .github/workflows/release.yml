@@ -21,6 +21,7 @@ jobs:
     outputs:
       version: ${{ steps.vmod.outputs.version }}
       tag: ${{ steps.vmod.outputs.tag }}
+      notes: ${{ steps.vmod.outputs.notes }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,6 +36,10 @@ jobs:
             echo "failed to read version from v.mod" >&2
             exit 1
           fi
+          short_version="${version%%-*}"
+          notes="desktop/RELEASE_${short_version//./}.md"
+          test -s "$notes" || { echo "Missing $notes" >&2; exit 1; }
+          echo "notes=$notes" >> "$GITHUB_OUTPUT"
           tag="v${version}"
           if [[ "${GITHUB_REF}" == refs/tags/* && "${GITHUB_REF_NAME}" != "$tag" ]]; then
             echo "tag ${GITHUB_REF_NAME} does not match v.mod version ${tag}" >&2
@@ -304,7 +309,7 @@ jobs:
             Apple Silicon users can also install from the DMG. Check the DMG against SHA256SUMS.
             The Mac builds are ad hoc signed and have not been notarized by Apple.
             Back up Markdown files and their associated images and review files before upgrading.
-            [Installation and upgrade notes](https://github.com/guweigang/vmarkdown/blob/${{ github.sha }}/desktop/RELEASE_061.md)
+            [Installation and upgrade notes](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/${{ needs.metadata.outputs.notes }})
 
             Built from GitHub Actions run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           files: |

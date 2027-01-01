@@ -4,6 +4,14 @@ Changes to MarkDocX and the `vmarkdown` engine are documented here. The project 
 [Semantic Versioning](https://semver.org/); before `1.0.0`, minor releases may
 still refine public APIs with migration notes in this file.
 
+## [0.7.0] - 2027-01-01
+
+- Inspect documents and verify calculations with the Agent. Preview proposed changes to text, tables and charts before applying them.
+- Share AI proposals in MDocX or online, compare reviewer opinions and keep final decisions with the author.
+- Build presentations and interactive charts from document data with VJSX extensions.
+- Protect the original text and selection when switching back to the app resets a pending Pinyin composition to ABC.
+- For Apple Silicon on macOS 15 or later. This build is ad hoc signed and has not been notarized. See desktop/RELEASE_070.md for upgrade and rollback instructions.
+
 ## [0.7.0-rc.2] - 2027-01-01
 
 - Restore macOS review regression coverage after the addition of the AI proposals section. No document format changes.
