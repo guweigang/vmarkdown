@@ -1,12 +1,33 @@
-# MarkDocX / vmarkdown roadmap
+# MarkDocX 产品定位与 1.0 路线
 
+**AI 原生、可编程、本地优先的专业文档工作台。** 人与 Agent 共同制作专业文稿。作者保留可携带、可继续编辑的原件，决定采纳哪些修改、何时发布、向谁分享。
 
-**0.6.0 feature freeze** — [Phase 1 · macOS account experience and release gates](desktop/RELEASE_060_ACCOUNT.md). Only account work, regression fixes, data protection and release engineering are in scope.
-## Desktop document architecture
+优先服务用 Markdown 与 Agent 写技术文档的开发者、技术作者，以及需要反复核对数据和交付版本的采购、研究与咨询人员。企业私有化需求先做访谈。用两个任务判断投入是否有效。
+
+- 从代码仓库的 Markdown 初稿开始，核对所有章节、代码示例与图片，审阅 AI 改写，保留可追踪的源码。
+- 从报价数据生成采购报告，复核合计和合同条款，发链接征求意见，逐项处理后交付可编辑的 MDocX 或 PDF。需要 Office 时才转换。
+
+## 版本目标
+
+| 版本 | 投入 | 进入下一阶段前的验证 |
+| --- | --- | --- |
+| 0.6.1 | 稳定性、操作一致性、VMan Auth 小范围接入 | 旧版升级和本地读写无登录依赖，账号关联不串号，旧链接、署名和批注可用，能关闭新入口 |
+| 0.7.0 | [文档 Agent 和 VJSX 语法扩展](desktop/PLAN_070.md)，统一工具、执行证据和渲染 | 长文档全量查询不漏项，计算可复核，中断恢复不重复改稿，写入逐项确认且可撤销 |
+| 0.8.0 | 可编程文稿、模板、授权数据源和自动化 | 同一模板更换数据后可重建报告，缺失输入有提示，宏与外部 Agent 遵守同一权限。评估 CLI、SDK 和 MCP |
+| 0.9.0 | 专业排版、交付、分享与回传审阅 | 多页报告跨设备重开，图片与题注完整，PDF 与分页一致，Word 往返损失可预见，回传冲突不静默覆盖 |
+| 1.0 | 产品成熟度和商业验证 | 完成升级、崩溃恢复、性能及兼容性验收，Developer ID 签名和公证，验证付费意愿与支持成本 |
+
+从 0.6.1 开始邀请 10–20 位目标用户携带自己的文稿试用。记录独立完成率、耗时、漏项与返工、两周后是否再次使用和愿意付费的环节。未验证的需求不直接排入版本。数据丢失、越权或误覆盖阻断发布。
+
+在线编辑保留隔离原型，暂停开发与上线。继续维护线上阅读、批注、同步和权限。实时共编、组织管理、团队知识库、完整 Web Office 暂不投入。只有反复观察到审阅无法完成实际交付、且用户愿意使用在线编辑时再评估。
+
+详见[目标架构](ARCHITECTURE.md)与 [0.6.1 验收计划](desktop/PLAN_061.md)。以下保留引擎与桌面历史规划，排期以上表为准。
+
+## 既有工程路线
 
 See [the target architecture and acceptance criteria](ARCHITECTURE.md). P0 brings desktop Markdown parsing and rendering behind the V host. P1 uses that host for native online sharing. P2 shares the V reading projection with browser uploads through a local WebAssembly worker. See [validation and rollout limits](share/PORTABLE-HOST.md).
 
-## Product direction
+## VMarkdown engine scope
 
 [MarkDocX](https://markdocx.app) is built on `vmarkdown`, a typed, source-aware Markdown engine for V. Its primary job is to
 turn Markdown into a trustworthy AST that applications can inspect, transform,

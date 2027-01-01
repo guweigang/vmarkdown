@@ -304,7 +304,7 @@ jobs:
             Apple Silicon users can also install from the DMG. Check the DMG against SHA256SUMS.
             The Mac builds are ad hoc signed and have not been notarized by Apple.
             Back up Markdown files and their associated images and review files before upgrading.
-            [Installation and upgrade notes](https://github.com/guweigang/vmarkdown/blob/${{ github.sha }}/desktop/RELEASE_060.md)
+            [Installation and upgrade notes](https://github.com/guweigang/vmarkdown/blob/${{ github.sha }}/desktop/RELEASE_061.md)
 
             Built from GitHub Actions run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           files: |

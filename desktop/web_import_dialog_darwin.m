@@ -84,26 +84,54 @@ static void vmd_prompt_web_import_url(void *parentObject, const char *title, con
     dialog.initialFirstResponder = input;
     // A modal sheet keeps the application's normal event loop running, so
     // NSTextView can update its insertion indicator as soon as the sheet opens.
-    __block BOOL focused = NO;
+    // AppKit can restore the panel itself as responder during sheet animation.
+    // Repair only an empty responder, and only before the first user action.
+    __block BOOL finished = NO;
+    __block BOOL started = NO;
     void (^focusInput)(void) = ^{
-        if (!focused && parent.attachedSheet == dialog && dialog.isKeyWindow) {
-            focused = [dialog makeFirstResponder:input];
-            if (focused) {
-                [input.layoutManager ensureLayoutForTextContainer:input.textContainer];
-                [input updateInsertionPointStateAndRestartTimer:YES];
-            }
+        if (finished || parent.attachedSheet != dialog || !dialog.isKeyWindow) return;
+        NSResponder *current = dialog.firstResponder;
+        if (current && current != dialog && current != input) {
+            finished = YES;
+            return;
+        }
+        if (current == input) return;
+        [dialog makeFirstResponder:input];
+        if (dialog.firstResponder == input) {
+            [input.layoutManager ensureLayoutForTextContainer:input.textContainer];
+            [input updateInsertionPointStateAndRestartTimer:YES];
         }
     };
+    void (^beginFocus)(void) = ^{
+        if (finished || started || !dialog.isKeyWindow || parent.attachedSheet != dialog) return;
+        started = YES;
+        focusInput();
+        for (int ms = 100; ms <= 400; ms += 100) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * NSEC_PER_MSEC),
+                           dispatch_get_main_queue(), focusInput);
+        }
+    };
+    id monitor = [NSEvent addLocalMonitorForEventsMatchingMask:
+        NSEventMaskKeyDown | NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown
+        handler:^NSEvent *(NSEvent *event) {
+            if (event.window == dialog && !finished) {
+                if (event.type == NSEventTypeKeyDown) focusInput();
+                finished = YES;
+            }
+            return event;
+        }];
     NSNotificationCenter *notifications = NSNotificationCenter.defaultCenter;
     id observer = [notifications addObserverForName:NSWindowDidBecomeKeyNotification
         object:dialog queue:nil usingBlock:^(NSNotification *notification) {
-            dispatch_async(dispatch_get_main_queue(), focusInput);
+            dispatch_async(dispatch_get_main_queue(), beginFocus);
         }];
     [alert beginSheetModalForWindow:parent completionHandler:^(NSModalResponse result) {
+        finished = YES;
+        [NSEvent removeMonitor:monitor];
         [notifications removeObserver:observer];
         completion(result == NSAlertFirstButtonReturn ? input.string.UTF8String : NULL);
     }];
-    dispatch_async(dispatch_get_main_queue(), focusInput);
+    dispatch_async(dispatch_get_main_queue(), beginFocus);
 
     [input release];
     [scroll release];

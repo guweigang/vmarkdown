@@ -2,8 +2,9 @@
 
 # MarkDocX
 
-**[MarkDocX](https://markdocx.app)** is a Markdown desktop workspace and terminal
-editor powered by `vmarkdown`, a source-aware Markdown engine for V. It wraps
+**[MarkDocX](https://markdocx.app)** is a local-first, AI-native, programmable document workspace.
+See the [product roadmap](ROADMAP.md) and [architecture](ARCHITECTURE.md).
+The desktop and terminal editors are powered by `vmarkdown`, a source-aware Markdown engine for V. It wraps
 [md4c](https://github.com/mity/md4c) with a typed AST, validation, traversal,
 rewrites, linting, stable identities, and multiple renderers.
 
