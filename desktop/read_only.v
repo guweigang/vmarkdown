@@ -96,7 +96,7 @@ fn review_view_action(action string) bool {
 	return action in ['review:show', 'review:next', 'review:previous', 'review:reset-filter',
 		'review:display', 'review:filter', 'review:original', 'review:final', 'review:all',
 		'review:simple', 'review:reload'] || action.starts_with('review:section:')
-		|| action.starts_with('review:expand:') || action.starts_with('review:locate:')
+		|| action.starts_with('review:ai:locate:') || action.starts_with('review:expand:') || action.starts_with('review:locate:')
 }
 
 fn (app &Desktop) permits_document_action(action string) bool {

@@ -232,7 +232,7 @@ fn proposal_recalculated(context voidptr, mask int) &char {
 	return preview.diff[items.len..].join('\n\n').str
 }
 
-fn C.mdx_choose_proposal(&char, int, int, int, bool, bool, voidptr, fn (voidptr, int) &char) int
+fn C.mdx_choose_proposal(&char, int, int, int, int, bool, bool, bool, voidptr, fn (voidptr, int) &char) int
 
 fn (app &Desktop) check_proposal(turn AgentTurn) ! {
 	turn.pending_selection(app.source)!
@@ -265,7 +265,7 @@ fn (turn AgentTurn) pending_selection(source string) !(ProposalSelection, int) {
 	mask := if active.version == version { 0 } else { active.applied_mask }
 	mut items := []ProposalItem{}
 	for i,item in turn.changes {
-		if mask & (1 << i) == 0 { items << item }
+		if (mask | turn.rejected_mask) & (1 << i) == 0 { items << item }
 	}
 	if items.len == 0 { return error('全部修改均已应用 / Already applied') }
 	return ProposalSelection{source,items,turn.citations}, mask
@@ -309,7 +309,7 @@ fn (mut app Desktop) commit_proposal(index int, turn AgentTurn, mask int, full C
 	mut combined := applied
 	mut j := 0
 	for i in 0 .. turn.changes.len {
-		if applied & (1 << i) != 0 { continue }
+		if (applied | turn.rejected_mask) & (1 << i) != 0 { continue }
 		if mask & (1 << j) != 0 { combined |= 1 << i }
 		j++
 	}
@@ -317,14 +317,14 @@ fn (mut app Desktop) commit_proposal(index int, turn AgentTurn, mask int, full C
 	mut formulas := []string{}
 	before := review_digest(app.source)
 	active := turn.at_version(before)
-	mut rows := if applied == 0 && !review.relocated { full.diff.clone() } else { active.proposal_rows.clone() }
+	mut rows := if applied == 0 && turn.rejected_mask == 0 && !review.relocated { full.diff.clone() } else { active.proposal_rows.clone() }
 	mut blocked := 0
 	if review.relocated {
 		if rows.len < turn.changes.len { return error('Missing proposal rows') }
 		rows = rows[..turn.changes.len].clone()
 		mut pending := 0
 		for i in 0 .. turn.changes.len {
-			if applied & (1 << i) != 0 { continue }
+			if (applied | turn.rejected_mask) & (1 << i) != 0 { continue }
 			rows[i] = review.rows[pending]
 			if review.blocked & (1 << pending) != 0 { blocked |= 1 << i }
 			pending++
@@ -370,6 +370,10 @@ fn (mut app Desktop) commit_proposal(index int, turn AgentTurn, mask int, full C
 }
 
 fn (mut window DesktopWindow) preview_proposal(index int, turn AgentTurn) ! {
+ window.decide_proposal(index,turn,-1,false)!
+}
+
+fn (mut window DesktopWindow) decide_proposal(index int, turn AgentTurn, only int, reject bool) ! {
 	mut app := window.current()
 	if visual_has_marked_text() { return }
 	app.capture_view()
@@ -378,12 +382,24 @@ fn (mut window DesktopWindow) preview_proposal(index int, turn AgentTurn) ! {
 	zh := window.preferences.chinese()
 	review := turn.review_objects(app.source,zh)!
 	selection := review.selection
-	selected := selection.chosen(review.defaults())
+	mut initial := if reject { (1 << selection.items.len) - 1 } else { review.defaults() }
+ if only >= 0 {
+  pos := turn.pending_indices(review.applied).index(only)
+  if pos < 0 {return error('建议状态已变化 / Decision changed')}
+  initial &= 1 << pos
+ }
+ selected := selection.chosen(review.defaults())
 	full := if selected.len > 0 { preview_changes(app.source, selected, turn.citations)! } else { ChangePreview{} }
 	mut rows := if review.relocated { review.rows.clone() } else { full.diff[..selected.len].clone() }
-	rows << full.diff[selected.len..]
+	if !reject {
+  chosen := selection.chosen(initial)
+  if chosen.len > 0 {
+   derived := if initial == review.defaults() {full} else {preview_changes(app.source,chosen,turn.citations)!}
+   rows << derived.diff[chosen.len..]
+  }
+ }
 	labels := json2.encode(rows)
-	mask := C.mdx_choose_proposal(labels.str, selection.items.len, review.conflicts, review.blocked, zh, desktop_is_dark(), &selection, proposal_recalculated)
+	mask := C.mdx_choose_proposal(labels.str, selection.items.len, review.conflicts, review.blocked, initial, reject, zh, desktop_is_dark(), &selection, proposal_recalculated)
 	if mask <= 0 { return }
 	mut final_app := window.current()
 	if final_app.id != id || final_app.agent.key != key || visual_has_marked_text() { return }
@@ -391,7 +407,16 @@ fn (mut window DesktopWindow) preview_proposal(index int, turn AgentTurn) ! {
 	if final_app.source != selection.source {
 		return error(agent_text('文稿已变化，请重新核对修改。', 'Document changed. Review changes again.'))
 	}
-	preview := preview_changes(selection.source, selection.chosen(mask), turn.citations)!
+	if reject {
+  mut bits := 0
+  for j,i in turn.pending_indices(review.applied) {
+   if mask & (1 << j) != 0 {bits |= 1 << i}
+  }
+  final_app.record_rejection(index,turn,bits,true)!
+  ui.refresh()
+  return
+ }
+ preview := preview_changes(selection.source, selection.chosen(mask), turn.citations)!
 	final_app.commit_proposal(index, turn, mask, full, preview)!
 	final_app.sync_visual_editor_text()
 	final_app.refresh_visual_at_scroll()

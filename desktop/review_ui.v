@@ -10,6 +10,7 @@ enum ReviewSection {
 	revisions
 	comments
 	marks
+	proposals
 }
 
 fn (kind ReviewKind) section() ReviewSection {
@@ -136,7 +137,13 @@ fn (mut window DesktopWindow) review_action(action string) bool {
 		return true
 	}
 	mut app := window.current()
-	if action == 'review:show' {
+	$if macos {
+  if action.starts_with('review:ai:') {
+   window.proposal_action(action) or {ui.alert(tr(.review_title),err.msg())}
+   return true
+  }
+ }
+ if action == 'review:show' {
 		window.show_review_tab(mut app)
 		return true
 	}
@@ -144,6 +151,7 @@ fn (mut window DesktopWindow) review_action(action string) bool {
 		section := match action.all_after('review:section:') {
 			'comments' { ReviewSection.comments }
 			'marks' { ReviewSection.marks }
+   'proposals' { ReviewSection.proposals }
 			else { ReviewSection.revisions }
 		}
 		app.select_review_section(section)
@@ -716,6 +724,7 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 		}
 	}
 	visible := app.review_rows()
+ $if macos { if app.review.section == .proposals { rows << app.proposal_cards(width,theme) } }
 	for row in visible {
 		entry := row.entry
 		located := row.position != max_int
@@ -941,13 +950,13 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 		empty := match app.review.section {
 			.revisions { UiText.review_empty_revisions }
 			.comments { UiText.review_empty_comments }
-			.marks { UiText.review_empty_marks }
+			.marks, .proposals { UiText.review_empty_marks }
 		}
 		rows << ui.label('', if rows.len > 0 { tr(.review_no_match) } else { tr(empty) }, ui.rect(12, 10, width - 24, 22),
 			ui.TextStyle{ size: 12, color: theme.muted_foreground })
 	}
 	window := unsafe { desktop }
-	config := review_section_tabs(width, app.review.section, theme, window.preferences.chinese())
+	config := review_section_tabs(width, app.review.section, theme, window.preferences.chinese(), app.agent.turns.any(it.changes.len > 0))
 	mut controls := []ui.Element{cap: config.items.len + 1}
 	$if macos {
 		// Keep the review modes within the pane's own segmented track.
@@ -993,8 +1002,10 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 	}
 	mut list_y := config.frame.y + config.frame.height + 5
 	$if macos {
+		if app.review.section != .proposals {
 		controls << app.review_tools(visible, width, list_y, theme, window.preferences.chinese())
 		list_y += review_tools_height
+  }
 		if app.review.section == .revisions {
 			controls << app.decision_tools(width, list_y, theme)
 			list_y += 38
@@ -1005,15 +1016,17 @@ fn (app &Desktop) review_content(width f64, height f64, theme ui.ComponentTheme)
 	return ui.view('review-content', ui.rect(0, 0, width, height), ui.BoxStyle{ transparent: true }, controls)
 }
 
-fn review_section_tabs(width f64, selected ReviewSection, theme ui.ComponentTheme, chinese bool) ui.TabBarConfig {
+fn review_section_tabs(width f64, selected ReviewSection, theme ui.ComponentTheme, chinese bool, proposals ...bool) ui.TabBarConfig {
 	mut items := []ui.TabBarItem{cap: 3}
-	for section in [ReviewSection.revisions, .comments, .marks] {
+	mut sections := [ReviewSection.revisions, .comments, .marks]
+ $if macos {if selected == .proposals || (proposals.len>0 && proposals[0]) {sections << ReviewSection.proposals}}
+ for section in sections {
 		key := match section {
 			.revisions { UiText.review_section_revisions }
 			.comments { UiText.review_section_comments }
-			.marks { UiText.review_section_marks }
+			.marks, .proposals { UiText.review_section_marks }
 		}
-		caption := translated(key, chinese)
+		caption := if section == .proposals { "AI" } else { translated(key, chinese) }
 		items << ui.TabBarItem{
 			id:                  section.str()
 			label:               caption
@@ -1034,5 +1047,5 @@ fn review_section_tabs(width f64, selected ReviewSection, theme ui.ComponentThem
 		theme:               sidebar_tab_theme(theme)
 		accessibility_label: translated(.review_title, chinese)
 	}
-	return fit_sidebar_tabs(config, ['arrow.2.squarepath', 'text.bubble', 'bookmark'])
+	return fit_sidebar_tabs(config, ['arrow.2.squarepath', 'text.bubble', 'bookmark', 'sparkles'])
 }

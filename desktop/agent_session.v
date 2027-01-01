@@ -47,6 +47,7 @@ struct AgentTurn {
 	resume_version string @[omitempty]
 	applied_version string @[omitempty]
 	applied_mask int @[omitempty]
+	rejected_mask int @[omitempty]
 	proposal_rows []string @[omitempty]
 	actual_formulas []string @[omitempty]
 	flow string @[omitempty]

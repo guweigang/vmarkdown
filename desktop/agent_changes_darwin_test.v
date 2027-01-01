@@ -292,3 +292,42 @@ fn test_relocate_sorted_supplier_and_duplicate_sections() ! {
 	without_col, _ := removed.store(moved,1,1)!
 	assert turn.review_objects(without_col,true)!.blocked & 1 != 0
 }
+
+fn test_d1_shared_decisions_and_relocation() ! {
+ source := os.read_file(os.join_path(@VMODROOT,'desktop/tests/purchase-series.md'))! + '\n质保期为十二个月。\n'
+ id := proposal_targets(source)!.filter(it.value == '质保期为十二个月。')[0]!.id
+ items := [ProposalItem{id:'T1.B2',value:'12'},ProposalItem{id:'T1.C2',value:'125'},ProposalItem{id:id,value:'质保期为十八个月。'}]
+ version:=review_digest(source)
+ t:=proposal_turn(source,AgentRequest{tool:'propose_changes'},AgentReply{changes:items},version)!
+ mut app:=Desktop{source:source,mode:.edit,agent:AgentPane{key:'draft-d1',turns:[t]}}
+ app.record_rejection(0,t,2,true)!
+ rejected:=json2.decode[AgentTurn](json2.encode(app.agent.turns[0]),strict:true)!
+ assert app.source==source && app.visual.history.undo.len==0
+ assert rejected.pending_indices(0)==[0,2]
+ status,pending,_:=app.agent.prior_proposal(version)
+ assert status=='pending' && pending==['T1.B2',id]
+ if _:=app.record_rejection(0,t,4,true) {assert false}
+ review:=rejected.review_objects(source,true)!
+ assert review.selection.items.map(it.id)==pending
+ full:=preview_changes(source,review.selection.items,[])!
+ app.commit_proposal(0,rejected,3,full,full)!
+ saved:=app.agent.turns[0]
+ assert saved.applied_mask==5 && saved.rejected_mask==2 && saved.proposal_rows[1]==t.proposal_rows[1]
+ assert app.source.contains('| 12 | 120 | 1440 |') && app.source.contains('质保期为十八个月。')
+ app.undo_visual_edit(false)!
+ assert app.source==source
+ assert saved.review_objects(app.source,true)!.selection.items.len==2
+ app.undo_visual_edit(true)!
+ assert app.source.contains('1440')
+ app.record_rejection(0,saved,2,false)!
+ restored:=app.agent.turns[0]
+ assert restored.review_objects(app.source,true)!.selection.items[0].id=='T1.C2'
+ app.read_only=true
+ if _:=app.record_rejection(0,restored,2,true) {assert false}
+ app.read_only=false
+ app.record_rejection(0,restored,2,true)!
+ assert app.agent.turns[0].pending_indices(5).len==0
+ app.source=source.replace('质保期为十二个月。','质保期为十个月。')
+ changed:=rejected.review_objects(app.source,true)!
+ assert changed.conflicts & 2 != 0 && changed.defaults()==1
+}

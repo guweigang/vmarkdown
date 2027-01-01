@@ -240,7 +240,7 @@ fn (turn AgentTurn) review_objects(source string, zh bool) !ObjectReview {
 	mut conflicts := 0
 	proof_changed := turn.citations.len > 0 && turn.proof_digest != c.proof_digest(turn.citations)
 	for i,item in turn.changes {
-		if active.applied_mask & (1 << i) != 0 { continue }
+		if (active.applied_mask | turn.rejected_mask) & (1 << i) != 0 { continue }
 		bit := 1 << items.len
 		resolved, reason := c.locate(item,turn.anchors[i]) or {
 			blocked |= bit

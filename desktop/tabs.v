@@ -385,7 +385,7 @@ fn (mut window DesktopWindow) write_untitled(mut app Desktop, destination Untitl
 	}
 	app.original = vmarkdown.read_markdown_file(path)!
 	app.path = path
-	if app.sidebar_tab == .agent { app.load_agent() }
+	if app.sidebar_tab in [.agent,.review] { app.load_agent() }
 	window.remember_recent_file(path)
 	app.set_status(.saved, '')
 	window.directory.refresh_parent(path)
@@ -409,7 +409,7 @@ fn (mut window DesktopWindow) refresh_active(reveal_tab bool, keep_source bool) 
 			app.sidebar_visible=false
 		}
 	}
-	if app.sidebar_tab == .agent { app.load_agent() }
+	if app.sidebar_tab in [.agent,.review] { app.load_agent() }
 	$if macos {
 		if app.sidebar_visible && app.sidebar_tab == .versions { app.refresh_versions() }
 	}

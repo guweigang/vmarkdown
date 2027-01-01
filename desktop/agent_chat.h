@@ -164,7 +164,8 @@ static const CGFloat mdxAnswerFooter=29+34+17;
 static NSDictionary *mdxProposalReceipt(NSDictionary *turn,NSString *version,BOOL zh){
     NSArray *rows=turn[@"proposal_rows"];
     NSUInteger n=[turn[@"changes"] count];
-    if(![turn[@"applied_version"] length]||!n||n>8||rows.count<n)return nil;
+    unsigned rejected=[turn[@"rejected_mask"] unsignedIntValue];
+    if((![turn[@"applied_version"] length]&&!rejected)||!n||n>8||rows.count<n)return nil;
     BOOL restored=[version isEqual:turn[@"version"]];
     BOOL historical=!restored&&![version isEqual:turn[@"applied_version"]];
     unsigned mask=restored?0:[turn[@"applied_mask"] unsignedIntValue];
@@ -175,6 +176,10 @@ static NSDictionary *mdxProposalReceipt(NSDictionary *turn,NSString *version,BOO
     if(skipped)title=[NSString stringWithFormat:zh?@"已应用 %lu · 待选 %lu · 跳过 %lu":@"%lu applied · %lu left · %lu skipped",(unsigned long)count,(unsigned long)(n-count-skipped),(unsigned long)skipped];
     if(restored)title=zh?@"已恢复原文 · 全部未应用":@"Restored · None applied";
     if(historical)title=zh?@"历史记录 · 文稿已变化":@"History · Document changed";
+    if(rejected){
+        unsigned declined=__builtin_popcount(rejected & ~mask);
+        title=[NSString stringWithFormat:zh?@"已应用 %lu · 已拒绝 %u · 待处理 %lu":@"%lu applied · %u rejected · %lu pending",(unsigned long)count,declined,(unsigned long)(n-count-declined)];
+    }
     NSMutableArray *labels=[NSMutableArray array],*copyRows=[NSMutableArray arrayWithObject:title];
     NSString *answer=turn[@"answer"];
     NSRange start=[answer rangeOfString:rows.firstObject];
@@ -185,6 +190,7 @@ static NSDictionary *mdxProposalReceipt(NSDictionary *turn,NSString *version,BOO
         NSString *status=used?(zh?@"已应用":@"Applied"):(zh?@"未应用":@"Skipped");
         if(blocked&(1u<<j))status=zh?@"已跳过":@"Skipped";
         if(historical)status=used?(zh?@"当时已应用":@"Applied then"):(zh?@"当时未应用":@"Skipped then");
+        if(!used&&(rejected&(1u<<j)))status=zh?@"已拒绝":@"Rejected";
         NSArray *parts=[rows[j] componentsSeparatedByString:@"\n"];
         NSString *label=parts.firstObject;
         if([label hasPrefix:@"T"]&&parts.count==3&&[parts[1] length]>2&&[parts[2] length]>2)
@@ -566,10 +572,16 @@ static NSDictionary *mdxProposalReceipt(NSDictionary *turn,NSString *version,BOO
         BOOL original=[origin[@"version"] isEqual:state[@"version"]];
         BOOL appliedNow=[origin[@"applied_version"] isEqual:state[@"version"]];
         NSInteger left=[origin[@"changes"] count]-(original?0:__builtin_popcount([origin[@"applied_mask"] unsignedIntValue]));
-        if(appliedNow)left-=__builtin_popcount([origin[@"blocked_mask"] unsignedIntValue]);
+        unsigned rejected=[origin[@"rejected_mask"] unsignedIntValue];
+        unsigned taken=original?0:[origin[@"applied_mask"] unsignedIntValue];
+        left-=__builtin_popcount((rejected|(appliedNow?[origin[@"blocked_mask"] unsignedIntValue]:0))&~taken);
         BOOL canRelocate=[origin[@"anchors"] count]==[origin[@"changes"] count]&&left>0;
         if(receipt&&!original&&!appliedNow&&left>0&&!canRelocate){
             y=mdxDiffBlock(feed,zh?@"文稿已变化，剩余修改已暂停。请重新核查，避免覆盖手动修改。":@"Document changed. Recheck remaining edits before applying.",y,w-30);
+        }
+        if(proposal&&[origin[@"changes"] count]){
+            mdxButton(feed,self,@selector(press:),@"agent:review-queue",zh?@"在审阅窗格中查看":@"Show in Review",nil,MDXRect(15,y,w-30,26),nil,MDXBlue);
+            y+=30;
         }
         if((proposal||target!=i)&&left>0&&(original||appliedNow||canRelocate)){
             NSString *prompt=original?(zh?@"审阅修改…":@"Review changes…"):[NSString stringWithFormat:zh?@"继续处理剩余 %ld 项…":@"Review %ld remaining…",(long)left];
@@ -837,7 +849,7 @@ static NSString *mdxApplyTitle(BOOL zh,int count){
 @property(nonatomic,assign) MDXRecalculate recalculate;
 @property(nonatomic,assign) NSView *derived;
 @property(nonatomic) CGFloat listHeight;
-@property(nonatomic) BOOL zh,valid;
+@property(nonatomic) BOOL zh,valid,rejecting;
 @end
 @implementation MDXProposalList
 - (void)showDerived:(NSString *)diff {
@@ -869,11 +881,12 @@ static NSString *mdxApplyTitle(BOOL zh,int count){
         [self showDerived:result?@(result):nil];
     }
     _applyButton.title=mdxApplyTitle(_zh,__builtin_popcount(mask));
+    if(_rejecting)_applyButton.title=[NSString stringWithFormat:_zh?@"拒绝 %d 项":@"Reject %d",__builtin_popcount(mask)];
     _applyButton.enabled=mask!=0&&_valid;
 }
 @end
 
-static int mdx_choose_proposal(const char *json,int count,int conflicts,int blocked,BOOL zh,BOOL dark,void *context,MDXRecalculate recalculate){
+static int mdx_choose_proposal(const char *json,int count,int conflicts,int blocked,int initial,BOOL rejecting,BOOL zh,BOOL dark,void *context,MDXRecalculate recalculate){
     NSArray *rows=[NSJSONSerialization JSONObjectWithData:[@(json) dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
     if(![rows isKindOfClass:NSArray.class]||count<1||count>8||count>rows.count)return 0;
     NSArray *entries=[rows subarrayWithRange:NSMakeRange(0,count)];
@@ -883,6 +896,11 @@ static int mdx_choose_proposal(const char *json,int count,int conflicts,int bloc
     a.informativeText=zh?@"仅应用勾选的修改。可一次撤销，不会自动保存。":@"Only checked changes will be applied. Undo in one step. No automatic save.";
     if(conflicts||blocked)a.informativeText=zh?@"冲突项默认保留本地内容。勾选即同意替换，灰色禁用项不会写入。":@"Conflicts keep local content unless checked. Disabled items are protected.";
     MDXProposalList *panel=MDXAuto(MDXProposalList);
+    panel.rejecting=rejecting;
+    if(rejecting){
+        a.messageText=zh?@"拒绝修改":@"Reject Changes";
+        a.informativeText=zh?@"保留原文。勾选的建议将标为已拒绝，可在审阅中恢复。":@"Keep the document unchanged. Reopen rejected items in Review.";
+    }
     panel.applyButton=[a addButtonWithTitle:mdxApplyTitle(zh,count)];
     [a addButtonWithTitle:zh?@"取消":@"Cancel"].keyEquivalent=@"\033";
     NSMutableArray *checks=[NSMutableArray array];
@@ -898,8 +916,8 @@ static int mdx_choose_proposal(const char *json,int count,int conflicts,int bloc
         MDXSurface *row=mdxBox(panel,MDXRect(0,y,width,height),0,nil,nil);
         NSButton *check=[NSButton checkboxWithTitle:location target:panel action:@selector(toggle:)];
         int bit=1<<checks.count;
-        check.enabled=!(blocked&bit);
-        check.state=((conflicts|blocked)&bit)?NSControlStateValueOff:NSControlStateValueOn;
+        check.enabled=rejecting||!(blocked&bit);
+        check.state=(initial&bit)?NSControlStateValueOn:NSControlStateValueOff;
         if(conflicts&bit)check.contentTintColor=NSColor.systemOrangeColor;
         check.frame=MDXRect(0,0,width,24);
         hasTable|=[location hasPrefix:@"T"];
@@ -912,7 +930,7 @@ static int mdx_choose_proposal(const char *json,int count,int conflicts,int bloc
         y+=height+9;
     }
     panel.frame=MDXRect(0,0,width,y);
-    panel.context=context;
+    panel.context=rejecting?NULL:context;
     panel.recalculate=recalculate;
     panel.zh=zh;
     panel.listHeight=y;

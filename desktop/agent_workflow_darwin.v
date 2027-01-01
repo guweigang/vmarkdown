@@ -74,6 +74,7 @@ fn (pane AgentPane) prior_proposal(version string) (string, []string, []string) 
 		mut applied := []string{}
 		mut skipped := false
 		for j,item in turn.changes {
+			if turn.rejected_mask & (1 << j) != 0 && (turn.version == version || turn.applied_mask & (1 << j) == 0) { continue }
 			if turn.applied_version == version && turn.blocked_mask & (1 << j) != 0 {
 				skipped = true
 				continue
@@ -143,7 +144,7 @@ fn (app &Desktop) workflow_result(req AgentRequest, version string, reply AgentR
 		mut message := match status {
 			'changed' { '文稿已变化，旧提案已暂停。请按当前正文重新核查，避免覆盖手动修改。' }
 			'blocked' { '已排除 ${applied.len} 项已应用修改。其余目标已跳过，没有可继续应用的修改。' }
-			'complete' { '上次提案已全部应用，无需重复执行。' }
+			'complete' { '上次提案已全部处理，无需重复执行。' }
 			else { '剩余 ${remaining.len} 项 · ' + remaining.join('、') + '\n已排除 ${applied.len} 项已应用修改。确认前不会写入文稿。' }
 		}
 		if status == 'pending' {

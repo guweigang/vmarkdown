@@ -237,7 +237,7 @@ fn (app &Desktop) restore_sidebar_scroll() {
 fn (mut app Desktop) select_sidebar_tab(tab SidebarTab) {
 	bounds := ui.bounds()
 	before := app.content_frame(bounds).width
-	if tab == .agent { app.load_agent() }
+	if tab in [.agent,.review] { app.load_agent() }
 	$if macos {
 		if tab == .versions { app.refresh_versions() }
 	}

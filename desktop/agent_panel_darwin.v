@@ -402,7 +402,12 @@ fn (mut window DesktopWindow) agent_action(action string) ! {
 	}
 	if !app.sidebar_visible || app.sidebar_tab != .agent { return }
 	app.load_agent()
-	if action == 'agent:new' || action.starts_with('agent:history:') {
+ if action == 'agent:review-queue' {
+  app.select_review_section(.proposals)
+  ui.refresh()
+  return
+ }
+ if action == 'agent:new' || action.starts_with('agent:history:') {
 		app.agent.switch_chat(if action == 'agent:new' {
 			-1
 		} else {
