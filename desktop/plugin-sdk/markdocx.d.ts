@@ -32,7 +32,34 @@ declare namespace MarkDocX {
     readonly queries: Readonly<Record<Query, readonly AstNode[]>>;
   }
 
+  type ObjectKind = 'image' | 'link' | 'table' | 'code_block' | 'math' | 'footnote' | 'quote' | 'list' | 'task' | 'paragraph' | 'heading' | 'cell' | 'formula' | 'chart' | 'style';
+  interface DocumentObject {
+    /** ID is local to this snapshot. start is a UTF-8 byte offset, line starts at one. */
+    readonly id: string;
+    readonly kind: ObjectKind;
+    readonly start: number;
+    readonly line: number;
+    readonly label: string;
+    readonly level?: number;
+    readonly table?: number;
+    readonly address?: string;
+    readonly value?: string;
+    readonly formula?: string;
+    readonly rows?: number;
+    readonly columns?: number;
+    readonly language?: string;
+    readonly chart_type?: string;
+    readonly table_name?: string;
+    readonly category?: string;
+    readonly series?: readonly string[];
+    readonly theme?: string;
+    readonly style_name?: string;
+    readonly font?: string;
+  }
   interface Context<Query extends string = string> {
+    /** Requires document.objects and an explicit objectKinds list. */
+    readonly objects?: { readonly version: 1; readonly items: readonly DocumentObject[] };
+    readonly presentation?: { readonly kinds: readonly string[] };
     readonly snapshot: string;
     /** Present when the command declares document.text. */
     readonly source?: string;
@@ -51,7 +78,12 @@ declare namespace MarkDocX {
     readonly text: string;
   }
 
-  type Result = { readonly message?: string } & (
+  interface RenderPlan {
+    readonly version: 1;
+    readonly theme: 'midnight' | 'paper';
+    readonly pages: readonly {layout: 'flow' | 'cover' | 'columns'; widgets?: readonly ('cards' | 'bars')[]}[];
+  }
+  type Result = { readonly snapshot: string; readonly slides: readonly number[]; readonly render?: RenderPlan } | { readonly message?: string } & (
     | { readonly snapshot?: string; readonly edits?: never }
     | { readonly snapshot: string; readonly edits: readonly Edit[] }
   );
@@ -122,4 +154,50 @@ declare namespace MarkDocX {
     /** Null without document.selection or when no selection is available. */
     readonly selection: Range | null;
   }
+}
+
+/** Available only in dedicated blocks plugins. No document or write capabilities. */
+declare namespace markdown {
+  interface BlockInput { readonly name: string; readonly content: string; readonly bindings?: {
+    readonly cells: Readonly<Record<string, { readonly value: string; readonly formula: string }>>
+    readonly tables: Readonly<Record<string, { readonly rows: readonly (readonly string[])[]; readonly formulas: Readonly<Record<string,string>> }>>
+    readonly vars: Readonly<Record<string,string>>
+  } }
+  interface Callout { type: 'callout'; tone: 'info' | 'warning' | 'danger'; title: string; text: string }
+  interface MultiChartSpec {
+    version: 2
+    type: 'dual' | 'combo' | 'grouped' | 'lines' | 'percent'
+    theme?: 'ocean' | 'sun' | 'forest'
+    title: string
+    source: string
+    table: {readonly rows: readonly (readonly string[])[]}
+    x: string
+    series: readonly [string,string]
+  }
+  interface ChartSpec {
+    version?: 1
+    type: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'scatter'
+    title: string
+    points?: readonly (Datum & {x?: number})[]
+    source?: string
+    table?: { readonly rows: readonly (readonly string[])[] }
+    x?: string
+    y?: string
+  }
+  interface Datum {source?: string; label: string; value: number | string}
+  interface Component {readonly kind: 'row' | 'stack' | 'title' | 'text' | 'metric' | 'chart' | 'bars' | 'columns'}
+  const ui: {
+    stack(...children: Component[]): Component
+    row(...children: Component[]): Component
+    title(label: string): Component
+    text(label: string): Component
+    metric(label: string, value: number | string, source?: string): Component
+    chart(spec: ChartSpec | MultiChartSpec): Component
+    bars(title: string, points: readonly Datum[]): Component
+    columns(title: string, points: readonly Datum[]): Component
+  }
+  function registerBlock<T>(name: string, hooks: {
+    parse(input: BlockInput): T
+    render(value: T): Callout | Component
+  }): void
 }

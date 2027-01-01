@@ -281,7 +281,7 @@ fn (mut window DesktopWindow) save_plugin_draft(save_as bool) {
 	window.plugin_studio.saved_text = studio.text
 	window.clear_plugin_trial()
 	window.queue_plugin_language(false)
-	window.local_plugins = desktop_plugin_files()
+	window.reload_block_plugins()
 	window.install_menus()
 	ui.refresh()
 }
@@ -419,7 +419,7 @@ fn run_plugin_studio_trial(job DesktopScriptResult, script string, typescript bo
 		post_desktop_script(DesktopScriptResult{ ...job, trace:trace, outcome:DesktopPluginOutcome{...outcome,message:''} })
 		return
 	}
-	post_desktop_script(DesktopScriptResult{ ...job, logs: logs, outcome: outcome })
+	post_plugin_result(DesktopScriptResult{ ...job, logs: logs, outcome: outcome })
 }
 
 fn (mut window DesktopWindow) finish_plugin_studio_run(result DesktopScriptResult) {
@@ -437,6 +437,18 @@ fn (mut window DesktopWindow) finish_plugin_studio_run(result DesktopScriptResul
 	}
 	lines << window.plugin_studio.log_lines
 	window.plugin_studio.log_lines = lines[..math.min(lines.len, 100)].clone()
+	if result.error == '' && result.outcome.slides.len > 0 {
+		active := window.current()
+		if result.origin != '' && (active.id != result.origin || active.path != result.path || active.source != result.before) {
+			window.plugin_studio.error = tr(.studio_conflict)
+			return
+		}
+		mut views := active.block_views.clone()
+		if result.origin == '' { views.clear() }
+		show_presentation(result.before, views, result.outcome.slides, result.outcome.render, result.slide_images, window.preferences.chinese()) or {
+			window.plugin_studio.error = err.msg()
+		}
+	}
 	if result.error != '' {
 		window.plugin_studio.panel_hidden = false
 		window.plugin_studio.pane = ''

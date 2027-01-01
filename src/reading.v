@@ -15,6 +15,8 @@ pub:
 
 pub struct Reading {
 pub mut:
+	speaker_notes map[int]string @[skip]
+	component_keys map[int]string @[skip]
 	blocks  []ReadingBlock
 	missing int
 	fields  []ReadingField
@@ -67,6 +69,8 @@ pub fn (field ReadingField) locate(start int, end int) ?SourceSpan {
 }
 
 struct ReadingBuilder {
+	presentation bool
+	views map[string]BlockView
 	src string
 mut:
 	out     Reading
@@ -170,6 +174,13 @@ fn (mut b ReadingBuilder) raw(content string, span SourceSpan, kind string) ! {
 		if raw[i..].starts_with('<!--') {
 			stop := raw.index_after('-->', i + 4) or { return error('未闭合的 HTML 注释') }
 			tag := raw[i..stop + 3]
+			if b.presentation && !b.toc && b.opaque == '' && tag.starts_with('<!-- speaker:') && b.out.blocks.len > 0 {
+				at := b.out.blocks.len - 1
+				note := tag['<!-- speaker:'.len..tag.len-3].trim_space()
+				if note != '' {
+					b.out.speaker_notes[at] = (b.out.speaker_notes[at] + '\n' + note).trim_space()
+				}
+			}
 			if tag.starts_with('<!-- vmd-d1:toc:') {
 				if b.toc { return error('目录标记重复') }
 				b.toc = true
@@ -240,6 +251,9 @@ fn (mut b ReadingBuilder) walk(nodes []BlockNode, context string) ! {
 		}
 		if b.toc || b.opaque != '' { continue }
 		match n {
+			HorizontalRuleNode {
+				if b.presentation { b.out.blocks << ReadingBlock{ kind:'hr' } }
+			}
 			HeadingNode {
 				kind := 'h${n.level}'
 				b.inlines(n.children, kind)!
@@ -251,6 +265,19 @@ fn (mut b ReadingBuilder) walk(nodes []BlockNode, context string) ! {
 			}
 			BlockquoteNode, AdmonitionNode { b.walk(n.children, 'blockquote')! }
 			CodeBlockNode {
+				if b.views.len > 0 {
+					if view := b.views[block_input(n.lang, n.content).key()] {
+						if view.valid() {
+							// Generated text has no linear mapping to the raw fence.
+							if view.typ == 'composition' {
+								b.out.component_keys[b.out.blocks.len] = block_input(n.lang, n.content).key()
+							}
+							b.append(view.summary(), SourceSpan{})
+							b.finish('blockquote', -1, -1)
+							continue
+						}
+					}
+				}
 				b.literal(n.content.trim_string_right('\n'), n.span, false)
 				b.finish('pre', -1, -1)
 			}
@@ -293,6 +320,18 @@ fn reading_table_rows(n TableNode) []TableRowNode {
 }
 
 pub fn reading_projection(source string) !Reading {
+	return reading_with_blocks(source, map[string]BlockView{})
+}
+
+pub fn reading_with_blocks(source string, views map[string]BlockView) !Reading {
+	return project_reading(source,views,false)
+}
+
+pub fn presentation_projection(source string, views map[string]BlockView) !Reading {
+	return project_reading(source,views,true)
+}
+
+fn project_reading(source string, views map[string]BlockView, presentation bool) !Reading {
 	if source.len > 2000000 { return error('文稿过大') }
 	mut start := if source.starts_with('\ufeff') { 3 } else { 0 }
 	if source[start..].starts_with('---\n') || source[start..].starts_with('---\r\n') {
@@ -307,7 +346,7 @@ pub fn reading_projection(source string) !Reading {
 	}
 	body := if start > 0 { '\n'.repeat(start) + source[start..] } else { source }
 	doc := parse_with_limits(body, reading_options, ParseLimits{ max_input_bytes: 2000000, max_nodes: 120000, max_nesting_depth: 96 })!
-	mut b := ReadingBuilder{ src: body }
+	mut b := ReadingBuilder{ src: body, views: views, presentation: presentation }
 	b.walk(doc.children, 'p')!
 	if b.toc || b.opaque != '' { return error('请先补全文稿中的目录或 HTML 标记') }
 	if b.out.blocks.len == 0 || b.out.blocks.len > 3000 {

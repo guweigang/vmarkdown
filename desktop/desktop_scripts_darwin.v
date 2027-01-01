@@ -60,6 +60,7 @@ struct DesktopScriptResponse {
 }
 
 struct DesktopScriptResult {
+	slide_images SlideImages
 	batch []MacroBatchItem
 	debug_source string
 	debug_tab int
@@ -153,6 +154,9 @@ fn install_desktop_plugin_code(code string, extension string) ! {
 	}
 	check_macro_shortcuts(manifest, installed)!
 	check_formula_conflict(manifest, installed)!
+	if manifest.blocks.len > 0 && installed.any(it.manifest.blocks == manifest.blocks) {
+		return error(tr(.plugin_install_conflict))
+	}
 	mut file := os.open_file(destination, 'wx', 0o600)!
 	defer { file.close() }
 	file.write_string(code) or {
@@ -188,6 +192,7 @@ fn (window &DesktopWindow) plugin_menu_items() []ui.MenuItem {
 		enabled: !window.script_busy
 	}]
 	for plugin in window.local_plugins {
+		if plugin.manifest.blocks.len > 0 { continue }
 		mut commands := []ui.MenuItem{cap: plugin.manifest.commands.len}
 		for command in plugin.manifest.commands {
 			commands << ui.MenuItem{
@@ -246,7 +251,7 @@ fn (mut window DesktopWindow) handle_desktop_script_action(action string) bool {
 					ui.refresh()
 					return true
 				}
-				window.local_plugins = desktop_plugin_files()
+				window.reload_block_plugins()
 				app.set_status(.plugin_installed, os.file_name(path))
 				window.install_menus()
 				ui.refresh()
@@ -297,6 +302,13 @@ fn (mut window DesktopWindow) begin_desktop_plugin(plugin InstalledDesktopPlugin
 		return
 	}
 	app.capture_view()
+	if 'document.presentation' in command.reads {
+		app.prepare_block_output(window.preferences.chinese()) or {
+			app.set_status(.desktop_script_failed, err.msg())
+			ui.refresh()
+			return
+		}
+	}
 	selection := desktop_plugin_selection(app)
 	app.plugin_failure = none
 	before := app.source
@@ -389,6 +401,12 @@ fn (mut window DesktopWindow) finish_desktop_script(result DesktopScriptResult) 
 			active.set_status(.desktop_script_failed, tr(.plugin_document_changed))
 			return
 		}
+		if result.outcome.slides.len > 0 {
+			show_presentation(active.source, active.block_views, result.outcome.slides, result.outcome.render, result.slide_images, window.preferences.chinese()) or {
+				active.set_status(.desktop_script_failed, err.msg())
+			}
+			return
+		}
 		if result.outcome.edits.len > 0 || result.outcome.reviews.len > 0 {
 			window.apply_plugin_outcome(mut active,result.outcome) or {
 				active.set_status(.desktop_script_failed, err.msg())
@@ -437,7 +455,7 @@ fn desktop_plugin_job(plugin InstalledDesktopPlugin, command DesktopPluginComman
 		post_desktop_script(DesktopScriptResult{ ...result, error: err.msg() })
 		return
 	}
-	post_desktop_script(DesktopScriptResult{ ...result, outcome: outcome })
+	post_plugin_result(DesktopScriptResult{ ...result, outcome: outcome })
 }
 
 // Use exactly the bytes that defined the form when running the command.
@@ -526,6 +544,10 @@ fn import_web_article(url string) !WebArticle {
 
 fn desktop_script_reply(kind string, request DesktopScriptRequest) !DesktopScriptResponse {
 	helper := os.join_path(os.dir(os.executable()), 'markdocx-script')
+	return desktop_script_reply_at(helper, kind, request)
+}
+
+fn desktop_script_reply_at(helper string, kind string, request DesktopScriptRequest) !DesktopScriptResponse {
 	if !os.is_file(helper) {
 		return error('The vjsx helper is missing from the application bundle.')
 	}

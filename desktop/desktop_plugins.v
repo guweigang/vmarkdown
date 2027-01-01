@@ -21,7 +21,7 @@ struct DesktopPluginPatch {
 }
 
 const desktop_plugin_manifest_prefix = '// markdocx-plugin:'
-const desktop_plugin_read_capabilities = ['document.text', 'document.selection', 'markdown.ast']
+const desktop_plugin_read_capabilities = ['document.presentation', 'document.text', 'document.selection', 'markdown.ast', 'document.objects']
 const desktop_plugin_write_capabilities = ['document.edit', 'review.write']
 
 struct InstalledDesktopPlugin {
@@ -35,6 +35,8 @@ struct DesktopPluginManifest {
 	name        string                 @[required]
 	commands    []DesktopPluginCommand
 	functions   []DesktopFormulaDeclaration
+	blocks []string
+	bindings bool
 }
 
 struct DesktopPluginCommand {
@@ -45,6 +47,7 @@ struct DesktopPluginCommand {
 	reads   []string
 	writes  []string
 	queries map[string]DesktopPluginQuery
+ object_kinds []string @[json: 'objectKinds'; omitempty]
 }
 
 struct DesktopPluginRange {
@@ -79,6 +82,8 @@ struct DesktopPluginNode {
 }
 
 struct DesktopPluginOutcome {
+	render RenderPlan @[omitempty]
+	slides []int @[omitempty]
 	reviews []MacroReview
 	snapshot string
 	edits    []DesktopPluginPatch
@@ -104,7 +109,14 @@ fn desktop_plugin_manifest(script string) !DesktopPluginManifest {
 	if !valid_desktop_plugin_id(manifest.id) || manifest.name.trim_space() == '' {
 		return error('A plugin requires a stable ID and a name.')
 	}
-	if manifest.functions.len > 0 {
+	if manifest.bindings && manifest.blocks.len == 0 { return error('Bindings require a dedicated block plugin.') }
+	if manifest.blocks.len > 0 {
+		if manifest.blocks.len != 1 || manifest.functions.len != 0 || manifest.commands.len != 0 {
+			return error('Declare one block in a dedicated plugin.')
+		}
+		mut registry := vmarkdown.BlockRegistry{}
+		registry.register(manifest.blocks[0], manifest.id)!
+	} else if manifest.functions.len > 0 {
 		if manifest.functions.len != 1 || manifest.commands.len != 0 {
 			return error('Declare one table function in a dedicated plugin.')
 		}
@@ -128,8 +140,15 @@ fn desktop_plugin_manifest(script string) !DesktopPluginManifest {
 		if !command.automation && 'review.write' in command.writes {
 			return error('review.write requires macro: true.')
 		}
-		if command.automation && 'markdown.ast' in command.reads {
+		if ('document.objects' in command.reads) != (command.object_kinds.len>0)
+            || (command.object_kinds.len>0 && (command.automation || !valid_object_kinds(command.object_kinds))) {
+            return error('document.objects requires explicit, distinct objectKinds on a run command')
+        }
+        if command.automation && 'markdown.ast' in command.reads {
 			return error('Use document.text for macro collections, or run() for named AST queries.')
+		}
+		if 'document.presentation' in command.reads && (command.automation || command.writes.len > 0 || command.reads.len != 1) {
+			return error('Presentation requires a dedicated read-only command.')
 		}
 		for capability in command.reads {
 			if capability !in desktop_plugin_read_capabilities {
@@ -169,6 +188,10 @@ fn (host MarkdownHost) plugin_snapshot(command DesktopPluginCommand, source stri
 	if command.automation && answers.len != 0 {
 		context['inputs'] = json2.decode[json2.Any](json2.encode(answers))!
 	}
+	if 'document.presentation' in command.reads {
+		reading := vmarkdown.presentation_projection(source, {})!
+		context['presentation'] = json2.decode[json2.Any](json2.encode({'kinds':reading.blocks.map(it.kind)}))!
+	}
 	if 'document.text' in command.reads {
 		context['source'] = json2.Any(source)
 		if command.automation {
@@ -184,7 +207,14 @@ fn (host MarkdownHost) plugin_snapshot(command DesktopPluginCommand, source stri
 			json2.Any(json2.null)
 		}
 	}
-	if 'markdown.ast' in command.reads {
+	if 'document.objects' in command.reads {
+        if !valid_object_kinds(command.object_kinds) { return error('Invalid object grant') }
+        objects:=host.inventory(source,command.object_kinds)!
+        payload:=json2.encode(objects)
+        if payload.len>4*1024*1024 {return error('Object inventory too large. Request fewer kinds.')}
+        context['objects']=json2.decode[json2.Any](payload)!
+    }
+    if 'markdown.ast' in command.reads {
 		result := host.query(source,command.queries,selection,parsed)!
 		context['ast'] = json2.decode[json2.Any](json2.encode(result))!
 	}
@@ -297,6 +327,18 @@ fn desktop_plugin_selection(app &Desktop) ?DesktopPluginSelection {
 
 fn desktop_plugin_outcome(command DesktopPluginCommand, result string, snapshot string) !DesktopPluginOutcome {
 	fields := json2.decode[map[string]json2.Any](result, strict: true)!
+	if 'document.presentation' in command.reads {
+		if fields.keys().any(it !in ['snapshot','slides','render']) { return error('Only slide boundaries are permitted.') }
+		deck := json2.decode[DesktopPluginOutcome](result, strict:true)!
+		if deck.snapshot != snapshot || deck.slides.len == 0 || deck.slides.len > 300 || deck.slides[0] != 0 {
+			return error('Invalid presentation plan')
+		}
+		if raw := fields['render'] { deck.render.validate(raw, deck.slides.len)! }
+		for i, at in deck.slides {
+			if at >= 3000 || (i > 0 && at <= deck.slides[i-1]) { return error('Invalid slide boundary') }
+		}
+		return deck
+	}
 	if fields.keys().any(it !in ['snapshot', 'edits', 'message'] && !(it == 'reviews' && command.automation)) {
 		return error('Unknown plugin result field.')
 	}

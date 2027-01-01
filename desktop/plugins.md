@@ -219,3 +219,76 @@ return {
 - [生成目录.js](../examples/plugins/生成目录.js) 用标题查询生成或更新目录。
 
 所有插件均按 v3 清单发现和运行。已有脚本需更新声明、入口参数和返回值后重新安装。
+
+## 让 Markdown 直接放映（0.7.0 B）
+
+从「插件 → 安装插件」选择 [放映文稿.js](../examples/plugins/放映文稿.js)。打开 [采购评估报告](tests/purchase-report-risk.md)，执行「插件 → 幻灯片 → 放映文稿」。预期依次看到封面、本期报价、合同交付。空格、方向键或屏幕按钮翻页，Home 和 End 跳到首末页，Esc 或 ⌘W 结束放映。长页可以滚动。点左下角页码目录可按标题跳页。选择「仅按分隔线放映」时，标题不会触发翻页，单独一段的水平线才会。Markdown 支持文稿目录内的相对图片，MDocX 支持包内图片。外部地址、失效图片和超限资源会显示提示。
+
+插件只读 document.presentation，从 context.presentation.kinds 获得有序块类型，返回原 snapshot 和 slides 起始下标数组。第一项必须为 0，严格递增，最多 300 页。示例按 h1、h2 和水平线分屏，manual 命令仅按水平线分屏。无需生成中间文件。宿主负责原文样式投影与放映窗口。
+
+## 在采购报告中显示风险提示
+
+安装 [采购风险.js](../examples/plugins/采购风险.js) 后，文稿里的 acme-risk 围栏会自动显示为风险提示。要修改级别、标题和说明，切到源码编辑。将 high 改成 medium 可检查颜色变化。卸载插件后重新打开，原文仍可阅读。Mac 分享时会将提示转成静态文本，浏览器直接上传原始 Markdown 时保留代码块。
+
+一个专用插件声明一个 blocks 名称。markdown.registerBlock 的同步 parse 和 render 只处理命中围栏。单块输入最多 8192 字节，每轮最多 64 个不同输入、合计 128 KiB。标题最多 64 个字符，说明最多 320 个字符和 6 个换行。超过限制回退到代码。详细约束见[设计文档](BLOCK_EXTENSIONS.md)。
+
+## 用 VJSX 生成演示版式（0.7.0 B3）
+
+安装 [图文演示.js](../examples/plugins/图文演示.js) 后打开采购简报，从插件菜单选「图文演示 → 深夜蓝放映」或「白纸放映」。第一张表的第一列是名称，第二列是数值。第二列优先写报价，单位放在列标题。示例不汇总金额，不进行币种换算。数据不满足条件会保留原表。
+
+插件返回的 render 是可选的。以下例子需要与两个分页下标一起返回。宿主根据页内图片和表格生成画面，表格发生变化后重新放映即可刷新。
+
+```js
+const render = {
+  version: 1,
+  theme: 'paper',
+  pages: [
+    {layout: 'cover'},
+    {layout: 'columns', widgets: ['cards', 'bars']}
+  ]
+}
+```
+
+在一个段落后另起一段写 `<!-- speaker: 解释供应商报价差额 -->`。按 N 显示或隐藏演讲者面板。面板中可暂停、继续和重置计时。单屏显示备注会提示确认。若投影使用屏幕镜像，请勿在观众面前确认。原稿含备注，发送源文件前请先检查。详见[设计与验收范围](PRESENTATION_RENDER.md)。
+
+## 组合文稿组件（0.7.0 B4）
+
+安装 [采购看板.js](../examples/plugins/采购看板.js) 后打开[采购报告](tests/purchase-components.md)。插件在专用围栏内解析每行的供应商、报价和交期。可在源码视图修改数据。以下片段演示如何在 render 中按需组合组件。
+
+```js
+const {stack, row, title, text, metric, bars, columns} = markdown.ui
+return stack(
+  title('供应商对比'),
+  row(metric('供应商', '2 家'), metric('最低价', '1200 元')),
+  bars('报价（元）', [{label:'海川', value:1200}, {label:'远山', value:1450}]),
+  columns('交期（天）', [{label:'海川', value:12}, {label:'远山', value:8}]),
+  text('付款前核对交期。')
+)
+```
+
+图表值支持非负十进制数，整数部分最多十位、小数最多四位。组件显示纯文本，标题和数据标签请保持简短。图表只有在宿主解析成功后才替换围栏，窄栏自动纵向排列。密度或尺寸超限时请拆为多个围栏。详情见[组件协议](COMPOSITE_RENDER.md)。
+
+### B5 · 只读数据绑定
+
+参见 [接口说明](COMPONENT_BINDINGS.md) 和 [联动采购示例](../examples/plugins/联动采购.js)。专用块清单添加 `"bindings":true` 后，块可逐行声明 `@var budget`、`@cell quotes.D2` 或 `@table quotes`。每块最多 16 项，标识符以英文字母开头，可包含数字、下划线和短横线，最多 48 字符。地址使用大写列名。变量上限 1024 字节，单表 64 KiB，文稿绑定表共 8192 个单元格，每个插件一批最多 192 KiB。请只引用可信数据，单值优先用 @cell。整表包含表头和全部公式。内置公式在只读副本计算，第三方公式不触发连锁调用。
+
+### B6 · 来源定位
+
+`metric('最低报价', '1200 元', 'quotes.D2')` 的第三个参数和图表点的 `source` 字段为可选来源地址。以当前绑定表名构造地址，排序前保存原行号。例如 `{label: row[0], value: row[3], source: tableName + '.D' + (i + 2)}`。地址必须在当前块声明的整表或单格内。不要把可执行代码、链接或 Markdown 行号当作来源。详见 [交互说明](COMPONENT_INTERACTION.md)。
+
+## 读取宿主文稿对象（0.7.0 C1）
+
+在 run 命令上声明 document.objects 与 objectKinds。两个字段须同时提供。以下示例只申请已声明的图表，不申请全文、选区或写入权限。
+
+```js
+// markdocx-plugin: {"apiVersion":3,"id":"sample.charts","name":"图表来源","commands":[{"id":"sources","name":"列出图表来源","reads":["document.objects"],"objectKinds":["chart"]}]}
+function run(command, {objects}) {
+  const lines = objects.items.map(item =>
+    'L' + item.line + ' · ' + item.table_name + ' → ' + item.series.join(' / '))
+  return {message: lines.join('\n') || '没有内置图表'}
+}
+```
+
+objects.version 为 1。items 按源码顺序返回，line 从 1 开始，start 是原稿 UTF-8 字节偏移。id 只在当前快照中有效。对象类别和可选字段见 plugin-sdk/markdocx.d.ts。cell 只包括数据行，table 从 1 开始。cell 和 formula 的 value 是现存值，formula 是已有表达式，不会在盘点时执行公式。chart 只读 mdx-chart 声明。完整示例见 examples/plugins/文稿对象清单.js。
+
+不允许申请 all、审阅记录或重复种类。超过 4 MiB 的对象投影整体拒绝，不会悄悄截尾。结构对象摘要最多 200 字符。需要原始 AST 或原文时仍须单独声明权限。宏继续使用原集合接口。

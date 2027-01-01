@@ -278,7 +278,7 @@ fn (mut window DesktopWindow) handle_studio_tools(action string) bool {
 			ui.alert(tr(.plugin_run_failed), err.msg())
 			return true
 		}
-		window.local_plugins = desktop_plugin_files()
+		window.reload_block_plugins()
 		window.install_menus()
 	} else {
 		return false
@@ -312,7 +312,8 @@ fn (studio &DesktopPluginStudio) snippets() []StudioExample {
 
 const studio_examples = [
 	StudioExample{'document.selection', 'const text = context.selection?.text ?? "";\nconsole.log(text);\nreturn { message: text };'},
-	StudioExample{'markdown.ast   ·   queries.links', 'const links = context.ast?.queries.links ?? [];\nreturn { message: String(links.length) };'},
+	StudioExample{'document.objects   ·   objectKinds', 'const items = context.objects?.items ?? [];\nreturn { message: items.map(o => o.line + " · " + o.label).join("\\n") };'},
+ StudioExample{'markdown.ast   ·   queries.links', 'const links = context.ast?.queries.links ?? [];\nreturn { message: String(links.length) };'},
 	StudioExample{'document.selection + document.edit', 'const s = context.selection;\nif (!s) return {};\nconst text = s.text.toUpperCase();\nreturn { snapshot: context.snapshot,\n  edits: [{ start: s.start, end: s.end, text }] };'},
 ]
 
