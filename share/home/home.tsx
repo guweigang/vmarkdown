@@ -8,7 +8,7 @@ import {
   DialogDescription,
   DialogClose,
 } from '../web/ui/dialog'
-import { Textarea } from '../web/ui/textarea'
+import { Playground } from './playground'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -21,8 +21,6 @@ import {
   MessageSquareText,
   Sparkles,
   CodeXml,
-  Check,
-  Send,
   Maximize2,
   FileArchive,
   FileOutput,
@@ -36,7 +34,7 @@ import {
 declare const REPORT: string, IMAGES: Record<string, string>
 const repo = 'https://github.com/guweigang/vmarkdown',
   share = 'https://share.markdocx.app/'
-const version = '0.7.0'
+const version = '0.8.0'
 const release = repo + '/releases/tag/v' + version
 const assets = repo + '/releases/download/v' + version + '/'
 const get = (key: string) => {
@@ -99,13 +97,19 @@ function App() {
   )
   const [menu, setMenu] = useState(false),
     [tab, select] = useState(0),
-    [modal, open] = useState('')
-  const [target, choose] = useState(0)
-  const fresh = () => ({ draft: '', done: false, replies: [] as string[] })
-  const [threads, set] = useState([fresh(), fresh()])
-  const cur = threads[target],
-    patch = (p: Partial<typeof cur>) =>
-      set((old) => old.map((v, i) => (i === target ? { ...v, ...p } : v)))
+    [modal, open] = useState(''),
+    [playing, enter] = useState(location.hash === '#playground')
+  React.useEffect(() => {
+    const sync = () => {
+      open('')
+      enter(location.hash === '#playground')
+    }
+    window.addEventListener('hashchange', sync)
+    return () => window.removeEventListener('hashchange', sync)
+  }, [])
+  const play = () => {
+    location.hash = 'playground'
+  }
   const t = (a: string, b: string) => (en ? b : a)
   const mode = dark ? 'dark' : 'light',
     pic = (name: string) => IMAGES[name + '-' + mode]
@@ -160,7 +164,6 @@ function App() {
   const nav = [
     ['tour', t('产品功能', 'Features')],
     ['formats', t('文档格式', 'Formats')],
-    ['dev', t('开发者', 'Developers')],
   ]
   const demo = t('体验在线文档', 'Try a document'),
     download = t('下载 Mac 版', 'Download for Mac')
@@ -172,12 +175,17 @@ function App() {
   }
   const actions = (
     <div className="actions">
-      <Button onClick={() => open('demo')}>
+      <Button onClick={play}>
         {demo}
         <ArrowRight />
       </Button>
       <Button variant="outline" asChild>
-        <a href={release} onClick={showDownloads} target="_blank" rel="noreferrer">
+        <a
+          href={release}
+          onClick={showDownloads}
+          target="_blank"
+          rel="noreferrer"
+        >
           {download}
           <ArrowUpRight />
         </a>
@@ -224,32 +232,23 @@ function App() {
       <Maximize2 />
     </button>
   )
-  const quotes = ['1,200', t('30 日内', '30 days')]
-  const mark = (s: string) => {
-    const i = quotes.findIndex((q) => s.includes(q))
-    if (i < 0) return s
-    const [a, b] = s.split(quotes[i])
+  if (playing)
     return (
-      <>
-        {a}
-        <button
-          className="quote"
-          aria-pressed={target === i}
-          onClick={() => {
-            choose(i)
-            document
-              .querySelector('.discussion')
-              ?.scrollIntoView({ block: 'nearest' })
-          }}
-        >
-          {quotes[i]}
-        </button>
-        {b}
-      </>
+      <Playground
+        report={en ? english : REPORT}
+        t={t}
+        logo={IMAGES.logo}
+        dark={dark}
+        onTheme={() => {
+          theme(!dark)
+          put('theme', dark ? 'light' : 'dark')
+        }}
+        onExit={() => {
+          history.replaceState(null, '', location.pathname + location.search)
+          enter(false)
+        }}
+      />
     )
-  }
-  const lines = (en ? english : REPORT).split('\n').filter(Boolean),
-    rows = lines.filter((x) => x.startsWith('|'))
   return (
     <>
       <header
@@ -268,6 +267,9 @@ function App() {
                 {label}
               </a>
             ))}
+            <a href={repo} target="_blank" rel="noopener noreferrer">
+              GitHub ↗
+            </a>
             <a href={share}>{t('登录', 'Sign in')} ↗</a>
           </nav>
           <div className="tools">
@@ -294,7 +296,9 @@ function App() {
             </Button>
             <a href={share}>{t('登录', 'Sign in')}</a>
             <Button asChild>
-              <a href={release} onClick={showDownloads}>{t('下载', 'Download')}</a>
+              <a href={release} onClick={showDownloads}>
+                {t('下载', 'Download')}
+              </a>
             </Button>
             <Button
               className="hamb"
@@ -354,7 +358,7 @@ function App() {
             <div>
               <h3>{items[tab][2]}</h3>
               <p>{items[tab][3]}</p>
-              <Button variant="link" onClick={() => open('demo')}>
+              <Button variant="link" onClick={play}>
                 {demo}
                 <ArrowRight />
               </Button>
@@ -405,7 +409,13 @@ function App() {
           <h2>{t('从第一段开始。', 'Start with a paragraph.')}</h2>
           {actions}
           <div>
-            © MarkDocX <a href={repo}>{t('开发者', 'Developers')} · GitHub ↗</a>
+            <a
+              href="https://www.bullsoft.org/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              © {t('布尔软件', 'Bullsoft')}
+            </a>
             <a href={share}>{t('分享管理', 'Manage shares')} ↗</a>
           </div>
         </footer>
@@ -413,7 +423,7 @@ function App() {
       <Dialog open={!!modal} onOpenChange={(v) => !v && open('')}>
         <DialogContent
           showCloseButton={false}
-          className={modal === 'download' ? 'downloads' : modal === 'demo' ? 'demo' : 'lightbox'}
+          className={modal === 'download' ? 'downloads' : 'lightbox'}
         >
           <DialogClose className="dismiss" aria-label={t('关闭', 'Close')}>
             <X />
@@ -421,122 +431,51 @@ function App() {
           {modal === 'download' ? (
             <>
               <DialogTitle>MarkDocX {version}</DialogTitle>
-              <p>{t('本版新增数据联动图表和文稿演示。AI 修改建议可逐项预览，也能分享给审阅人，由作者决定是否采纳。', 'Build charts linked to document data and present your document as slides. Preview AI edits individually and collect reviewer feedback before making the final decision.')}</p>
+              <p>
+                {t(
+                  '用模板从 Excel、CSV 或 JSON 生成文稿。保留本机连接，下次刷新时先核对差异，再更新正文、表格和图表。',
+                  'Generate documents from Excel, CSV or JSON with reusable templates. Keep a local connection to preview changes before updating text, tables and charts.',
+                )}
+              </p>
               <DialogDescription>
-                {t('适用于 macOS 15 或更高版本。请在「关于本机」中查看芯片类型。', 'Requires macOS 15 or later. Check your chip in About This Mac.')}
+                {t(
+                  '适用于 macOS 15 或更高版本。请在「关于本机」中查看芯片类型。',
+                  'Requires macOS 15 or later. Check your chip in About This Mac.',
+                )}
               </DialogDescription>
               <Button asChild>
-                <a href={assets + 'MarkDocX-' + version + '-macos-arm64-adhoc.dmg'}>Apple Silicon · DMG</a>
+                <a
+                  href={
+                    assets + 'MarkDocX-' + version + '-macos-arm64-adhoc.dmg'
+                  }
+                >
+                  Apple Silicon · DMG
+                </a>
               </Button>
               <Button asChild variant="outline">
                 <a href={assets + 'MarkDocX-macos-x64.zip'}>Intel Mac · ZIP</a>
               </Button>
-              <p>{t('本版使用 ad hoc 签名，未经 Apple 公证。安装前请备份文稿。', 'Ad hoc signed, without Apple notarization. Back up your documents before installing.')}</p>
+              <p>
+                {t(
+                  '本版使用 ad hoc 签名，未经 Apple 公证。安装前请备份文稿。',
+                  'Ad hoc signed, without Apple notarization. Back up your documents before installing.',
+                )}
+              </p>
               <div className="release-links">
-                <a href={release}>{t('发布说明与其他下载', 'Notes and all downloads')}</a>
+                <a href={release}>
+                  {t('发布说明与其他下载', 'Notes and all downloads')}
+                </a>
                 <a href={assets + 'SHA256SUMS'}>DMG SHA256</a>
               </div>
             </>
           ) : (
-          <>
-          <DialogTitle className="sr-only">
-            {modal === 'demo' ? demo : 'MarkDocX'}
-          </DialogTitle>
-          <DialogDescription
-            className={modal === 'demo' ? 'notice' : 'sr-only'}
-          >
-            {t(
-              '本地演示 · 点高亮原文查看讨论，刷新后清空。',
-              'Local demo · Select a highlight to review. Reload to reset.',
-            )}
-          </DialogDescription>
-          {modal === 'demo' ? (
-            <div className="sample">
-              <article>
-                {lines.map((l, i) =>
-                  l.startsWith('|') ? (
-                    l === rows[0] ? (
-                      <table key={i}>
-                        <tbody>
-                          {rows
-                            .filter((_, j) => j !== 1)
-                            .map((row, j) => (
-                              <tr key={j}>
-                                {row
-                                  .split('|')
-                                  .slice(1, -1)
-                                  .map((v, k) => (
-                                    <td key={k}>{mark(v.trim())}</td>
-                                  ))}
-                              </tr>
-                            ))}
-                        </tbody>
-                      </table>
-                    ) : null
-                  ) : l.startsWith('#') ? (
-                    <h3 key={i}>{l.replace(/^#+ /, '')}</h3>
-                  ) : (
-                    <p key={i}>{mark(l.replace(/^> /, ''))}</p>
-                  ),
-                )}
-              </article>
-              <div className="discussion">
-                <b>
-                  {t('审阅', 'Review')} · {quotes[target]}
-                </b>
-                <p>
-                  {target
-                    ? t(
-                        '付款期从收到发票开始算吗？',
-                        'Does the payment period start when the invoice arrives?',
-                      )
-                    : t(
-                        '请核对纸箱含税金额。',
-                        'Please verify the carton subtotal.',
-                      )}
-                </p>
-                {cur.replies.map((s, i) => (
-                  <p key={i}>
-                    {t('我', 'You')} · {s}
-                  </p>
-                ))}
-                {!cur.done && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      if (cur.draft.trim())
-                        patch({
-                          draft: '',
-                          replies: [...cur.replies, cur.draft.trim()],
-                        })
-                    }}
-                  >
-                    <Textarea
-                      value={cur.draft}
-                      onChange={(e) => patch({ draft: e.target.value })}
-                      placeholder={t('输入回复…', 'Reply…')}
-                    />
-                    <Button disabled={!cur.draft.trim()}>
-                      <Send />
-                      {t('回复', 'Reply')}
-                    </Button>
-                  </form>
-                )}
-                <Button
-                  variant="outline"
-                  onClick={() => patch({ done: !cur.done })}
-                >
-                  <Check />
-                  {cur.done
-                    ? t('重新打开', 'Reopen')
-                    : t('解决讨论', 'Resolve')}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            modal && <img src={pic(modal)} alt="MarkDocX" />
-          )}
-          </>
+            <>
+              <DialogTitle className="sr-only">MarkDocX</DialogTitle>
+              <DialogDescription className="sr-only">
+                {t('产品截图', 'Product screenshot')}
+              </DialogDescription>
+              {modal && <img src={pic(modal)} alt="MarkDocX" />}
+            </>
           )}
         </DialogContent>
       </Dialog>

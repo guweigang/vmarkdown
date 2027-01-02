@@ -17,9 +17,8 @@ try {
         await p.locator('.hero .actions button').click()
         await p.waitForTimeout(350)
         await p.screenshot({ path: out.pathname + 'review.png' })
-        await p.keyboard.press('Escape')
+        await p.locator('.home-link').click()
         await p.waitForTimeout(250)
-
       }
       if (en) await p.getByText('EN', { exact: true }).click()
       for (const dark of [false, true]) {
@@ -47,17 +46,24 @@ try {
         const panel = p.locator('.downloads')
         await panel.waitFor()
         assert.equal(await panel.locator('a').count(), 4)
-        const links = await panel.locator('a').evaluateAll(items => items.map(a => a.href))
-        assert.deepEqual(links.map(href => href.split('/').pop()), ['MarkDocX-0.6.0-macos-arm64-adhoc.dmg','MarkDocX-macos-x64.zip','v0.6.0','SHA256SUMS'])
-        assert(await panel.evaluate(el => el.scrollWidth <= el.clientWidth))
+        const links = await panel
+          .locator('a')
+          .evaluateAll((items) => items.map((a) => a.href))
+        const repo = 'https://github.com/guweigang/vmarkdown/releases'
+        const assets = repo + '/download/v0.8.0/'
+        assert.deepEqual(links, [
+          assets + 'MarkDocX-0.8.0-macos-arm64-adhoc.dmg',
+          assets + 'MarkDocX-macos-x64.zip',
+          repo + '/tag/v0.8.0',
+          assets + 'SHA256SUMS',
+        ])
+        assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth))
         await p.keyboard.press('Escape')
-        await panel.waitFor({state:'hidden'})
+        await panel.waitFor({ state: 'hidden' })
         if (width === 1440 && !en)
-          await p
-            .locator('.stage')
-            .screenshot({
-              path: out.pathname + (dark ? 'devices-dark' : 'devices') + '.png',
-            })
+          await p.locator('.stage').screenshot({
+            path: out.pathname + (dark ? 'devices-dark' : 'devices') + '.png',
+          })
         await p.evaluate(() => window.scrollTo(0, 0))
         await p.screenshot({
           path:
@@ -93,18 +99,68 @@ try {
     await p.locator('.hero .actions button').click()
     await p.waitForTimeout(300)
     await p.screenshot({ path: out.pathname + width + '-demo.png' })
-    await p.locator('textarea').fill('Test')
-    await p.locator('form button').click()
-    await p.getByText('You · Test').waitFor()
-    await p.getByText('Resolve', { exact: true }).click()
-    await p.getByText('Reopen', { exact: true }).click()
-    await p.locator('.quote').last().click()
-    assert.equal(await p.getByText('You · Test').count(), 0)
-    await p.locator('textarea').fill('Draft')
-    await p.locator('.quote').first().click()
-    await p.locator('.quote').last().click()
-    assert.equal(await p.locator('textarea').inputValue(), 'Draft')
-    await p.keyboard.press('Escape')
+    const play = p.locator('.play')
+    const value = () => play.locator('[data-total]').innerText()
+    const qty = play.locator('tbody input').nth(1)
+    const chart = play.locator('[data-chart]')
+    await chart.locator('svg').first().waitFor()
+    assert.equal(await value(), '1,300')
+    await qty.fill('bad')
+    assert.equal(await value(), '—')
+    await play.getByRole('alert').waitFor()
+    await qty.fill('12')
+    assert.match(await play.locator('.computed').innerText(), /1,540/)
+    assert.equal(await value(), '1,540')
+    assert.match(await chart.innerText(), /1440/)
+    await play.getByLabel('Chart type').selectOption('donut')
+    await play.getByLabel('Undo', { exact: true }).click()
+    assert.equal(await play.getByLabel('Chart type').inputValue(), 'column')
+    await play.getByLabel('Redo', { exact: true }).click()
+    await play.locator('.add').click()
+    assert.equal(await play.locator('tbody tr').count(), 3)
+    await play.locator('tbody tr').last().locator('input').last().fill('1.25')
+    assert.equal(await value(), '1,541.25')
+    await chart.locator('button').last().click()
+    assert(
+      await play
+        .locator('[data-field]')
+        .last()
+        .evaluate((el) => el.getBoundingClientRect().top > 0),
+    )
+    await play.getByLabel('Delete row 3').click()
+    if (width <= 800) await play.locator('.reviewtoggle').click()
+    const change = play.locator('.change').filter({ hasText: '1,440' })
+    await change.getByText('Reject', { exact: true }).click()
+    assert.equal(await value(), '1,300')
+    await play
+      .locator('.change')
+      .first()
+      .getByText('Accept', { exact: true })
+      .click()
+    await play.getByLabel('Comments', { exact: true }).click()
+    await play.locator('form textarea').fill('Test')
+    await play.locator('form button').click()
+    await play.getByText('You · Test').waitFor()
+    await play.getByText('Resolve', { exact: true }).click()
+    await play.getByText('Reopen', { exact: true }).click()
+    await play.getByLabel('Reset', { exact: true }).click()
+    await play.getByText('Restore sample', { exact: true }).click()
+    assert.equal(await play.getByLabel('Chart type').inputValue(), 'column')
+    assert(await play.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    await play.getByLabel('Home', { exact: true }).click()
+    await p.goto(
+      (process.env.HOME_TEST_URL || new URL('index.html', out).href) +
+        '#playground',
+    )
+    await play.locator('.title').fill('Temporary title')
+    await play.getByLabel('Home', { exact: true }).click()
+    await p.locator('.hero .actions button').click()
+    assert.equal(await play.locator('.title').inputValue(), 'Temporary title')
+    await p.reload()
+    assert.equal(
+      await play.locator('.title').inputValue(),
+      'Packaging supplies report',
+    )
     console.log(width, 'PASS')
     await p.close()
   }
