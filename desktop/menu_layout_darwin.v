@@ -10,7 +10,8 @@ fn (window &DesktopWindow) inspector_items() []ui.MenuItem {
 	shown := has && app.sidebar_visible
 	return [
 		ui.MenuItem{ id: 'inspector:show', title: if zh { '格式' } else { 'Format' }, shortcut: inspector_shortcut, checked: shown && app.sidebar_tab == .properties && !app.inspect_document, enabled: has },
-		ui.MenuItem{ id: 'inspector:document', title: if zh { '文稿' } else { 'Document' }, checked: shown && app.sidebar_tab == .properties && app.inspect_document, enabled: has },
+		ui.MenuItem{ id: 'inspector:document', title: if zh { '文稿' } else { 'Document' }, checked: shown && app.sidebar_tab == .properties && app.inspect_document && app.inspect_paper_page!=2, enabled: has },
+		ui.MenuItem{ id: 'inspector:data', title: if zh {'文稿数据'}else{'Document Data'}, checked: shown && app.sidebar_tab==.properties && app.inspect_document && app.inspect_paper_page==2, enabled:has },
 		ui.MenuItem{ id: 'style:show', title: pane_title(zh), shortcut: styles_shortcut, checked: shown && app.sidebar_tab == .styles, enabled: has },
 		ui.MenuItem{ separator: true },
 		ui.MenuItem{ id: 'review:show', title: tr(.review_title), checked: shown && app.sidebar_tab == .review, enabled: has },

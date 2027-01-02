@@ -49,7 +49,7 @@ static const char *mdx_native_save(const char *name,const char *data,int carried
     NSAppleEventDescriptor *list=[event paramDescriptorForKeyword:keyDirectObject];
     for(NSInteger i=1;i<=list.numberOfItems;i++){
         NSURL *url=[list descriptorAtIndex:i].fileURLValue;
-        if(!url.isFileURL || ![url.pathExtension.lowercaseString isEqual:@"mdocx"])continue;
+        if(!url.isFileURL || ![@[@"md",@"mdx",@"mdocx",@"markdown",@"mdown",@"mkd"] containsObject:url.pathExtension.lowercaseString])continue;
         dispatch_async(dispatch_get_main_queue(), ^{self.deliver(url.path.UTF8String);});
     }
 }
@@ -96,4 +96,23 @@ static const char *mdx_export_choice(const char *name,const char *info,bool pend
  p.nameFieldStringValue=[[@(name) stringByAppendingString:zh?@"-副本":@"-copy"] stringByAppendingPathExtension:format.indexOfSelectedItem==2?@"zip":@"md"];
  if(p.runModal!=NSModalResponseOK)return NULL;
  return mdx_export_result(p.URL.path,format,changes,pending);
+}
+
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+static void mdx_default_editor(bool mdx, bool zh) {
+    NSString *ext = mdx ? @"mdx" : @"md";
+    UTType *type = [UTType typeWithFilenameExtension:ext];
+    if (!type || type.dynamic || ![type conformsToType:UTTypePlainText] || [type isEqual:UTTypePlainText]) {
+        NSAlert *warning = [[[NSAlert alloc] init] autorelease];
+        warning.messageText = zh ? @"请先将 MarkDocX 安装到应用程序，并检查文件类型。" : @"Install MarkDocX in Applications and check the file type.";
+        [warning runModal];
+        return;
+    }
+    [NSWorkspace.sharedWorkspace setDefaultApplicationAtURL:NSBundle.mainBundle.bundleURL toOpenContentType:type completionHandler:^(NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSAlert *notice = [[[NSAlert alloc] init] autorelease];
+            notice.messageText = error ? error.localizedDescription : [NSString stringWithFormat:(zh ? @".%@ 将默认使用 MarkDocX 打开" : @"Open .%@ files with MarkDocX by default"), ext];
+            [notice runModal];
+        });
+    }];
 }

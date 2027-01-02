@@ -348,7 +348,7 @@ fn (app &Desktop) property_sidebar(width f64, height f64, theme ui.ComponentThem
 
 fn (mut window DesktopWindow) inspect_action(action string) ! {
 	mut app := window.current()
-	if studio_is_key() || window.about_open || window.settings_open || app.id == '' || visual_has_marked_text() || app.visual.pending_lines > 0 {
+	if studio_is_key() || window.about_open || window.settings_open || (app.id == '' && action!='design:library') || visual_has_marked_text() || app.visual.pending_lines > 0 {
 		return
 	}
 	if action == 'spacing' {
@@ -358,9 +358,18 @@ fn (mut window DesktopWindow) inspect_action(action string) ! {
 		}
 		return
 	}
-	if action in ['show','document','back'] {
-		doc:=action=='document'
-		same:=app.inspect_document==doc
+	if action.starts_with('design:') {window.design_action(action.all_after('design:'))! return}
+	if action.starts_with('refresh:') {window.refresh_action(action.all_after('refresh:'))! return}
+ if action.starts_with('form:') {window.form_action(action.all_after('form:'))! return}
+	if action.starts_with('data:') {
+		app.update_data(action.all_after('data:'))!
+		return
+	}
+	if action in ['show','document','data','back'] {
+		doc:=action in ['document','data']
+		same:=app.inspect_document==doc && (!doc || (action=='data')==(app.inspect_paper_page==2))
+		if action=='data' {app.inspect_paper_page=2}
+		if action=='document' && app.inspect_paper_page==2 {app.inspect_paper_page=0}
 		app.inspect_document=doc
 		if doc && app.paper_options=='' {
 			raw:=C.vmd_main_paper(app.sheet_key().str, c'', 0, false)

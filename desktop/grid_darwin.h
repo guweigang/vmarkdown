@@ -174,7 +174,7 @@ static const char *vmd_grid_file(void) {
 
 #import "office_xml_darwin.h"
 
-static const char *vmd_grid_xlsx(const char *file) {
+static const char *vmd_read_sheet(const char *file, BOOL forFill) {
     NSString *path=@(file);
     NSXMLDocument *book=vmd_office_xml(path,@"xl/workbook.xml");
     NSXMLElement *sheet=[[book nodesForXPath:@"//*[local-name()='sheet']" error:NULL] firstObject];
@@ -200,9 +200,10 @@ static const char *vmd_grid_xlsx(const char *file) {
         NSString *v=[[cell elementsForName:@"v"] firstObject].stringValue;
         if ([type isEqual:@"inlineStr"]) v=[[cell elementsForName:@"is"] firstObject].stringValue;
         if (!key.length || cells[key] || cells.count>=100000) return NULL;
-        if (!v && [cell elementsForName:@"f"].count) return NULL;
+        if (forFill && [type isEqual:@"e"]) return NULL;
+        if ((!v || (forFill && !v.length)) && [cell elementsForName:@"f"].count) return NULL;
         if ([type isEqual:@"s"]) {
-            if (!v.length || v.integerValue<0 || v.integerValue>=shared.count) return NULL;
+            if (!v.length || (forFill && [v rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location!=NSNotFound) || v.integerValue<0 || v.integerValue>=shared.count) return NULL;
             v=[shared[v.integerValue] stringValue];
         }
         bytes+=[v lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
@@ -210,6 +211,14 @@ static const char *vmd_grid_xlsx(const char *file) {
         cells[key]=v?:@"";
     }
     return cells.count?vmd_grid_json(cells):NULL;
+}
+
+static const char *vmd_grid_xlsx(const char *file) {
+    return vmd_read_sheet(file, NO);
+}
+
+static const char *vmd_fill_xlsx(const char *file) {
+    return vmd_read_sheet(file, YES);
 }
 
 @interface VMDGridReport : NSObject <NSTableViewDataSource, NSTableViewDelegate>

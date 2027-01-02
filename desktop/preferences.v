@@ -143,6 +143,10 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 		imports << window.web_import_menu_items()
 		file << ui.MenuItem{title:if zh {'导入'}else{'Import'},items:imports}
 		file << app.delivery_item('paper:docx', zh)
+        file << ui.MenuItem{title: if zh {'设为默认打开应用'}else{'Set as Default Editor'},items:[
+            ui.MenuItem{id:'default-md', title:'Markdown (.md)…',enabled:true},
+            ui.MenuItem{id:'default-mdx', title:'MDX (.mdx)…',enabled:true},
+        ]}
 		mut review_items := app.link_items(zh)
 		review_items << divider
 		if has_document && native_path(app.path) {
@@ -169,6 +173,8 @@ fn (window &DesktopWindow) document_menus() []ui.Menu {
 		]}
 		file << divider
 		file << app.delivery_item('paper:show', zh)
+		file.insert(8, ui.MenuItem{id:'inspector:form:open',title:if zh {'用当前文稿生成…'}else{'Generate from Current Document…'},enabled:has_document && app.editing_surface() && !app.review.tracking})
+		file.insert(9, ui.MenuItem{id:'inspector:design:library',title:if zh {'个人模板库…'}else{'Personal Templates…'},enabled:true})
 		menus[0] = ui.Menu{title:tr(.file),items:file}
 		for i, menu in menus {
 			if menu.title == tr(.review_title) { menus[i].items.insert(menu.items.len-1,review_display_menu(window.current())) }

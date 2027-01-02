@@ -41,6 +41,10 @@ fn (idx BindingIndex) valid_address(target string) bool {
 // Match by fence key and occurrence, including repeated, identical dashboards.
 fn binding_index(source string, inputs []ui.TextViewCodeBlock, views map[string]vmarkdown.BlockView) !BindingIndex {
 	doc := MarkdownHost{}.structure(source)!
+	return binding_index_from(source,doc,inputs,views)
+}
+
+fn binding_index_from(source string,doc vmarkdown.Document,inputs []ui.TextViewCodeBlock,views map[string]vmarkdown.BlockView) !BindingIndex {
 	mut result := BindingIndex{}
 	mut seen := map[string]int{}
 	mut pending := ''
@@ -177,13 +181,28 @@ fn (idx BindingIndex) changes(source string, index int, updates BindingUpdates) 
 		pos = end + 1
 		if end < source.len && source[end] == 13 { pos++ }
 	}
+	mut changed:=map[string]string{}
 	for key, value in updates.vars {
 		before := idx.variables[key] or { return error('Missing variable') }
 		if value == before.text { continue }
 		if '@var ' + key !in unique || value.len > 1024 || value.contains('--') || value.bytes().any(it < 32) || value != value.trim_space() {
 			return error('无效变量 / Invalid variable')
 		}
-		edits << VisualChange{before.start, before.end, value}
+		changed[key]=value
+	}
+	if changed.len>0 {
+		if source.contains(data_prefix) {
+			d:=MarkdownHost{}.document_data(source)!
+			edits<<d.changes(changed)!
+			next,_:=structure_edits(source,0,edits)!
+			check:=MarkdownHost{}.document_data(next)!
+			check.validate_targets(changed.keys())!
+		} else {
+			for key,value in changed {
+				before:=idx.variables[key]
+				edits<<VisualChange{before.start,before.end,value}
+			}
+		}
 	}
 	return edits
 }

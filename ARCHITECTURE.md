@@ -87,3 +87,15 @@ VMarkdown 负责源码位置、结构和可读字段。VJSX 注册语法和渲�
 原稿以 MDocX 中的正文和 reviews.json 为准。审阅副本按轮次归并。在线分享仅在明确开启时投影可定位建议，省略模型上下文和私有对象规格。服务端核对账号、权限和分享快照，按链接、建议和账号去重。Mac 对照原稿路径、当前版本及待审锚点导入，重复意见不再写盘。不同意见并存，读者没有原稿写权限。作者确认才触发重算和保存。仅有新表态时将增量带入对应的撤销记录，撤销不抹掉后来意见。若待重做的裁决涉及新增意见，清除过期重做路径，要求重新确认。
 
 原生分享和在线审阅分别见 [D2](desktop/AGENT_REVIEW_D2.md) 与 [D3](desktop/AGENT_REVIEW_D3.md)。在线编辑原型仍与生产分享服务隔离。
+
+## 0.8.0 A 阶段
+
+参见 [产品与实现盘点](desktop/PLAN_080.md) 和 [文稿数据与依赖更新契约](desktop/DOCUMENT_DATA.md)。
+
+[参数化模板](desktop/PARAMETER_TEMPLATES.md)与[可视化设计器](desktop/TEMPLATE_DESIGNER.md)共用宿主文稿快照。设计规则作为独立的顶层注释持久化，应用于变量和表格后从生成件移除。个人库保存独立的本地 MDocX，不传递审阅历史和宏。
+
+[外部数据填报](desktop/TEMPLATE_SOURCES.md)将本地 CSV、XLSX 和 JSON 转为单次填报快照。映射结果复用模板预览及新建文稿事务，不保存来源路径。
+
+### 0.8.0 E · 数据自动化
+
+Agent 与 VJSX 共用[交互式数据请求](desktop/DATA_AUTOMATION.md)。宿主持有文件选择权和提交权，操作请求与写入事务分离。

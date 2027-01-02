@@ -111,7 +111,7 @@ fn (app &Desktop) permits_document_action(action string) bool {
 			|| action.starts_with('paper:zoom:')
 	}
 	if action.starts_with('inspector:') {
-		return action in ['inspector:show','inspector:document','inspector:back'] || action.starts_with('inspector:tab:') || action.starts_with('inspector:link:')
+		return action in ['inspector:show','inspector:document','inspector:data','inspector:back'] || action.starts_with('inspector:tab:') || action.starts_with('inspector:link:')
 	}
 	return !action.starts_with('format:') && !action.starts_with('grid:')
 		&& !action.starts_with('structure:') && !action.starts_with('object:')

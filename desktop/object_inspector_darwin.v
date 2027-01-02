@@ -248,7 +248,8 @@ fn (mut p ObjectPanel) image_panel(app &Desktop, img LocalObject) {
 fn (mut p ObjectPanel) paper_panel(app &Desktop) {
 	opts := sheet_layout(app.paper_options, 0).options
 	page := app.inspect_paper_page
-	p.choices('tab:paper', ['文稿', '分节'], ['Document', 'Section'], page)
+	p.choices('tab:paper', ['文稿', '分节', '数据'], ['Document', 'Section', 'Data'], page)
+	if page == 2 { p.data_panel(app) return }
 	if page == 0 {
 		p.heading('纸张大小', 'Paper size')
 		p.choices('panel:paper', ['A4', 'A3', 'A5'], ['A4', 'A3', 'A5'], opts.paper)
@@ -315,7 +316,7 @@ fn (mut window DesktopWindow) object_inspector_action(ctx PropertyContext, actio
 				if key.starts_with('image:') { app.inspect_image_page = n }
 			}
 			'document' {
-				if key.starts_with('paper:') && n < 2 { app.inspect_paper_page = n }
+				if key.starts_with('paper:') { app.inspect_paper_page = n }
 			}
 			else { return }
 		}

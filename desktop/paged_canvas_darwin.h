@@ -191,7 +191,12 @@
     }
     caret=[self hitPage:n point:point]; goal=NAN;
     if (!drag && !(event.modifierFlags&NSEventModifierFlagShift)) anchor=caret;
-    if (!drag && event.clickCount==2 && caret<map->text.length) {
+    if (!drag && event.clickCount==3 && map->text.length) {
+        NSUInteger start=0, end=0;
+        [map->text getLineStart:&start end:NULL contentsEnd:&end
+                      forRange:NSMakeRange(caret,0)];
+        anchor=start; caret=end;
+    } else if (!drag && event.clickCount==2 && caret<map->text.length) {
         NSAttributedString *value=[[[NSAttributedString alloc] initWithString:map->text] autorelease]; NSRange word=[value doubleClickAtIndex:caret];
         anchor=word.location; caret=NSMaxRange(word);
     }

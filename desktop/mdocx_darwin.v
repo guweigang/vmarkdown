@@ -7,6 +7,8 @@ import ui
 
 #include "@VMODROOT/desktop/mdocx.h"
 
+#flag darwin -framework UniformTypeIdentifiers
+fn C.mdx_default_editor(bool,bool)
 fn C.mdx_native_save(&char, &char, int, int, int, bool, bool, &char) &char
 
 struct NativeChoice {

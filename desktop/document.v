@@ -323,6 +323,7 @@ mut:
 	compact_inspector       bool
 	compact_override        bool
 	inspect_document        bool
+	data_inspector          &DataInspector = &DataInspector{}
 	inspect_spacing         bool
 	inspect_grid_page       int
  chart_draft TableChartDraft
