@@ -4,6 +4,55 @@ Changes to MarkDocX and the `vmarkdown` engine are documented here. The project 
 [Semantic Versioning](https://semver.org/); before `1.0.0`, minor releases may
 still refine public APIs with migration notes in this file.
 
+## [0.8.0] - 2027-01-02
+
+- Inspect document variables and trace dependent text, formulas and charts.
+- Design reusable templates with validated fields, conditional paragraphs and repeating rows.
+- Map Excel, CSV and JSON data into new documents and preview local connection refreshes before applying them.
+- Let Agent and VJSX request data comparisons and refreshes under user control.
+- Add Finder integration, MDocX thumbnails and Quick Look previews.
+- Refine native selection, focus, drag and drop, undo and redo on macOS.
+
+## [0.8.0-rc.2] - 2027-01-02
+
+- Extend Select All across rendered prose blocks while preserving cell and code editing scopes.
+- Keep clipboard and history actions local when a macOS field editor owns focus.
+- Add native text command comparisons against NSTextView.
+
+## [0.8.0-rc.1] - 2027-01-02
+
+- Freeze document data, template design, file mapping, refresh and automation for release testing.
+- Clarify when Agent should request a new input file instead of refreshing the linked source.
+
+## [0.8.0-alpha.7] - 2027-01-02
+
+- Request local connection checks, comparisons, refresh previews and template filling from Agent Q&A or VJSX. File selection and commit remain interactive.
+
+## [0.8.0-alpha.6] - 2027-01-02
+
+- Add Finder document icons, Markdown and MDX default editor actions and a sandboxed Quick Look preview extension.
+
+## [0.8.0-alpha.5] - 2027-01-02
+
+- Keep optional local file connections for generated MDocX documents. Preview and confirm refreshes with header matching, edit protection and undo.
+
+## [0.8.0-alpha.4] - 2027-01-02
+
+- Map local Excel, CSV and JSON records to template fields and repeating rows. Validate before previewing recalculated results and saving an independent MDocX.
+
+## [0.8.0-alpha.3] - 2027-01-02
+
+- Design validated fields, conditional paragraphs and repeating detail rows in the document inspector. Keep reusable MDocX templates in a local library.
+
+## [0.8.0-alpha.2] - 2027-01-02
+
+- Fill document variables together, preview formula changes and generate an independent MDocX without overwriting the source or copying reviews, history or macros.
+
+## [0.8.0-alpha.1] - 2027-01-02
+
+- Edit text, number and monetary variables from View → Document Data. Link an existing value to selected text or a data cell.
+- Recompute affected built-in formulas and charts as one undoable edit. Preserve the current values in Markdown and MDocX and reject ambiguous or manually changed targets.
+
 ## [0.7.0] - 2027-01-01
 
 - Inspect documents and verify calculations with the Agent. Preview proposed changes to text, tables and charts before applying them.
