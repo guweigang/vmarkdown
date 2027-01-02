@@ -518,6 +518,17 @@ fn (mut app Desktop) document_view(frame ui.Rect, theme ui.ComponentTheme) ui.El
 		}
 	}
 	layers << editor
+	$if macos {
+		if !isnil(unsafe { desktop }) {
+			if drop := (unsafe { desktop }).text_drop {
+				if drop.active_id == app.id && drop.moving && drop.target >= 0 {
+					r := passage_caret_rect(lay, drop.target, colors)
+					layers << ui.view('text-drop-caret', ui.rect(inset+r.x,r.y,2.5,r.height),
+						ui.BoxStyle{bg: if drop.copying { u32(0x20b460) } else { colors.link }}, [])
+				}
+			}
+		}
+	}
 	if app.paged { layers << app.sheet_layers(frame, inset, theme, true) }
 	$if macos {
 		layers << table_axes.filter(it.kind != .view)
@@ -1092,7 +1103,7 @@ fn build_document_window() ui.Element {
 	} else if menu := app.slash_overlay(app.content_frame(window), theme) {
 		elements << menu
 	} else if actions := app.selection_actions(app.content_frame(window), theme) {
-		elements << actions
+		if window_model.text_drop == none { elements << actions }
 	} else {
 		elements << app.table_menu_elements(app.content_frame(window), window, theme, window_model.table_pointer)
 	}

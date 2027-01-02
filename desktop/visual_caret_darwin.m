@@ -1,8 +1,10 @@
+#import "document_selection_darwin.h"
 #import "pinyin_focus_darwin.h"
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #import "window_observers_darwin.h"
 #include <math.h>
+#import "window_text_drop_darwin.h"
 
 typedef struct VMDVisualCaretRow {
     double top;
@@ -76,6 +78,10 @@ API_AVAILABLE(macos(14.0))
 @end
 
 @implementation VMDVisualTextView
+
+- (void)selectAll:(id)sender {
+    if (!vmd_select_body(self)) [super selectAll:sender];
+}
 
 - (void)vmdRefreshReaderInk {
     NSArray<NSView *> *labels = objc_getAssociatedObject(self, &VMDVisualReaderViewsKey);
@@ -394,7 +400,7 @@ API_AVAILABLE(macos(14.0))
 
 // Track projected text before AppKit can hand the gesture back to TextKit's
 // native wrapping. Stop extending if the editor or its content changes.
-typedef enum { VMDDragStart, VMDDragMove, VMDDragEnd, VMDDragCancel, VMDDragDoubleClick } VMDVisualDragPhase;
+typedef enum { VMDDragStart, VMDDragMove, VMDDragEnd, VMDDragCancel, VMDDragDoubleClick, VMDDragTripleClick } VMDVisualDragPhase;
 typedef bool (*VMDVisualDocumentDrag)(const char *, int, NSUInteger, double, double);
 typedef bool (*VMDVisualPointer)(const char *, int, double, double, bool, bool);
 
@@ -402,6 +408,33 @@ static NSPoint vmd_visual_window_point(NSView *content, NSEvent *event) {
     NSPoint point = [content convertPoint:event.locationInWindow fromView:nil];
     if (!content.isFlipped) point.y = NSMaxY(content.bounds) - point.y;
     return point;
+}
+
+// AppKit works in UTF-16. The rendered document and its glyph spans use UTF-8.
+static bool vmd_visual_word(const char *bytes, int length, int offset, int *start, int *end) {
+    if (offset < 0 || offset >= length) return false;
+    @autoreleasepool {
+        NSString *text = [[[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding] autorelease];
+        NSString *prefix = [[[NSString alloc] initWithBytes:bytes length:offset encoding:NSUTF8StringEncoding] autorelease];
+        if (!text || !prefix || prefix.length >= text.length) return false;
+        NSRange word = [[[[NSAttributedString alloc] initWithString:text] autorelease] doubleClickAtIndex:prefix.length];
+        if (!word.length || word.location == NSNotFound) return false;
+        word = [text rangeOfComposedCharacterSequencesForRange:word];
+        *start = (int)[[text substringToIndex:word.location] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        *end = *start + (int)[[text substringWithRange:word] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        return true;
+    }
+}
+
+// A stationary drag may produce no more frames. Deliver hover independently
+// of rendering, and let the document controller reject stale tickets.
+static unsigned long long vmd_tab_hover(void (*activate)(unsigned long long)) {
+    static unsigned long long serial;
+    unsigned long long ticket = ++serial;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 450 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        activate(ticket);
+    });
+    return ticket;
 }
 
 static void vmd_observe_visual_selection(void *object, double scrollEdge,
@@ -415,12 +448,20 @@ static void vmd_observe_visual_selection(void *object, double scrollEdge,
     __block NSPoint pointerLocation = NSZeroPoint;
     __block BOOL fillDoubleClick = NO;
     __block BOOL draggedText = NO;
-    vmd_add_event_monitor(window, NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp | NSEventMaskFlagsChanged,
+    vmd_add_event_monitor(window, NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp | NSEventMaskFlagsChanged | NSEventMaskKeyDown,
         ^NSEvent *(NSEvent *event) {
         if (event.window != window) return event;
+        if (event.type == NSEventTypeKeyDown) {
+            if (event.keyCode == 53 && [pointerTarget isEqualToString:@"text-drop"]) {
+                pointer("text-drop", VMDDragCancel, 0, 0, false, false);
+                [pointerTarget setString:@""];
+                return nil;
+            }
+            return event;
+        }
         bool option = (event.modifierFlags & NSEventModifierFlagOption) != 0;
         if (event.type == NSEventTypeFlagsChanged) {
-            if ([pointerTarget hasPrefix:@"table:block-edge:"]) {
+            if ([pointerTarget hasPrefix:@"table:block-edge:"] || [pointerTarget isEqualToString:@"text-drop"]) {
                 pointer(pointerTarget.UTF8String, VMDDragMove, pointerLocation.x, pointerLocation.y, false, option);
             }
             return event;
@@ -463,6 +504,41 @@ static void vmd_observe_visual_selection(void *object, double scrollEdge,
                         return nil;
                     }
                     [pointerTarget setString:@""];
+                    break;
+                }
+            }
+            // A first click may replace the hit row with an NSTextView. Keep
+            // subsequent clicks in the same rendered coordinate system.
+            if (!option && !(event.modifierFlags & NSEventModifierFlagShift) &&
+                (event.clickCount == 2 || event.clickCount == 3)) {
+                for (NSView *view = hit; view; view = view.superview) {
+                    if (![view.identifier hasPrefix:@"visual-position:row:"] &&
+                        ![view.identifier hasPrefix:@"visual-editor:"] &&
+                        ![view isKindOfClass:VMDVisualTextView.class]) continue;
+                    NSPoint at = vmd_visual_window_point(content, event);
+                    // Unprojected text (including marked text) belongs to AppKit.
+                    if ([hit isKindOfClass:VMDVisualTextView.class] &&
+                        ![objc_getAssociatedObject(hit, &VMDVisualReaderInkVisibleKey) boolValue]) return event;
+                    BOOL multiClick = pointer("visual-position", event.clickCount == 2 ?
+                        VMDDragDoubleClick : VMDDragTripleClick, at.x, at.y, false, false);
+                    if (multiClick) {
+                        [pointerTarget setString:@"visual-position"];
+                        return nil;
+                    }
+                    break;
+                }
+            }
+            if (event.clickCount == 1 && !(event.modifierFlags & NSEventModifierFlagShift)) {
+                for (NSView *view = hit; view; view = view.superview) {
+                    if (![view.identifier hasPrefix:@"visual-position"] &&
+                        ![view.identifier hasPrefix:@"visual-editor:"] &&
+                        ![view isKindOfClass:VMDVisualTextView.class]) continue;
+                    NSPoint point = vmd_visual_window_point(content, event);
+                    if (pointer("text-drop", VMDDragStart, point.x, point.y, false, option)) {
+                        [pointerTarget setString:@"text-drop"];
+                        pointerLocation = point;
+                        return nil;
+                    }
                     break;
                 }
             }
@@ -512,6 +588,12 @@ static void vmd_observe_visual_selection(void *object, double scrollEdge,
         BOOL selecting = event.type == NSEventTypeLeftMouseDragged;
         NSPoint point = vmd_visual_window_point(window.contentView, event);
         if (pointerTarget.length) {
+            if (selecting && [pointerTarget isEqualToString:@"text-drop"] &&
+                !NSPointInRect(event.locationInWindow, [window.contentView convertRect:window.contentView.bounds toView:nil]) &&
+                pointer("text-export", VMDDragMove, point.x, point.y, false, option)) {
+                [pointerTarget setString:@""];
+                return nil;
+            }
             pointerLocation = point;
             pointer(pointerTarget.UTF8String, selecting ? VMDDragMove :
                     (fillDoubleClick && !option ? VMDDragDoubleClick : VMDDragEnd),
@@ -617,6 +699,8 @@ static void vmd_set_visual_caret_rows(void *object, const VMDVisualCaretRow *row
         // Add drawing behavior to the existing text view and layout manager.
         // Keep their storage, layout and delegates in place.
         object_setClass(view, [VMDVisualTextView class]);
+        // Route external drops through the document, never into the temporary field.
+        [view unregisterDraggedTypes];
         objc_setAssociatedObject(view, &VMDVisualOriginalMinSizeKey,
                                  [NSValue valueWithSize:view.minSize], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         NSLayoutManager *manager = view.layoutManager;

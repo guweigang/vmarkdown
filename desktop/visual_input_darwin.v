@@ -50,7 +50,30 @@ fn visual_has_marked_text() bool {
 	return macos.responds_to(responder, 'hasMarkedText') && macos.msg_bool(responder, 'hasMarkedText')
 }
 
+fn C.vmd_set_select_body(fn (&char) bool)
+
+// NSTextView sees just the active block. Extend Select All to the rendered
+// document without dispatching drag completion (which can apply a style).
+fn select_document_body(identifier &char) bool {
+	mut window := unsafe { desktop }
+	mut app := window.current()
+	id := unsafe { cstring_to_vstring(identifier) }
+	if app.mode != .edit || id !in [app.visual_id(), app.passage_input_id()]
+		|| app.preview_source != app.source || app.visual.pending_lines > 0
+		|| app.editing_table_cell() || app.preview.visual_blocks.len < 2
+		|| window.settings_open || window.about_open || window.search.visible {
+		return false
+	}
+	if block := app.preview.visual_blocks[app.visual.active] {
+		if block.kind == .code_block && id == app.visual_id() { return false }
+	}
+	app.visual.selection = VisualSelection{ anchor: 0, end: app.preview.doc.text.len, dragged: true }
+	app.refresh_visual_at_scroll()
+	return true
+}
+
 fn observe_native_selection() {
+	C.vmd_set_select_body(select_document_body)
 	C.vmd_observe_visual_selection(ui.native_window_handle(), drag_scroll_edge, native_document_drag,
 		native_visual_pointer)
 	class := macos.allocate_class_pair(macos.get_class('NSObject'), 'VMDSelectionObserver')
@@ -73,12 +96,15 @@ enum NativeDocumentDragPhase {
 	end
 	cancel
 	double_click
+	triple_click
 }
 
 fn native_visual_pointer(identifier &char, phase int, x f64, y f64, shift bool, option bool) bool {
 	mut window := unsafe { desktop }
 	mut app := window.current()
 	action := unsafe { cstring_to_vstring(identifier) }
+	if action == 'text-export' { return window.start_external_drag() }
+	if action == 'text-drop' { return window.text_drop_event(phase,x,y,option) }
 	fill := action.starts_with('table:fill-handle:')
 	if action == 'table-insert-press' || table_draggable_axis(action) || action.starts_with('table:block-edge:') || fill
 		|| action.starts_with(image_move_prefix) {
@@ -116,6 +142,9 @@ fn native_visual_pointer(identifier &char, phase int, x f64, y f64, shift bool, 
 		layout := app.reader_display_layout(frame)
 		return app.extend_table_range(layout, x - frame.x - reader_inset(frame.width) + app.horizontal_offset(),
 			y - frame.y + ui.scroll_offset(ui.text_view_scroll_id(preview_id)))
+	}
+	if phase in [int(NativeDocumentDragPhase.double_click), int(NativeDocumentDragPhase.triple_click)] {
+		return window.select_visual_click(x, y, phase == int(NativeDocumentDragPhase.triple_click))
 	}
 	event_phase := match phase {
 		int(NativeDocumentDragPhase.start) { 'down' }

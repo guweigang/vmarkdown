@@ -32,8 +32,16 @@ const edit_selection_actions = [
 	SelectionAction{ key: `c`, id: 'selection:copy', label: .selection_copy },
 ]
 
+enum VisualGranularity {
+	character
+	word
+	logical_line
+}
+
 struct VisualSelection {
 mut:
+	unit VisualGranularity
+	initial ui.TextViewRange
 	anchor  int = -1
 	end     int = -1
 	pressed bool
@@ -216,6 +224,12 @@ fn (mut window DesktopWindow) handle_visual_pointer_event(event ui.PointerEvent)
 	}
 	if event.phase !in ['down', 'drag', 'up'] {
 		return true
+	}
+	$if macos {
+		if event.phase != 'down' && app.visual.selection.pressed && app.visual.selection.unit != .character {
+			window.continue_visual_click(event)
+			return true
+		}
 	}
 	cleared_axis := event.phase == 'down' && app.active_table_axis_selection() != none
 	if cleared_axis { app.table_axis_selection = none }
@@ -609,6 +623,12 @@ fn (mut app Desktop) dismiss_rendered_selection() bool {
 
 fn handle_review_shortcut(key int) bool {
 	mut window := unsafe { desktop }
+	$if macos {
+		// Escape must cancel a drag before the passage responder dismisses its selection.
+		if key == 27 && window.text_drop != none {
+			return window.text_drop_event(int(NativeDocumentDragPhase.cancel), 0, 0, false)
+		}
+	}
 	if window.about_open {
 		return key == 27 && window.handle_about_action('about-back')
 	}

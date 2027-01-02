@@ -87,6 +87,7 @@ fn handle_document_drop(event ui.DropEvent) {
 		return
 	}
 	app.capture_view()
+	if event.paths.len == 0 && app.import_external_text(event, frame) {return}
 	app.insert_drop(event, frame) or {
 		app.set_status(.visual_edit_source, err.msg())
 		ui.refresh()

@@ -93,7 +93,7 @@ fn tick_drag_scroll() {
 		}
 		return
 	}
-	if drag.document_id != app.id || app.mode != .edit || (!app.visual.selection.pressed && app.table_range_drag == none) {
+	if drag.document_id != app.id || app.mode != .edit || (window.text_drop == none && !app.visual.selection.pressed && app.table_range_drag == none) {
 		window.stop_drag_scroll()
 		return
 	}
@@ -117,6 +117,10 @@ fn tick_drag_scroll() {
 		window.stop_drag_scroll()
 		return
 	}
+	if drop := window.text_drop {
+		window.text_drop_event(1, drag.x, drag.y, drop.copying)
+		return
+	}
 	if app.table_range_drag != none {
 		layout := app.reader_display_layout(frame)
 		x := drag.x - frame.x - reader_inset(frame.width) + app.horizontal_offset()
@@ -128,7 +132,9 @@ fn tick_drag_scroll() {
 			return
 		}
 	}
-	if position := app.document_drag_position(frame, drag.x, drag.y) {
+	if app.visual.selection.unit != .character {
+		app.extend_visual_unit(drag.x, drag.y)
+	} else if position := app.document_drag_position(frame, drag.x, drag.y) {
 		app.visual.selection.end = position
 	}
 	window.drag_scroll.timer = ui.after(0.035, tick_drag_scroll)

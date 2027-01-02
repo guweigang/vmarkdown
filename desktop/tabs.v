@@ -86,6 +86,7 @@ mut:
 	table_pointer         ?TableMenuPointer
 	table_insert_press    ?TableInsertionPress
 	drag_scroll           VisualDragScroll
+	text_drop             ?TextDrop
 	search                WorkspaceSearchPane
 	edit_chrome_pending   bool
 	edit_chrome           EditChromeChanges

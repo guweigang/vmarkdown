@@ -1,3 +1,4 @@
+#import "document_selection_darwin.h"
 #import "pinyin_focus_darwin.h"
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
@@ -11,6 +12,18 @@ static const char VMDResumedPassageComposition;
 @end
 
 @implementation VMDPassageInputView
+
+// The proxy sits below the highlighted passage. AppKit adds its own
+// insertion indicator there even with no marked text. Keep the responder
+// and its IME geometry live, but only show the proxy while composing.
+- (void)unmarkText {
+    [super unmarkText];
+    self.alphaValue = 0;
+}
+
+- (void)selectAll:(id)sender {
+    if (!vmd_select_body(self)) [super selectAll:sender];
+}
 
 - (void)resumePassageInput:(NSNotification *)notification {
     if (self.hasMarkedText && self.window.firstResponder == self) {
@@ -31,9 +44,11 @@ static const char VMDResumedPassageComposition;
         objc_setAssociatedObject(self, &VMDResumedPassageComposition, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     [super setMarkedText:value selectedRange:selection replacementRange:replacement];
+    self.alphaValue = self.hasMarkedText ? 1 : 0;
 }
 
 - (void)insertText:(id)value replacementRange:(NSRange)range {
+    self.alphaValue = 0;
     if (vmd_cancel_pinyin_flush(self, value)) {
         [super insertText:@"" replacementRange:range];
         if (VMDCommitPassageInput) VMDCommitPassageInput(self.identifier.UTF8String, NULL);
@@ -79,6 +94,7 @@ static const char VMDResumedPassageComposition;
 static void vmd_prepare_passage_input(void *view, VMDPassageInputCommit commit) {
     VMDCommitPassageInput = commit;
     NSTextView *editor = view;
+    editor.alphaValue = editor.hasMarkedText ? 1 : 0;
     if (object_getClass(editor) != VMDPassageInputView.class) {
         object_setClass(editor, VMDPassageInputView.class);
         [NSNotificationCenter.defaultCenter addObserver:editor selector:@selector(resumePassageInput:)

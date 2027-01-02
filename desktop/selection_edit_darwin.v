@@ -30,6 +30,9 @@ fn (app &Desktop) passage_input(lay ui.TextViewLayout, inset f64, frame ui.Rect,
 	return ui.Element{
 		...ui.text_area_without_scroll(app.passage_input_id(), '', ui.rect(x, y, width, height),
 			ui.BoxStyle{ transparent: true }, ui.TextStyle{ size: lay.style.font_size, color: colors.foreground, valign: .top })
+		// This IME proxy and the body editor occupy the same sibling slot.
+		// Never recycle its transparent NSTextView or its commit handlers as prose.
+		key: app.passage_input_id()
 		accessibility_label: tr(.rendered_editor)
 	}
 }

@@ -53,6 +53,32 @@ static __weak MDXStudioSci *active;
  }
 }
 @end
+// The fold margin owns its hit targets. Supply only a 2x, open chevron.
+static void foldMarker(NSView *v, int marker, bool open, bool dark) {
+ constexpr int size=24;
+ unsigned char mask[size*size]={}, pixels[size*size*4]={};
+ CGContextRef c=CGBitmapContextCreate(mask,size,size,8,size,nullptr,kCGImageAlphaOnly);
+ if(!c) return;
+ CGContextSetLineWidth(c,3);
+ CGContextSetLineCap(c,kCGLineCapRound);
+ CGContextSetLineJoin(c,kCGLineJoinRound);
+ CGContextSetGrayStrokeColor(c,1,1);
+ CGContextMoveToPoint(c,open?5:9,open?15:5);
+ CGContextAddLineToPoint(c,open?12:16,open?8:12);
+ CGContextAddLineToPoint(c,open?19:9,open?15:19);
+ CGContextStrokePath(c);
+ CGContextRelease(c);
+ for(int i=0;i<size*size;i++){
+  pixels[4*i]=dark?178:108;
+  pixels[4*i+1]=dark?181:112;
+  pixels[4*i+2]=dark?192:124;
+  pixels[4*i+3]=mask[i];
+ }
+ msg(v,SCI_RGBAIMAGESETWIDTH,size);
+ msg(v,SCI_RGBAIMAGESETHEIGHT,size);
+ msg(v,SCI_RGBAIMAGESETSCALE,200);
+ msg(v,SCI_MARKERDEFINERGBAIMAGE,marker,(intptr_t)pixels);
+}
 void sciTheme(NSView *v,BOOL d){
  auto fg=[&](int s,long light,long dark){msg(v,SCI_STYLESETFORE,s,rgb(d?dark:light));};
  auto bg=[&](int s,long light,long dark){msg(v,SCI_STYLESETBACK,s,rgb(d?dark:light));};
@@ -72,10 +98,10 @@ void sciTheme(NSView *v,BOOL d){
  for(int s:{SCE_C_STRING,SCE_C_CHARACTER,SCE_C_STRINGRAW})fg(s,0xc41a16,0xff8980);
  fg(SCE_C_NUMBER,0x1c00cf,0xd0bf80);fg(SCE_C_WORD,0x9b2393,0xff7ab2);
  msg(v,SCI_STYLESETBOLD,SCE_C_WORD,1);
- for(int s=25;s<=31;s++){
-  msg(v,SCI_MARKERDEFINE,s,(s==30||s==26)?SC_MARK_ARROWDOWN:(s==31||s==25)?SC_MARK_ARROW:SC_MARK_EMPTY);
-  msg(v,SCI_MARKERSETBACK,s,rgb(0x898e9c));
- }
+ for(int s:{SC_MARKNUM_FOLDEROPEN,SC_MARKNUM_FOLDEROPENMID}) foldMarker(v,s,true,d);
+ for(int s:{SC_MARKNUM_FOLDER,SC_MARKNUM_FOLDEREND}) foldMarker(v,s,false,d);
+ for(int s:{SC_MARKNUM_FOLDERMIDTAIL,SC_MARKNUM_FOLDERTAIL,SC_MARKNUM_FOLDERSUB})
+  msg(v,SCI_MARKERDEFINE,s,SC_MARK_EMPTY);
  msg(v,SCI_SETFOLDMARGINCOLOUR,1,rgb(d?0x292a30:0xffffff));
  msg(v,SCI_SETFOLDMARGINHICOLOUR,1,rgb(d?0x292a30:0xffffff));
 }
