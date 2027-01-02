@@ -34,7 +34,6 @@ const js = (
     write: false,
     legalComments: 'inline',
     define: {
-      REPORT: JSON.stringify(read('../purchase.md', 'utf8')),
       IMAGES: JSON.stringify({
         ...images,
         logo: png('../../assets/markdocx-128.png'),

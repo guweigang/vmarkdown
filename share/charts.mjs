@@ -41,3 +41,37 @@ export function validCharts(charts, blocks) {
   }
   return true
 }
+
+// Some published snapshots kept only the text of the chart fence. Table
+// identifiers are absent there. Never search across blocks or execute source.
+export function adjacentChart(blocks, i) {
+  const [type, text] = blocks[i] || []
+  const [previous, table] = blocks[i - 1] || []
+  if (type !== 'pre' || previous !== 'table' || typeof text !== 'string' ||
+      !Array.isArray(table) || table.length < 2 || table.length > 257 || text.length > 2048) return
+  const match = /^@table[ \t]+[\w.-]+\s+(\{[\s\S]+\})\s*$/.exec(text)
+  if (!match) return
+  let spec
+  try { spec = JSON.parse(match[1]) } catch { return }
+  const {x, series, kind, theme = 'ocean'} = spec
+  if (!Array.isArray(series) || series.length !== 2 || typeof x !== 'string' || !x ||
+      Object.keys(spec).some(k => !['x','series','kind','theme'].includes(k))) return
+  const [header, ...data] = table
+  if (!Array.isArray(header) || !data.every(r => Array.isArray(r) && r.length === header.length)) return
+  const columns = [x, ...series].map(name => header.indexOf(name))
+  if (new Set(columns).size !== 3 || columns.some(c => c < 0 || header.lastIndexOf(header[c]) !== c)) return
+  const [axis, ...values] = columns
+  const node = {kind:'chart', label:'', value:kind, theme, series, points:[], sources:[]}
+  for (const col of values) {
+    for (const [r, row] of data.entries()) {
+      if (!row[axis] || typeof row[col] !== 'string') return
+      const value = row[col].trim().replace(/^(\d{1,3}(?:,\d{3})+)(\.\d+)?$/, s => s.replaceAll(',',''))
+      node.points.push({label:row[axis],value})
+      node.sources.push([i-1,r+1,col].join(','))
+    }
+  }
+  // Validate against the same chart contract as a native image snapshot.
+  const slots = blocks.slice()
+  slots[i] = ['img','']
+  if (validCharts({[i]:[node]}, slots)) return [node]
+}

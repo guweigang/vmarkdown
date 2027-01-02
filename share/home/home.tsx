@@ -8,7 +8,6 @@ import {
   DialogDescription,
   DialogClose,
 } from '../web/ui/dialog'
-import { Playground } from './playground'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -31,7 +30,7 @@ import {
   ChevronLeft,
   Ellipsis,
 } from 'lucide-react'
-declare const REPORT: string, IMAGES: Record<string, string>
+declare const IMAGES: Record<string, string>
 const repo = 'https://github.com/guweigang/vmarkdown',
   share = 'https://share.markdocx.app/'
 const version = '0.8.0'
@@ -72,20 +71,6 @@ function Landscape() {
     </div>
   )
 }
-const english = `# Packaging supplies report
-> Procurement · Quarterly replenishment
-We plan to buy 10 cartons and 5 rolls of tape for ¥1,300 including tax. The first batch passed inspection. The second will arrive with a quality report.
-## 1. Supplier quote
-| Item | Qty | Unit (¥) | Total (¥) |
-|---|---|---|---|
-| Cartons | 10 | 120 | 1,200 |
-| Tape | 5 | 20 | 100 |
-| Total | | | 1,300 |
-## 2. Acceptance
-Check the quantity, material and labels on a sample from each batch. Packaging must resist moisture and pressure.
-Warehouse and procurement staff sign off together and file this report with the original quote.
-## 3. Payment terms
-Payment is due within 30 days of acceptance and receipt of the invoice. Procurement must resolve any discrepancies and supply supporting records first.`
 function App() {
   const [en, lang] = useState(() =>
     get('lang') ? get('lang') === 'en' : !navigator.language.startsWith('zh'),
@@ -97,19 +82,15 @@ function App() {
   )
   const [menu, setMenu] = useState(false),
     [tab, select] = useState(0),
-    [modal, open] = useState(''),
-    [playing, enter] = useState(location.hash === '#playground')
-  React.useEffect(() => {
-    const sync = () => {
-      open('')
-      enter(location.hash === '#playground')
-    }
-    window.addEventListener('hashchange', sync)
-    return () => window.removeEventListener('hashchange', sync)
-  }, [])
-  const play = () => {
-    location.hash = 'playground'
-  }
+    [modal, open] = useState('')
+  const playground = share+'read'+(en?'?lang=en':'')+'#playground'
+  const play = () => location.assign(playground)
+  React.useEffect(()=>{
+    const redirect=()=>{if(location.hash==='#playground')location.replace(playground)}
+    redirect()
+    window.addEventListener('hashchange',redirect)
+    return ()=>window.removeEventListener('hashchange',redirect)
+  },[playground])
   const t = (a: string, b: string) => (en ? b : a)
   const mode = dark ? 'dark' : 'light',
     pic = (name: string) => IMAGES[name + '-' + mode]
@@ -232,23 +213,6 @@ function App() {
       <Maximize2 />
     </button>
   )
-  if (playing)
-    return (
-      <Playground
-        report={en ? english : REPORT}
-        t={t}
-        logo={IMAGES.logo}
-        dark={dark}
-        onTheme={() => {
-          theme(!dark)
-          put('theme', dark ? 'light' : 'dark')
-        }}
-        onExit={() => {
-          history.replaceState(null, '', location.pathname + location.search)
-          enter(false)
-        }}
-      />
-    )
   return (
     <>
       <header

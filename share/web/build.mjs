@@ -21,7 +21,7 @@ await build({
   format: 'iife',
   bundle: true,
   minify: true,
-  loader: { '.png': 'dataurl' },
+  loader: { '.png': 'dataurl', '.md':'text', '.css':'text' },
   outfile: 'client.js',
   legalComments: 'inline',
   banner: {

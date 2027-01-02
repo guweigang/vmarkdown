@@ -1,11 +1,10 @@
 import React, { useState, useMemo, useRef } from 'react'
 import {
-  ChevronLeft,
+  Home,
   Table2,
   ChartColumn,
-  Sun,
-  Moon,
-  FileDown,
+
+
   Undo2,
   Redo2,
   Trash2,
@@ -71,21 +70,28 @@ const sessions = new Map<
   { current: Version; past: Version[]; future: Version[]; notes: Notes }
 >()
 let serial = 0
-export function Playground({
-  report,
-  logo,
-  dark,
-  onTheme,
-  onExit,
-  t,
-}: {
-  logo: string
-  dark: boolean
-  onTheme: () => void
-  onExit: () => void
-  report: string
-  t: (a: string, b: string) => string
-}) {
+import {Reader} from './reader'
+import sample from '../purchase.md'
+import styles from './playground.css'
+const english = `# Packaging supplies report
+> Procurement · Quarterly replenishment
+We plan to buy 10 cartons and 5 rolls of tape for ¥1,300 including tax. The first batch passed inspection. The second will arrive with a quality report.
+## 1. Supplier quote
+| Item | Qty | Unit (¥) | Total (¥) |
+|---|---|---|---|
+| Cartons | 10 | 120 | 1,200 |
+| Tape | 5 | 20 | 100 |
+| Total | | | 1,300 |
+## 2. Acceptance
+Check the quantity, material and labels on a sample from each batch. Packaging must resist moisture and pressure.
+Warehouse and procurement staff sign off together and file this report with the original quote.
+## 3. Payment terms
+Payment is due within 30 days of acceptance and receipt of the invoice. Procurement must resolve any discrepancies and supply supporting records first.`
+
+export function Playground(){
+  const en=new URLSearchParams(location.search).get('lang')==='en'
+  const t=(a:string,b:string)=>en?b:a
+  const report=en?english:sample
   const pendingFocus = useRef('')
   const initial = useMemo(() => seed(report), [report])
   const session = sessions.get(report)
@@ -281,6 +287,7 @@ export function Playground({
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }
+  const doc={title:draft.p0[0]||'Playground',blocks:lines.map((line,i)=>[line.startsWith('##')?'h2':line.startsWith('#')?'h1':'p', draft['p'+i]?.[0]||''])}
   const dirty = (k: string) => (changes.includes(k) ? 'changed' : '')
   return (
     <div
@@ -297,84 +304,25 @@ export function Playground({
         }
       }}
     >
-      <div
-        className="playbar"
-        role="toolbar"
-        aria-label={t('文稿工具栏', 'Document tools')}
-      >
-        <button
-          className="home-link"
-          aria-label={t('返回官网', 'Home')}
-          onClick={onExit}
-        >
-          <ChevronLeft />
-          <img src={logo} alt="" width="28" />
-          <strong>MarkDocX</strong>
-        </button>
-        <span>Playground</span>
-        <b className="filename">{draft.p0[0]}</b>
-        <div className="cluster">
-          {button(
-            t('撤销', 'Undo'),
-            () => travel(true),
-            <Undo2 />,
-            !past.current.length,
-          )}
-          {button(
-            t('重做', 'Redo'),
-            () => travel(false),
-            <Redo2 />,
-            !future.current.length,
-          )}
+
+      <style>{styles}</style>
+      <Reader doc={doc} editor={{t,download,invalid, canUndo:!!past.current.length,canRedo:!!future.current.length,
+        undo:()=>travel(true), redo:()=>travel(false), reset:()=>ask(true),
+        table:()=>locate('table'),chart:()=>locate('chart'), count:changes.length, visible:review,
+        review:()=>{show(!review||chat);toggle(false)},close:()=>show(false),
+        toolbar:<>
+        <div className="playbar">
+          {button(t('返回官网','Home'),()=>location.assign('https://markdocx.app/'),<Home/>)}
+          <b>Playground</b>
+          <div className="compact-tools">
+          {button(t('撤销','Undo'),()=>travel(true),<Undo2/>,!past.current.length)}
+          {button(t('重做','Redo'),()=>travel(false),<Redo2/>,!future.current.length)}
+          {button(t('定位报价表','Go to table'),()=>locate('table'),<Table2/>)}
+          {button(t('定位图表','Go to chart'),()=>locate('chart'),<ChartColumn/>)}
+          </div>
+          {button(t('批注','Comments'),()=>{show(true);toggle(!chat)},<MessageSquareText/>)}
+          {button(t('重置','Reset'),()=>ask(!reset),<RotateCcw/>)}
         </div>
-        <div className="cluster">
-          {button(
-            t('定位报价表', 'Go to table'),
-            () => locate('table'),
-            <Table2 />,
-          )}
-          {button(
-            t('定位图表', 'Go to chart'),
-            () => locate('chart'),
-            <ChartColumn />,
-          )}
-          {button(
-            t(
-              '下载当前正文和表格为 Markdown',
-              'Download text and table as Markdown',
-            ),
-            download,
-            <FileDown />,
-            invalid,
-          )}
-        </div>
-        <div className="cluster">
-          {button(
-            t('切换深浅色', 'Toggle theme'),
-            onTheme,
-            dark ? <Sun /> : <Moon />,
-          )}
-          {button(t('重置', 'Reset'), () => ask(!reset), <RotateCcw />)}
-          <button
-            className="reviewtoggle"
-            aria-pressed={review && !chat}
-            onClick={() => {
-              show(!review || chat)
-              toggle(false)
-            }}
-          >
-            {t('修订', 'Review')} · {changes.length}
-          </button>
-          {button(
-            t('批注', 'Comments'),
-            () => {
-              toggle(!chat)
-              show(true)
-            },
-            <MessageSquareText />,
-          )}
-        </div>
-      </div>
       {reset && (
         <div className="reset">
           {t('恢复示例并清空本次修改和批注？', 'Discard changes and comments?')}
@@ -395,7 +343,7 @@ export function Playground({
           </button>
         </div>
       )}
-      <div className={review ? 'desk' : 'desk solo'}>
+      </>}}>
         <article>
           <div className="sheet">
             <div className="hint">
@@ -542,7 +490,7 @@ export function Playground({
                   <textarea
                     key={k}
                     rows={1}
-                    id={'field-' + k}
+                    data-field={[i,-1,-1].join(',')} id={'field-' + k}
                     aria-label={label(k)}
                     className={
                       (i === 0
@@ -565,7 +513,7 @@ export function Playground({
             })}
           </div>
         </article>
-        <aside className={review ? 'open' : ''}>
+        {review&&<aside className="play-review">
           <div className="panelhead">
             <b>
               {chat
@@ -673,8 +621,8 @@ export function Playground({
               ))}
             </>
           )}
-        </aside>
-      </div>
+        </aside>}
+      </Reader>
     </div>
   )
 }

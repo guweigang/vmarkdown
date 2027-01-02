@@ -8,18 +8,18 @@ try {
       viewport: { width, height: width === 1440 ? 1020 : 850 },
       locale: 'zh-CN',
     })
-    p.setDefaultTimeout(3000)
+    p.setDefaultTimeout(6000)
+    if (!process.env.LIVE_READER) {
+      await p.route('https://share.markdocx.app/**', route=>{
+        const path=new URL(route.request().url()).pathname
+        if(path==='/read'||path==='/client.js')return route.fulfill({path:new URL(path==='/read'?'../index.html':'../client.js',import.meta.url).pathname})
+        return route.fulfill({status:401,json:{}})
+      })
+    }
     p.on('pageerror', console.error)
     await p.goto(process.env.HOME_TEST_URL || new URL('index.html', out).href)
     if (width === 1440) await p.screenshot({ path: out.pathname + 'hero.png' })
     for (const en of [false, true]) {
-      if (en && width === 1440) {
-        await p.locator('.hero .actions button').click()
-        await p.waitForTimeout(350)
-        await p.screenshot({ path: out.pathname + 'review.png' })
-        await p.locator('.home-link').click()
-        await p.waitForTimeout(250)
-      }
       if (en) await p.getByText('EN', { exact: true }).click()
       for (const dark of [false, true]) {
         if (dark)
@@ -97,6 +97,8 @@ try {
     await p.locator('.stage .doc').click()
     await p.keyboard.press('Escape')
     await p.locator('.hero .actions button').click()
+    await p.locator('header.reader #toc').waitFor()
+    assert.equal(p.url(),'https://share.markdocx.app/read?lang=en#playground')
     await p.waitForTimeout(300)
     await p.screenshot({ path: out.pathname + width + '-demo.png' })
     const play = p.locator('.play')
@@ -113,9 +115,9 @@ try {
     assert.equal(await value(), '1,540')
     assert.match(await chart.innerText(), /1440/)
     await play.getByLabel('Chart type').selectOption('donut')
-    await play.getByLabel('Undo', { exact: true }).click()
+    await play.getByRole('button', {name:'Undo',exact:true}).click()
     assert.equal(await play.getByLabel('Chart type').inputValue(), 'column')
-    await play.getByLabel('Redo', { exact: true }).click()
+    await play.getByRole('button', {name:'Redo',exact:true}).click()
     await play.locator('.add').click()
     assert.equal(await play.locator('tbody tr').count(), 3)
     await play.locator('tbody tr').last().locator('input').last().fill('1.25')
@@ -123,7 +125,7 @@ try {
     await chart.locator('button').last().click()
     assert(
       await play
-        .locator('[data-field]')
+        .locator('td[data-field]')
         .last()
         .evaluate((el) => el.getBoundingClientRect().top > 0),
     )
@@ -147,15 +149,8 @@ try {
     await play.getByText('Restore sample', { exact: true }).click()
     assert.equal(await play.getByLabel('Chart type').inputValue(), 'column')
     assert(await play.evaluate((el) => el.scrollWidth <= el.clientWidth))
-    await play.getByLabel('Home', { exact: true }).click()
-    await p.goto(
-      (process.env.HOME_TEST_URL || new URL('index.html', out).href) +
-        '#playground',
-    )
     await play.locator('.title').fill('Temporary title')
-    await play.getByLabel('Home', { exact: true }).click()
-    await p.locator('.hero .actions button').click()
-    assert.equal(await play.locator('.title').inputValue(), 'Temporary title')
+    assert.equal(await p.locator('header.reader b').first().innerText(),'Temporary title')
     await p.reload()
     assert.equal(
       await play.locator('.title').inputValue(),

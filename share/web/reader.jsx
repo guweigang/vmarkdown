@@ -1,11 +1,12 @@
 import {Dashboard} from './chart'
-import {validCharts} from '../charts.mjs'
+import {adjacentChart, validCharts} from '../charts.mjs'
 import {phoneDevice} from './scan'
 import { ReaderAccount } from './reader-account'
 import { Appearance } from './appearance'
 import { Loading } from './common'
 import React, { useState, useEffect, useRef } from 'react'
 import {
+  Undo2, Redo2, RotateCcw, ChartColumn, FileDown, Home,
   PanelLeft,
   PlusSquare,
   Table,
@@ -43,6 +44,15 @@ export const Paper = React.memo(function Paper({ doc, expires, review }) {
   return (
     <article>
       {doc.blocks.map(([type, text], i) => {
+        if (type === 'pre') {
+          const nodes = adjacentChart(doc.blocks, i)
+          if (nodes) return <React.Fragment key={i}>
+            <Dashboard nodes={nodes}/>
+            <details><summary className="hint">图表配置</summary>
+              <pre data-field={[i,-1,-1].join(',')}>{text}</pre>
+            </details>
+          </React.Fragment>
+        }
         if (type === 'table')
           return (
             <div className="wide" key={i}>
@@ -253,7 +263,7 @@ function Outline({ blocks, jump }) {
   )
 }
 
-function Reader({ doc, expires, review, code }) {
+export function Reader({ doc, expires, review, code, editor, children }) {
   const ref = useRef(),
     [outline, toggle] = useState(false),
     [note, say] = useState('')
@@ -262,7 +272,7 @@ function Reader({ doc, expires, review, code }) {
     ref.current.querySelector('article').style.setProperty(key, value)
   }
   function jump(i) {
-    if (innerWidth <= 800) toggle(false)
+    if (innerWidth <= 800) { toggle(false); editor?.close() }
     ref.current.querySelector('[data-field="' + i + ',-1,-1"]').scrollIntoView()
   }
   return (
@@ -286,9 +296,22 @@ function Reader({ doc, expires, review, code }) {
           label="目录"
           icon={PanelLeft}
           aria-expanded={outline}
-          onClick={() => toggle(!outline)}
+          onClick={() => { if(innerWidth<=800)editor?.close();toggle(!outline) }}
         />
         <b className="min-w-0 flex-1 truncate text-sm">{doc.title}</b>
+        {editor ? <>
+          <div className="pill edit">
+            <Tool label={editor.t('撤销','Undo')} icon={Undo2} disabled={!editor.canUndo} onClick={editor.undo}/>
+            <Tool label={editor.t('重做','Redo')} icon={Redo2} disabled={!editor.canRedo} onClick={editor.redo}/>
+          </div>
+          <div className="pill edit">
+            <Tool label={editor.t('定位报价表','Go to table')} icon={Table} onClick={editor.table}/>
+            <Tool label={editor.t('定位图表','Go to chart')} icon={ChartColumn} onClick={editor.chart}/>
+          </div>
+          <div className="pill review enabled" data-ai={editor.count||undefined}>
+            <Tool label={editor.t('修订','Review')} className="reviewtoggle" icon={MessageSquareText} aria-expanded={editor.visible} onClick={()=>{toggle(false);editor.review()}}/>
+          </div>
+        </> : <>
         <div className="pill edit">
           <Restricted label="插入" icon={PlusSquare} />
         </div>
@@ -304,6 +327,7 @@ function Reader({ doc, expires, review, code }) {
             <Restricted label="审阅" icon={MessageSquareText} />
           )}
         </div>
+        </>}
         <select
           aria-label="缩放"
           defaultValue="100"
@@ -317,10 +341,15 @@ function Reader({ doc, expires, review, code }) {
         </select>
         <div className="pill">
           <Tool label="分享" icon={Share}>
+            {editor && <>
+              <DropdownMenuItem onSelect={editor.download} disabled={editor.invalid}><FileDown/>{editor.t('下载正文和表格 · Markdown','Download text and table · Markdown')}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={editor.reset}><RotateCcw/>{editor.t('重置示例','Reset sample')}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={()=>location.assign('https://markdocx.app/')}><Home/>{editor.t('返回官网','Home')}</DropdownMenuItem>
+            </>}
             <DropdownMenuItem
               onSelect={async () => {
                 try {
-                  await navigator.clipboard.writeText(link(id))
+                  await navigator.clipboard.writeText(editor?location.href:link(id))
                   say('链接已复制')
                   setTimeout(() => say(''), 1800)
                 } catch {
@@ -329,7 +358,7 @@ function Reader({ doc, expires, review, code }) {
               }}
             >
               <Link />
-              复制链接
+              {editor?editor.t("复制空白示例链接（不含修改）","Copy sample link without edits"):"复制链接"}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => window.print()}>
               <Printer />
@@ -361,7 +390,7 @@ function Reader({ doc, expires, review, code }) {
               {doc.title}
             </DropdownMenuLabel>
             <div className="p-2 text-sm">
-              {review ? '可批注' : '只读'}快照 · 有效至 {date(expires)}
+              {editor ? "Playground · 仅本页修改" : <>{review ? '可批注' : '只读'}快照 · 有效至 {date(expires)}</>}
             </div>
           </Tool>
         </div>
@@ -375,12 +404,13 @@ function Reader({ doc, expires, review, code }) {
           {note}
         </div>
       )}
+      {editor?.toolbar}
       <main className="layout">
         <aside hidden={!outline}>
           <b>文稿目录</b>
           {outline && <Outline blocks={doc.blocks} jump={jump} />}
         </aside>
-        <Paper {...{ doc, expires, review }} />
+        {editor ? children : <Paper {...{ doc, expires, review }} />}
       </main>
     </div>
   )
