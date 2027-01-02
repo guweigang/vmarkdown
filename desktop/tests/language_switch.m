@@ -160,6 +160,40 @@ static bool vmd_test_click_studio_button(void *handle, const char *action) {
     return view && [view accessibilityPerformPress];
 }
 
+static bool vmd_test_select_fill_column(void *handle, const char *name, const char *title) {
+    NSWindow *window = handle;
+    NSView *view = vmd_test_view(window.contentView, @(name));
+    if (![view isKindOfClass:NSPopUpButton.class]) return false;
+    NSPopUpButton *popup = (NSPopUpButton *)view;
+    if ([popup indexOfItemWithTitle:@(title)] < 0) return false;
+    [popup selectItemWithTitle:@(title)];
+    return [popup sendAction:popup.action to:popup.target];
+}
+
+static bool vmd_test_template_cancel_button(void *handle, const char *button) {
+    __block BOOL seen = NO;
+    const NSTimeInterval limit = NSProcessInfo.processInfo.systemUptime + 8;
+    NSTimer *watch = [NSTimer timerWithTimeInterval:0.15 repeats:YES block:^(NSTimer *timer) {
+        NSWindow *modal = NSApp.modalWindow;
+        if ([modal isKindOfClass:NSSavePanel.class]) {
+            seen = YES;
+            [timer invalidate];
+            [(NSSavePanel *)modal cancel:nil];
+        } else if (NSProcessInfo.processInfo.systemUptime > limit) {
+            [timer invalidate];
+            if (modal) [NSApp stopModalWithCode:NSModalResponseCancel];
+        }
+    }];
+    [NSRunLoop.mainRunLoop addTimer:watch forMode:NSModalPanelRunLoopMode];
+    bool clicked = vmd_test_click_studio_button(handle, button);
+    [watch invalidate];
+    return clicked && seen;
+}
+
+static bool vmd_test_template_cancel(void *handle) {
+    return vmd_test_template_cancel_button(handle, "inspector:form:save");
+}
+
 static bool vmd_test_click_mode(void *handle, const char *mode) {
     NSWindow *window = handle;
     [window makeKeyAndOrderFront:nil];
@@ -449,6 +483,24 @@ static void vmd_test_wrap_form(int side) {
         [wrap selectItemAtIndex:side];
         [wrap sendAction:wrap.action to:wrap.target];
         [(NSButton *)vmd_test_view(root, @"object-save") performClick:nil];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+}
+
+// Respond only inside this test process, to the fixture's local data read alert.
+static bool vmd_test_data_prompt_matches(NSView *view, NSString *path) {
+    if ([view isKindOfClass:NSTextField.class] &&
+        [[(NSTextField *)view stringValue] containsString:path]) return YES;
+    for (NSView *child in view.subviews)
+        if (vmd_test_data_prompt_matches(child, path)) return YES;
+    return NO;
+}
+static void vmd_test_data_prompt(const char *file, bool accept) {
+    NSString *path = [NSString stringWithUTF8String:file];
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.25 repeats:NO block:^(NSTimer *t) {
+        NSWindow *modal = NSApp.modalWindow;
+        BOOL matches = modal && vmd_test_data_prompt_matches(modal.contentView, path);
+        if (modal) [NSApp stopModalWithCode:matches && accept ? NSAlertFirstButtonReturn : NSAlertSecondButtonReturn];
     }];
     [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
 }

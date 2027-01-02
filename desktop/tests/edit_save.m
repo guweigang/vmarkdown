@@ -593,7 +593,7 @@ static bool vmd_test_double_click_tree_row(void *handle, const char *identifier)
     return true;
 }
 
-static void vmd_test_document_click(void *handle, double x, double y, NSEventModifierFlags modifiers) {
+static void vmd_test_counted_click(void *handle, double x, double y, NSEventModifierFlags modifiers, int count) {
     NSWindow *window = handle;
     [window makeKeyAndOrderFront:nil];
     NSView *content = window.contentView;
@@ -604,7 +604,7 @@ static void vmd_test_document_click(void *handle, double x, double y, NSEventMod
         return [NSEvent mouseEventWithType:up ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown
             location:point modifierFlags:modifiers timestamp:now + up * 0.01
             windowNumber:window.windowNumber context:nil eventNumber:up + 1
-            clickCount:1 pressure:up ? 0.0 : 1.0];
+            clickCount:count pressure:up ? 0.0 : 1.0];
     };
     // NSButton may synchronously track until mouse-up inside sendEvent:.
     // Custom document views return immediately. Deliver exactly one release.
@@ -618,6 +618,10 @@ static void vmd_test_document_click(void *handle, double x, double y, NSEventMod
     [NSApp sendEvent:click(NO)];
     [tracking invalidate];
     if (!queued) [NSApp sendEvent:release];
+}
+
+static void vmd_test_document_click(void *handle, double x, double y, NSEventModifierFlags modifiers) {
+    vmd_test_counted_click(handle, x, y, modifiers, 1);
 }
 
 static void vmd_test_click_document_point(void *handle, double x, double y) {
@@ -1604,4 +1608,16 @@ static bool mdx_binding_hit(void *handle,const char *name) {
     if(hit==v || [hit isDescendantOf:v]) return true;
     NSLog(@"binding %@ intercepted by %@ %@",@(name),hit.class,hit.identifier);
     return false;
+}
+
+static void vmd_drop_test_setup(void *handle, bool src) {
+    NSWindow *w=handle;
+    [w setContentSize:NSMakeSize(800,680)];
+    [w setFrameTopLeftPoint:NSMakePoint(src?12:880,NSMaxY(w.screen.visibleFrame)-36)];
+}
+static void vmd_drop_test_point(void *handle,double x,double y,const char *path) {
+    NSWindow *w=handle;
+    NSView *v=w.contentView;
+    NSPoint p=[w convertPointToScreen:[v convertPoint:NSMakePoint(x,v.flipped?y:v.bounds.size.height-y) toView:nil]];
+    [[NSString stringWithFormat:@"%d %ld %.1f %.1f",getpid(),(long)w.windowNumber,p.x,NSScreen.screens.firstObject.frame.size.height-p.y] writeToFile:[NSString stringWithUTF8String:path] atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }

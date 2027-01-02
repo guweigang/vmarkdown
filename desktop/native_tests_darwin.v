@@ -382,12 +382,40 @@ $if desktop_ui_test ? {
 	}
 
 	fn run_macos_ui_test() {
+		if os.getenv('VMD_TEST_CASE') in ['document-data','parameter-template','template-designer','source-fill'] {
+			after_native_test(fn () { data_test_step(0) })
+			return
+		}
 		if os.getenv('VMD_TEST_CASE') == 'online-opinions' {
 			after_native_test(check_online_opinions)
 			return
 		}
 		if os.getenv('VMD_TEST_CASE') in ['composite-render','bound-render','interactive-render','series-render','series-data'] {
 			after_native_test(check_composite_render)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'native-behavior' {
+			after_native_test(fn () { native_behavior_step(0) })
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'window-drop' {
+			after_native_test(fn () { check_window_drop(0) })
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'tab-drop' {
+			after_native_test(fn () { check_tab_drop(0,0) })
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'text-drop' {
+			after_native_test(fn () { check_text_drop(0,0) })
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'selection-switch' {
+			after_native_test(fn () { selection_switch(0, -1) })
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'multi-click' {
+			after_native_test(fn () { multi_click_step(0) })
 			return
 		}
 		if os.getenv('VMD_TEST_CASE') == 'editor-polish' {
@@ -420,6 +448,16 @@ $if desktop_ui_test ? {
 		}
 		if os.getenv('VMD_TEST_CASE') == 'read-only-save-close' {
 			after_native_test(check_read_only_save_close)
+			return
+		}
+		// Explicit command-only suites for an inactive native window. The
+		// normal foreground cases still require an active key window.
+		if os.getenv('VMD_TEST_CASE') == 'long-edit-commands' {
+			after_native_test(run_long_edit_commands)
+			return
+		}
+		if os.getenv('VMD_TEST_CASE') == 'stability-commands' {
+			after_native_test(run_stability_commands)
 			return
 		}
 		if os.getenv('VMD_TEST_CASE') == 'long-edit' {
@@ -1062,6 +1100,10 @@ $if desktop_ui_test ? {
 			after_native_test(check_stability)
 			return
 		}
+		run_stability_commands()
+	}
+
+	fn run_stability_commands() {
 		mut window := unsafe { desktop }
 		mut app := window.current()
 		saved := app.source

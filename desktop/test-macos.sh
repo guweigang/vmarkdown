@@ -127,6 +127,83 @@ run_native_once() {
   return "$result"
 }
 
+for paged in 0 1; do
+  data_dir="$scratch/data-$paged"
+  mkdir -p "$data_dir/plugins"
+  cp desktop/tests/purchase-data.md "$data_dir/包装耗材采购报告.md"
+  theme=light
+  if [[ "$paged" == 1 ]]; then theme=dark; fi
+  python3 -c 'print("# 采购报告\n\n上一行\n采购 `report` "+"核对金额"*22+"\n下一行\n\n- `php-worker` for external PHP application execution\n- `vjsx` for embedded TypeScript JavaScript logic")' >"$data_dir/多击选择.md"
+  printf '# 采购报告\n\n供应商 alpha beta 核对报价。\n\n交付日期 **下周**。\n' >"$data_dir/编辑行为.md"
+  VMD_TEST_CASE=native-behavior VMD_TEST_FORMAT_PAGED="$paged" \
+    VMD_TEST_PLUGINS="$data_dir/plugins" run_native_test 40 -DesktopLanguage chinese \
+    -DesktopAppearance "$theme" "$data_dir/编辑行为.md"
+  VMD_TEST_CASE=multi-click VMD_TEST_CLICK_CALLBACK=1 VMD_TEST_FORMAT_PAGED="$paged" \
+    VMD_TEST_PLUGINS="$data_dir/plugins" run_native_test 35 -DesktopLanguage chinese \
+    -DesktopAppearance "$theme" "$data_dir/多击选择.md"
+  VMD_TEST_CASE=multi-click VMD_TEST_CLICK_CALLBACK=0 VMD_TEST_FORMAT_PAGED="$paged" \
+    VMD_TEST_PLUGINS="$data_dir/plugins" run_native_test 35 -DesktopLanguage chinese \
+    -DesktopAppearance "$theme" "$data_dir/多击选择.md"
+  if [[ "$paged" == 1 ]]; then
+    awk '/归档记录/{print "<!-- pagebreak -->\n"} {print}' desktop/tests/text-drop.md >"$data_dir/拖放验收.md"
+  else
+    cp desktop/tests/text-drop.md "$data_dir/拖放验收.md"
+  fi
+  for kind in span spancopy spancancel code; do
+    VMD_TEST_CASE=text-drop VMD_DROP_KIND="$kind" VMD_TEST_FORMAT_PAGED="$paged" \
+      VMD_TEST_PLUGINS="$data_dir/plugins" run_native_test 35 -DesktopLanguage chinese \
+      -DesktopAppearance "$theme" "$data_dir/拖放验收.md"
+  done
+  printf '# 归档记录\n\n采购部意见：等待复核。\n\n复核后交付财务。\n' >"$data_dir/归档记录.md"
+  for kind in move copy cancel locked readonly quick; do
+    VMD_TEST_CASE=tab-drop VMD_DROP_KIND="$kind" VMD_TEST_PLUGINS="$data_dir/plugins" \
+      run_native_test 35 -DesktopLanguage chinese -DesktopAppearance "$theme" "$data_dir/拖放验收.md"
+  done
+  cp desktop/tests/selection-switch.md "$data_dir/采购验收.md"
+  VMD_TEST_CASE=selection-switch VMD_TEST_FORMAT_PAGED="$paged" \
+    VMD_TEST_PLUGINS="$data_dir/plugins" run_native_test 180 -DesktopLanguage chinese \
+    -DesktopAppearance "$theme" "$data_dir/采购验收.md"
+  VMD_TEST_CASE=document-data VMD_DATA_NATIVE="$paged" VMD_TEST_FORMAT_PAGED="$paged" \
+    VMD_TEST_PLUGINS="$data_dir/plugins" run_native_test 60 -DesktopLanguage chinese \
+    -DesktopAppearance "$theme" "$data_dir/包装耗材采购报告.md"
+  mkdir -p "$data_dir/template"
+  cp desktop/tests/purchase-template.md "$data_dir/template/采购模板.md"
+  VMD_TEST_CASE=parameter-template VMD_DATA_NATIVE="$paged" VMD_TEST_FORMAT_PAGED="$paged" \
+    VMD_TEST_PLUGINS="$data_dir/plugins" run_native_test 60 -DesktopLanguage chinese \
+    -DesktopAppearance "$theme" "$data_dir/template/采购模板.md"
+  mkdir -p "$data_dir/designer/plugins"
+  cp desktop/tests/purchase-template.md "$data_dir/designer/采购报告.md"
+  printf '\n需经财务复核。\n' >> "$data_dir/designer/采购报告.md"
+  VMD_TEST_CASE=template-designer VMD_DATA_NATIVE="$paged" VMD_TEST_FORMAT_PAGED="$paged" \
+    VMD_TEST_PLUGINS="$data_dir/designer/plugins" run_native_test 65 -DesktopLanguage chinese \
+    -DesktopAppearance "$theme" "$data_dir/designer/采购报告.md"
+done
+
+mkdir -p "$scratch/fill"
+python3 desktop/tests/sources/workbook.py "$scratch/fill"
+cp desktop/tests/sources/purchase.{csv,json} "$scratch/fill/"
+for ext in csv json xlsx; do
+  fill="$scratch/fill/$ext"
+  mkdir -p "$fill/plugins"
+  cp desktop/tests/sources/template.md "$fill/采购模板.md"
+  printf 'existing' >"$fill/occupied.mdocx"
+  paged=0
+  if [[ "$ext" == xlsx ]]; then paged=1; fi
+  VMD_SOURCE_DATA="$scratch/fill/purchase.$ext" VMD_TEST_CASE=source-fill VMD_DATA_NATIVE="$paged" VMD_TEST_FORMAT_PAGED="$paged" \
+    VMD_TEST_PLUGINS="$fill/plugins" run_native_test 75 -DesktopLanguage chinese "$fill/采购模板.md"
+done
+
+# The refresh regression deliberately mutates its copy, never the shared fixture.
+mkdir -p "$scratch/fill/automation/plugins"
+automation_dir="$(cd "$scratch/fill/automation" && pwd -P)"
+cp desktop/tests/sources/{purchase,april}.csv "$automation_dir/"
+cp desktop/tests/sources/template.md "$automation_dir/采购模板.md"
+printf 'existing' >"$automation_dir/occupied.mdocx"
+VMD_TEST_AUTOMATION=1 VMD_TEST_REFRESH=1 VMD_DATA_SHOTS="$automation_dir" \
+  VMD_SOURCE_DATA="$automation_dir/purchase.csv" VMD_TEST_CASE=source-fill \
+  VMD_TEST_FORMAT_PAGED=1 VMD_TEST_PLUGINS="$automation_dir/plugins" \
+  run_native_test 75 -DesktopLanguage chinese -DesktopAppearance dark "$automation_dir/采购模板.md"
+
 VMD_TEST_CASE=format-conversion run_native_test 60 "$scratch/format/采购报告.md"
 cat > "$scratch/format/采购评估.md" <<'REPORT'
 # 采购评估报告

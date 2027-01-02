@@ -40,6 +40,17 @@ int main(int argc, char **argv) {
      [b getPixel:gutter atX:16*scale y:top-30*scale];
      [b getPixel:outside atX:3 y:top-30*scale];
      if(!memcmp(gutter,outside,3*sizeof(NSUInteger)))return 4;
+     if(i==0 && !wrap){
+      mdx_select(4,0);
+      if(!mdx_selfcheck(3))return 5;
+      [root layoutSubtreeIfNeeded];
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.03]];
+      NSBitmapImageRep *folded=[root bitmapImageRepForCachingDisplayInRect:root.bounds];
+      [root cacheDisplayInRect:root.bounds toBitmapImageRep:folded];
+      NSString *path=[NSString stringWithFormat:@"%s-%d-folded.png",argv[1],dark];
+      [[folded representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
+      if(!mdx_selfcheck(4) || strcmp(mdx_text(),source.UTF8String))return 6;
+     }
      int bad=0;
      for(int y=top;y<top+10*scale;y++){
       NSUInteger ref[8]={};

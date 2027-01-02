@@ -10,6 +10,10 @@ $if desktop_ui_test ? {
 			after_native_test(check_long_edit)
 			return
 		}
+		run_long_edit_commands()
+	}
+
+	fn run_long_edit_commands() {
 		mut window := unsafe { desktop }
 		mut app := window.current()
 		app.switch_mode(.edit)
