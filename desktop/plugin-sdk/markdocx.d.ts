@@ -83,7 +83,7 @@ declare namespace MarkDocX {
     readonly theme: 'midnight' | 'paper';
     readonly pages: readonly {layout: 'flow' | 'cover' | 'columns'; widgets?: readonly ('cards' | 'bars')[]}[];
   }
-  type Result = { readonly snapshot: string; readonly slides: readonly number[]; readonly render?: RenderPlan } | { readonly message?: string } & (
+  type Result = { readonly snapshot: string; readonly dataRequest: 'check'|'refresh'|'compare'|'change'|'generate' } | { readonly snapshot: string; readonly slides: readonly number[]; readonly render?: RenderPlan } | { readonly message?: string } & (
     | { readonly snapshot?: string; readonly edits?: never }
     | { readonly snapshot: string; readonly edits: readonly Edit[] }
   );
@@ -146,6 +146,8 @@ declare namespace MarkDocX {
   }
   /** Entry point for commands declaring macro: true. */
   interface Macro {
+    /** Exclusive document.data capability. Request one local interactive preview. */
+    readonly data: {request(operation: 'check'|'refresh'|'compare'|'change'|'generate'): void};
     /** Run-only answers from the visual macro form. */
     readonly inputs: Readonly<Record<string, string>>;
     readonly command: string;

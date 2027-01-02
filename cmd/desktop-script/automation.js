@@ -136,7 +136,13 @@ function __vmd_macro(main, command, input) {
             return plain.flatMap(node => find(index(node.start), index(node.end), needle));
         }
     });
+    let requested;
     const context = Object.freeze({
+        data: Object.freeze({request(operation) {
+            if (!input.dataEnabled || requested !== undefined || typeof operation !== 'string')
+                throw Error('Declare document.data and request one operation');
+            requested = operation;
+        }}),
         command,
         inputs: Object.freeze(Object.assign(Object.create(null), input.inputs ?? {})),
         selection: input.selection ? Object.freeze(range(input.selection)) : null,
@@ -146,6 +152,10 @@ function __vmd_macro(main, command, input) {
         }
     });
     const message = main(context);
+    if (requested !== undefined) {
+        if (message !== undefined || edits.length || reviews.length) throw Error('Use data requests alone');
+        return {snapshot: input.snapshot, dataRequest: requested};
+    }
     if (message !== undefined && typeof message !== 'string')
         throw new TypeError('main must return a string or nothing, synchronously');
     if (edits.length && reviews.length) throw new Error('Separate document edits and review actions');

@@ -32,6 +32,7 @@ export const skills = [
   {
     instruction:'Data: distinguish stored amounts from formula definitions. Use analyze_table for computations on tables and formula dependencies, check_consistency for auditing existing totals.',
     tools:{
+      document_data:['Request interactive local data preview for current document. check linked changes, refresh existing link, compare another file without writing, change to a new source, generate a copy from current template. Never provide a path.',{operation:{type:'string',enum:['check','refresh','compare','change','generate'],description:'按来源与目标选择。generate 从当前模板另存新稿。compare 只比较另一份文件。check 只检查已绑定来源。更新现有报告时，指定要用的月份文件、报价单、Excel、CSV 或 JSON 表示需要选文件，用 change。refresh 仅限复用当前已连接文件，不会提示选择文件。'}},['operation']],
       analyze_table:['对表内、跨表的数据做任何推导或比较，如 A 比 B 高多少、相差多少、涨幅、均值、合计。Compute table totals, averages, differences, changes and ratios. Trace cell dependencies and explain how a formula value is derived. Select this tool alone even for missing fields.',{}],
       calculate:['Arithmetic on prose or supplied numbers only (never table data), difference, ratio, total, average or growth, including between chapters. Use question scope only when the user supplied all operands. For document requests use exact section titles when specified.',{scope:{type:'string',enum:['question','document']},section,compare:text('Second title if comparing two sections')},['scope']],
       read_table:['Only quote already written cell values verbatim. For any comparison between rows or tables use analyze_table instead.',{query}],
@@ -54,7 +55,7 @@ export const tools = Object.entries(definitions).map(([name,[description,propert
   type:'function',function:{name,description,parameters:{type:'object',additionalProperties:false,properties,required}},
 }))
 export const instructions = [
-  '若要求改动文稿中的数值、某句正文、图表，或计算后写入文稿，单独使用 propose_changes，它会自行查表、核算并检查缺失字段。只要最终目标是提出改动，即使还不知道文稿中是否有数据，也直接调用 propose_changes，不能先选 list_objects 或 read_table。仅查询时使用下面的读取和计算工具。纯润色校对使用 suggest_edits。',
+  '涉及外部数据连接、文件比较、换源或模板填报时单独选择 document_data。更新文稿时先判断是否指明了输入文件，例如用某月的表格更新报告应选择 change 让用户选文件，不能假定已绑定该文件。明确要求复用现有连接或直接刷新时才选 refresh。以下编辑和计算规则仅适用于文稿内部。若要求改动文稿中的数值、某句正文、图表，或计算后写入文稿，单独使用 propose_changes，它会自行查表、核算并检查缺失字段。只要最终目标是提出改动，即使还不知道文稿中是否有数据，也直接调用 propose_changes，不能先选 list_objects 或 read_table。仅查询时使用下面的读取和计算工具。纯润色校对使用 suggest_edits。',
   '表格、单元格、供应商报价等数据的运算、比较、来源追溯和依赖分析统一调用 analyze_table，无需先读取。例如询问某供应商比另一家高多少，直接用 analyze_table 选两行并求差，read_table 只能复述原值。仅列出现有公式使用 list_formulas。问题自带全部数字或章节正文中的数字运算使用 calculate，分别选 question 或 document。核对已写合计是否正确才用 check_consistency。',
   '按用户请求的输出选择最少的工具调用。清单列举具体内容（operation=list），只有明确只需要数量时才用 count。每个对象只选其对应的工具。数学公式 math 与电子表格计算公式 list_formulas 独立。chart 已含图表的来源表、分类列和系列列，不必为绑定信息追加表格清单。代码示例和图表分开。只有用户要求多种不同的输出时才组合。',
   'Choose tools only for the CURRENT question. For multiple independent inventory requests, emit one tool call per requested list or count, in order (max 6). Only list_headings, list_objects, find_text and list_formulas may be combined. Never use kind all for a subset. For analysis, review, arithmetic or edits use a single tool. Never carry over a previous task or infer a filter from the document topic.',

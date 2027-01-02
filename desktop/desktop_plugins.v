@@ -21,7 +21,8 @@ struct DesktopPluginPatch {
 }
 
 const desktop_plugin_manifest_prefix = '// markdocx-plugin:'
-const desktop_plugin_read_capabilities = ['document.presentation', 'document.text', 'document.selection', 'markdown.ast', 'document.objects']
+const data_operations = ['check','refresh','compare','change','generate']
+const desktop_plugin_read_capabilities = ['document.data', 'document.presentation', 'document.text', 'document.selection', 'markdown.ast', 'document.objects']
 const desktop_plugin_write_capabilities = ['document.edit', 'review.write']
 
 struct InstalledDesktopPlugin {
@@ -82,6 +83,7 @@ struct DesktopPluginNode {
 }
 
 struct DesktopPluginOutcome {
+	data_request string @[json: 'dataRequest'; omitempty]
 	render RenderPlan @[omitempty]
 	slides []int @[omitempty]
 	reviews []MacroReview
@@ -137,6 +139,9 @@ fn desktop_plugin_manifest(script string) !DesktopPluginManifest {
 			}
 			shortcuts[command.shortcut] = true
 		}
+		if 'document.data' in command.reads && (command.reads.len!=1 || command.writes.len!=0) {
+			return error('document.data must be used alone')
+		}
 		if !command.automation && 'review.write' in command.writes {
 			return error('review.write requires macro: true.')
 		}
@@ -184,6 +189,9 @@ fn (host MarkdownHost) plugin_snapshot(command DesktopPluginCommand, source stri
     mut parsed:=?vmarkdown.Document(none)
     mut context := {
         'snapshot': json2.Any(snapshot)
+	}
+	if 'document.data' in command.reads && command.automation {
+		context['dataEnabled'] = json2.Any(true)
 	}
 	if command.automation && answers.len != 0 {
 		context['inputs'] = json2.decode[json2.Any](json2.encode(answers))!
@@ -327,6 +335,12 @@ fn desktop_plugin_selection(app &Desktop) ?DesktopPluginSelection {
 
 fn desktop_plugin_outcome(command DesktopPluginCommand, result string, snapshot string) !DesktopPluginOutcome {
 	fields := json2.decode[map[string]json2.Any](result, strict: true)!
+	if 'document.data' in command.reads {
+		if command.reads.len!=1 || command.writes.len!=0 || fields.len!=2 || 'snapshot' !in fields || 'dataRequest' !in fields {return error(tr(.plugin_patch_invalid))}
+		request:=json2.decode[DesktopPluginOutcome](result,strict:true)!
+		if request.snapshot!=snapshot || request.data_request !in data_operations {return error(tr(.plugin_patch_invalid))}
+		return request
+	}
 	if 'document.presentation' in command.reads {
 		if fields.keys().any(it !in ['snapshot','slides','render']) { return error('Only slide boundaries are permitted.') }
 		deck := json2.decode[DesktopPluginOutcome](result, strict:true)!

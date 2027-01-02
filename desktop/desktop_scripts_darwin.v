@@ -401,6 +401,14 @@ fn (mut window DesktopWindow) finish_desktop_script(result DesktopScriptResult) 
 			active.set_status(.desktop_script_failed, tr(.plugin_document_changed))
 			return
 		}
+		if result.outcome.data_request!='' {
+			message:=window.request_data(review_digest(result.before),result.outcome.data_request,agent_text('插件或宏','Plugin or macro')) or {
+				active.set_status(.desktop_script_failed,err.msg())
+				return
+			}
+			active.set_status(.plugin_message,message)
+			return
+		}
 		if result.outcome.slides.len > 0 {
 			show_presentation(active.source, active.block_views, result.outcome.slides, result.outcome.render, result.slide_images, window.preferences.chinese()) or {
 				active.set_status(.desktop_script_failed, err.msg())

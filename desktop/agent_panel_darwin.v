@@ -183,6 +183,13 @@ fn agent_finish(mut app Desktop, job AgentJob, text string) ! {
 		if !call.valid() {
 			return error(agent_text('模型未返回可用的工具调用。请检查模型配额和工具调用支持。', 'No valid tool call. Check model quota and tool support.'))
 		}
+		if call.tool=='document_data' {
+			mut window:=unsafe{desktop}
+			if window.current().id!=app.id {return error(tr(.review_changed))}
+			status:=window.request_data(job.version,call.operation,'Agent')!
+			app.append_answer(AgentTurn{tool:call.tool,version:job.version,question:job.request.prompt,answer:status},job.key)!
+			return
+		}
 		req := app.document_request(job.request, call)!
 		draft := app.agent.draft
 		app.start_agent(req, job.version, 0, [])!

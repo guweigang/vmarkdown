@@ -69,6 +69,7 @@ fn (call DocumentCall) valid() bool {
 	if call.error != '' || call.section.runes().len > 120 || call.compare.runes().len > 120
 		|| call.keyword.runes().len > 120 || call.keyword.contains_any('\r\n') { return false }
 	match call.tool {
+        'document_data' { return call.operation in data_operations && call==DocumentCall{tool:'document_data',operation:call.operation} }
         'propose_changes', 'analyze_table' { return call.scope=='' && call.compare=='' && call.operation=='' && call.kind=='' && call.level==0 && call.state=='' && call.keyword=='' && call.query=='' }
 		'calculate' { return (call.scope == 'question' && call.section == '' && call.compare == '')
 			|| (call.scope == 'document' && (call.compare == '' || (call.section != '' && call.section != call.compare))) }
