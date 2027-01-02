@@ -5,7 +5,7 @@ import os
 import rand
 
 // Extensions used by document pickers and workspace search, without the dot.
-pub const markdown_file_extensions = ['md', 'markdown', 'mdown', 'mkd', 'txt']
+pub const markdown_file_extensions = ['md', 'mdx', 'markdown', 'mdown', 'mkd', 'txt']
 
 // is_markdown_file_path checks the supported Markdown and plain-text extensions.
 pub fn is_markdown_file_path(path string) bool {

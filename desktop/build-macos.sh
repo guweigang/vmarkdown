@@ -99,5 +99,6 @@ source desktop/macos-version.sh
 /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $short_version" \
   -c "Add :CFBundleVersion string $build_version" \
   -c "Add :LSMinimumSystemVersion string $linked_minimum" "$app_path/Contents/Info.plist"
+bash desktop/finder/build.sh "$compiler" "$app_path" "$resources_tmp/finder"
 codesign --force --sign - "$app_path" >&2
 printf '%s\n' "$app_path"

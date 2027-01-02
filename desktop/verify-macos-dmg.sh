@@ -20,7 +20,15 @@ codesign -dv "$app" 2>&1 | grep -x 'Signature=adhoc' >/dev/null
 [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "$short_version" ]] || { echo 'Failed verify-macos-dmg validation at line' "$LINENO" >&2; exit 1; }
 [[ "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" == "$build_version" ]]
 grep -Fq "# MarkDocX $version " "$tmp/volume/安装与发布说明.md"
-for resource in MarkDocX.icns share/index.html share/client.js document-agent.mjs math.js; do
+preview="$app/Contents/PlugIns/MarkDocXPreview.appex"
+test -x "$preview/Contents/MacOS/MarkDocXPreview"
+codesign --verify --strict "$preview"
+[[ "$(plutil -extract CFBundleVersion raw "$preview/Contents/Info.plist")" == "$build_version" ]]
+thumb="$app/Contents/PlugIns/MarkDocXThumbnail.appex"
+test -x "$thumb/Contents/MacOS/MarkDocXThumbnail"
+codesign --verify --strict "$thumb"
+[[ "$(plutil -extract CFBundleVersion raw "$thumb/Contents/Info.plist")" == "$build_version" ]]
+for resource in MarkdownDocument.icns MDXDocument.icns MDocXDocument.icns MarkDocX.icns share/index.html share/client.js document-agent.mjs math.js; do
   test -s "$app/Contents/Resources/$resource"
 done
 test ! -e "$app/Contents/Resources/Share.device"

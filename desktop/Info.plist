@@ -1,24 +1,140 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>NSAppleEventsUsageDescription</key><string>使用 Microsoft Word 校准导出文档的目录和交叉引用页码。</string>
-<key>CFBundleExecutable</key><string>MarkDocX</string>
-<key>CFBundleIdentifier</key><string>app.markdocx.desktop</string>
-<key>CFBundleName</key><string>MarkDocX</string>
-<key>CFBundleDisplayName</key><string>MarkDocX</string>
-<key>CFBundleIconFile</key><string>MarkDocX.icns</string>
-<key>CFBundleDocumentTypes</key><array><dict>
-<key>CFBundleTypeName</key><string>MarkDocX Document</string>
-<key>CFBundleTypeRole</key><string>Editor</string>
-<key>LSHandlerRank</key><string>Owner</string>
-<key>LSItemContentTypes</key><array><string>app.markdocx.document</string></array>
-</dict></array>
-<key>UTExportedTypeDeclarations</key><array><dict>
-<key>UTTypeIdentifier</key><string>app.markdocx.document</string>
-<key>UTTypeDescription</key><string>MarkDocX Document</string>
-<key>UTTypeConformsTo</key><array><string>public.zip-archive</string></array>
-<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>mdocx</string></array></dict>
-</dict></array>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>NSHighResolutionCapable</key><true/>
-</dict></plist>
+<plist version="1.0">
+<dict>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>使用 Microsoft Word 校准导出文档的目录和交叉引用页码。</string>
+	<key>CFBundleExecutable</key>
+	<string>MarkDocX</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.markdocx.desktop</string>
+	<key>CFBundleName</key>
+	<string>MarkDocX</string>
+	<key>CFBundleDisplayName</key>
+	<string>MarkDocX</string>
+	<key>CFBundleIconFile</key>
+	<string>MarkDocX.icns</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>MarkDocX Document</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>app.markdocx.document</string>
+			</array>
+			<key>CFBundleTypeIconFile</key>
+			<string>MDocXDocument.icns</string>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Markdown</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Default</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>net.daringfireball.markdown</string>
+				<string>public.markdown</string>
+				<string>net.ia.markdown</string>
+			</array>
+			<key>CFBundleTypeIconFile</key>
+			<string>MarkdownDocument.icns</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>md</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>MDX</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Default</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>app.markdocx.mdx</string>
+			</array>
+			<key>CFBundleTypeIconFile</key>
+			<string>MDXDocument.icns</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>mdx</string>
+			</array>
+		</dict>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>app.markdocx.document</string>
+			<key>UTTypeDescription</key>
+			<string>MarkDocX Document</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.zip-archive</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>mdocx</string>
+				</array>
+			</dict>
+			<key>UTTypeIconFile</key>
+			<string>MDocXDocument.icns</string>
+		</dict>
+	</array>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>net.daringfireball.markdown</string>
+			<key>UTTypeDescription</key>
+			<string>Markdown</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.plain-text</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>md</string>
+				</array>
+			</dict>
+			<key>UTTypeIconFile</key>
+			<string>MarkdownDocument.icns</string>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>app.markdocx.mdx</string>
+			<key>UTTypeDescription</key>
+			<string>MDX</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.plain-text</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>mdx</string>
+				</array>
+			</dict>
+			<key>UTTypeIconFile</key>
+			<string>MDXDocument.icns</string>
+		</dict>
+	</array>
+</dict>
+</plist>

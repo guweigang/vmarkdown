@@ -231,6 +231,10 @@ fn on_action(action string) {
             ui.refresh()
             return
         }
+        if action in ['default-md','default-mdx'] {
+            C.mdx_default_editor(action=='default-mdx',window.preferences.chinese())
+            return
+        }
         if action=='markdown-export' {
             window.export_markdown() or {ui.alert('MarkDocX',err.msg())}
             return
