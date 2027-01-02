@@ -592,7 +592,27 @@ static void vmd_observe_document_keys(void *object, void *handler, void *reviewH
             && [(id<NSTextInputClient>)responder hasMarkedText];
         bool shift = (event.modifierFlags & NSEventModifierFlagShift) != 0;
         NSEventModifierFlags held = event.modifierFlags & modifiers;
+        // These values are the corresponding vlang/ui KeyCode values.
+        int navigationKey = 0;
+        switch (event.keyCode) {
+            case 53: navigationKey = 256; break;
+            case 36: case 76: navigationKey = 257; break;
+            case 48: navigationKey = 258; break;
+            case 124: navigationKey = 262; break;
+            case 123: navigationKey = 263; break;
+            case 125: navigationKey = 264; break;
+            case 126: navigationKey = 265; break;
+        }
         if (vmd_local_text_focused(responder)) {
+            // AppKit lends an NSTextView to the query field. Keep result navigation
+            // active there, without taking keys from other fields or an IME.
+            if (!held && !shift && !composing && navigationKey &&
+                [responder isKindOfClass:NSTextView.class] && [(NSTextView *)responder isFieldEditor]) {
+                id owner = [(NSTextView *)responder delegate];
+                if ([owner isKindOfClass:NSTextField.class] &&
+                    [[(NSTextField *)owner identifier] isEqualToString:@"workspace-search-query"] &&
+                    search(navigationKey)) return nil;
+            }
             if (!composing && held == NSEventModifierFlagControl && event.keyCode == 48 && cycleTab(shift)) return nil;
             if (!composing && held == NSEventModifierFlagCommand && (key == 'z' || key == 'Z')) {
                 vmd_run_text_history(responder, shift);
@@ -625,17 +645,6 @@ static void vmd_observe_document_keys(void *object, void *handler, void *reviewH
         }
         if (window != VMDStudio && !composing &&
             (event.keyCode == 51 || event.keyCode == 117) && format(127, shift)) return nil;
-        // These values are the corresponding vlang/ui KeyCode values.
-        int navigationKey = 0;
-        switch (event.keyCode) {
-            case 53: navigationKey = 256; break;
-            case 36: case 76: navigationKey = 257; break;
-            case 48: navigationKey = 258; break;
-            case 124: navigationKey = 262; break;
-            case 123: navigationKey = 263; break;
-            case 125: navigationKey = 264; break;
-            case 126: navigationKey = 265; break;
-        }
         if (!composing && navigationKey &&
             ((!shift && search(navigationKey)) || (window != VMDStudio && slash(navigationKey, shift)))) {
             return nil;

@@ -187,6 +187,13 @@ static void vmd_test_search_shortcut(void *handle) {
     [NSApp sendEvent:key];
 }
 
+static bool vmd_test_focus_search(void *handle) {
+    NSWindow *window = handle;
+    NSView *field = vmd_test_view(window.contentView, @"workspace-search-query");
+    return [field isKindOfClass:NSTextField.class] && [window makeFirstResponder:field] &&
+        [(NSTextField *)field currentEditor] == window.firstResponder;
+}
+
 static bool vmd_test_type_search(void *handle, const char *text) {
     NSWindow *window = handle;
     NSView *view = vmd_test_view(window.contentView, @"workspace-search-query");

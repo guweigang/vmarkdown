@@ -93,6 +93,7 @@ $if desktop_ui_test ? {
 	fn C.vmd_test_press_text_key(voidptr, &char, u16, bool)
 	fn C.vmd_test_has_struck_text(macos.Id, &char, u32) bool
 	fn C.vmd_test_search_shortcut(voidptr)
+	fn C.vmd_test_focus_search(voidptr) bool
 	fn C.vmd_test_type_search(voidptr, &char) bool
 	fn C.vmd_test_press_search_result(voidptr, &char) bool
 	fn C.vmd_test_snapshot(voidptr, &char) bool
@@ -3909,6 +3910,7 @@ $if desktop_ui_test ? {
 			return
 		}
 		handle := ui.native_window_handle()
+		assert window.search.visible && C.vmd_test_focus_search(handle)
 		C.vmd_test_press_text_key(handle, c'\xef\x9c\x81', 125, false)
 		C.vmd_test_press_text_key(handle, c'\xef\x9c\x81', 125, false)
 		assert window.search.selected == 2
